@@ -12,6 +12,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -21,11 +25,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -40,9 +48,14 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.VideoView
+import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.Random
@@ -88,10 +101,22 @@ class MainActivity : Activity() {
 
     private var bgVideoView: AspectRatioVideoView? = null
     private var musicPlayer: MediaPlayer? = null
+    private var clickPlayer: MediaPlayer? = null
+    private var fnBusPlayer: MediaPlayer? = null
+
+    private var busImageView: ImageView? = null
+    private var rewardChestView: ImageView? = null
+
+    private val busHandler = Handler(Looper.getMainLooper())
+    private val random = Random()
+
+    private val NOTIF_ID_PROGRESS = 101
+    private val NOTIF_ID_RESULT = 102
 
     @Volatile private var processing = false
     @Volatile private var cancelled = false
     private val ui = Handler(Looper.getMainLooper())
+    private var lastNotifTime = 0.toLong()
 
     private lateinit var prefs: SharedPreferences
     private lateinit var rootFrameLayout: FrameLayout
@@ -125,6 +150,7 @@ class MainActivity : Activity() {
     private lateinit var infoLayout: LinearLayout
 
     private val cardViews = ArrayList<LinearLayout>()
+    private val pkgInfoCache = HashMap<String, PkgInfo>()
 
     private data class ThemeConfig(
         val name: String,
@@ -177,6 +203,22 @@ class MainActivity : Activity() {
                 btnGo = Pair("#1C3D14", "#32CD32"),
                 btnCancel = Pair("#5E0F0F", "#FF0000")
             )
+            "CLASSIC" -> ThemeConfig(
+                name = "Sombre Classique",
+                bg = Color.parseColor("#0F172A"),
+                card = Color.parseColor("#1E293B"),
+                border = "#334155",
+                primaryText = Color.WHITE,
+                secondaryText = Color.parseColor("#38BDF8"),
+                dim = Color.parseColor("#94A3B8"),
+                pressColor = "#38BDF8",
+                btnPick = Pair("#0284C7", "#38BDF8"),
+                btnDir = Pair("#0369A1", "#38BDF8"),
+                btnRev = Pair("#334155", "#64748B"),
+                btnOut = Pair("#0D9488", "#14B8A6"),
+                btnGo = Pair("#16A34A", "#22C55E"),
+                btnCancel = Pair("#DC2626", "#EF4444")
+            )
             else -> ThemeConfig(
                 name = "Sombre Classique",
                 bg = Color.parseColor("#0F172A"),
@@ -198,30 +240,48 @@ class MainActivity : Activity() {
 
     private fun tr(key: String): String {
         val map = mapOf(
-            "app_title" to mapOf("fr" to "⚡ PS PKG FREEDOM HUB"),
-            "universe" to mapOf("fr" to "UNIVERS"),
-            "menu_btn" to mapOf("fr" to "⚙️ MENU"),
-            "sec1" to mapOf("fr" to "1. FICHIERS SOURCE (PKG / PARTIES)"),
-            "sec1_split" to mapOf("fr" to "1. FICHIER SOURCE UNIQUE (.PKG)"),
-            "btn_pick" to mapOf("fr" to "CHOISIR LES FICHIERS"),
-            "btn_dir" to mapOf("fr" to "CHOISIR UN DOSSIER COMPLET"),
-            "btn_rev" to mapOf("fr" to "INVERSER L'ORDRE DES PARTIES"),
-            "sec2" to mapOf("fr" to "2. SORTIE & TRAITEMENT"),
-            "btn_out" to mapOf("fr" to "DÉFINIR EMPLACEMENT DE SORTIE"),
-            "out_lbl" to mapOf("fr" to "Sortie : —"),
-            "btn_go_merge" to mapOf("fr" to "▶️ LANCER LA FUSION"),
-            "btn_go_split" to mapOf("fr" to "▶️ LANCER LE DÉCOUPAGE"),
-            "btn_cancel" to mapOf("fr" to "❌ ANNULER"),
-            "status_ready" to mapOf("fr" to "Prêt."),
-            "status_split_ready" to mapOf("fr" to "Prêt à découper."),
-            "sec3" to mapOf("fr" to "3. SÉCURITÉ & VÉRIFICATION"),
-            "chk_verify" to mapOf("fr" to "Contrôle d'intégrité après écriture"),
-            "chk_delete" to mapOf("fr" to "Supprimer les sources après succès"),
-            "hash_hint" to mapOf("fr" to "Coller un hash SHA-256 de contrôle"),
-            "btn_copy" to mapOf("fr" to "📋 Copier le SHA-256"),
-            "menu_options" to mapOf("fr" to "⚙️ OPTIONS & MENU"),
-            "mode_split" to mapOf("fr" to "📂 Basculer en Mode Splitter"),
-            "mode_merge" to mapOf("fr" to "🔗 Basculer en Mode Fusion")
+            "app_title" to mapOf("fr" to "⚡ PS PKG FREEDOM HUB", "en" to "⚡ PS PKG FREEDOM HUB", "es" to "⚡ PS PKG FREEDOM HUB", "pt" to "⚡ PS PKG FREEDOM HUB", "de" to "⚡ PS PKG FREEDOM HUB"),
+            "universe" to mapOf("fr" to "UNIVERS", "en" to "UNIVERSE", "es" to "UNIVERSO", "pt" to "UNIVERSO", "de" to "UNIVERSUM"),
+            "menu_btn" to mapOf("fr" to "⚙️ MENU", "en" to "⚙️ MENU", "es" to "⚙️ MENÚ", "pt" to "⚙️ MENU", "de" to "⚙️ MENÜ"),
+            "sec1" to mapOf("fr" to "1. FICHIERS SOURCE (PKG / PARTIES)", "en" to "1. SOURCE FILES (PKG / PARTS)", "es" to "1. ARCHIVOS DE ORIGEN (PKG / PARTES)", "pt" to "1. ARQUIVOS DE ORIGEM (PKG / PARTES)", "de" to "1. QUELLESDATEIEN (PKG / TEILE)"),
+            "sec1_split" to mapOf("fr" to "1. FICHIER SOURCE UNIQUE (.PKG)", "en" to "1. SINGLE SOURCE FILE (.PKG)", "es" to "1. ARCHIVO DE ORIGEN ÚNICO (.PKG)", "pt" to "1. ARQUIVO DE ORIGEM ÚNICO (.PKG)", "de" to "1. EINZELNE QUELLDATEI (.PKG)"),
+            "btn_pick" to mapOf("fr" to "CHOISIR LES FICHIERS", "en" to "CHOOSE FILES", "es" to "ELEGIR ARCHIVOS", "pt" to "ESCOLHER ARQUIVOS", "de" to "DATEIEN AUSWÄHLEN"),
+            "btn_dir" to mapOf("fr" to "CHOISIR UN DOSSIER COMPLET", "en" to "CHOOSE FOLDER", "es" to "ELEGIR CARPETA", "pt" to "ESCOLHER PASTA", "de" to "ORDNER AUSWÄHLEN"),
+            "btn_rev" to mapOf("fr" to "INVERSER L'ORDRE DES PARTIES", "en" to "REVERSE PARTS ORDER", "es" to "INVERTIR ORDEN DE PARTES", "pt" to "INVERTER ORDEM DAS PARTES", "de" to "TEILERREIHENFOLGE UMKEHREN"),
+            "sec2" to mapOf("fr" to "2. SORTIE & TRAITEMENT", "en" to "2. OUTPUT & PROCESSING", "es" to "2. SALIDA Y PROCESAMIENTO", "pt" to "2. SAÍDA E PROCESSAMENTO", "de" to "2. AUSGABE & VERARBEITUNG"),
+            "btn_out" to mapOf("fr" to "DÉFINIR EMPLACEMENT DE SORTIE", "en" to "SET OUTPUT LOCATION", "es" to "DEFINIR UBICACIÓN DE SALIDA", "pt" to "DEFINIR LOCAL DE SAÍDA", "de" to "AUSGABEORT FESTLEGEN"),
+            "out_lbl" to mapOf("fr" to "Sortie : —", "en" to "Output : —", "es" to "Salida : —", "pt" to "Saída : —", "de" to "Ausgabe : —"),
+            "out_dir_lbl" to mapOf("fr" to "Dossier de sortie : Dossier sélectionné", "en" to "Output folder : Selected folder", "es" to "Carpeta de salida : Carpeta seleccionada", "pt" to "Pasta de saída : Pasta selecionada", "de" to "Ausgabeordner : Ausgewählter Ordner"),
+            "btn_go_merge" to mapOf("fr" to "▶️ LANCER LA FUSION", "en" to "▶️ START MERGE", "es" to "▶️ INICIAR FUSIÓN", "pt" to "▶️ INICIAR FUSÃO", "de" to "▶️ ZUSAMMENFÜHRUNG STARTEN"),
+            "btn_go_split" to mapOf("fr" to "▶️ LANCER LE DÉCOUPAGE", "en" to "▶️ START SPLITTING", "es" to "▶️ INICIAR DIVISIÓN", "pt" to "▶️ INICIAR DIVISÃO", "de" to "▶️ TEILUNG STARTEN"),
+            "btn_cancel" to mapOf("fr" to "❌ ANNULER", "en" to "❌ CANCEL", "es" to "❌ CANCELAR", "pt" to "❌ CANCELAR", "de" to "❌ ABBRECHEN"),
+            "status_ready" to mapOf("fr" to "Prêt.", "en" to "Ready.", "es" to "Listo.", "pt" to "Pronto.", "de" to "Bereit."),
+            "status_split_ready" to mapOf("fr" to "Prêt à découper.", "en" to "Ready to split.", "es" to "Listo para dividir.", "pt" to "Pronto para dividir.", "de" to "Bereit zum Teilen."),
+            "sec3" to mapOf("fr" to "3. SÉCURITÉ & VÉRIFICATION", "en" to "3. SECURITY & CHECKSUM", "es" to "3. SEGURIDAD Y VERIFICACIÓN", "pt" to "3. SEGURANÇA E VERIFICAÇÃO", "de" to "3. SICHERHEIT & PRÜFUNG"),
+            "chk_verify" to mapOf("fr" to "Contrôle d'intégrité après écriture", "en" to "Integrity check after write", "es" to "Control de integridad tras escritura", "pt" to "Verificação de integridade após gravação", "de" to "Integritätsprüfung nach dem Schreiben"),
+            "chk_delete" to mapOf("fr" to "Supprimer les sources après succès", "en" to "Delete sources after success", "es" to "Eliminar fuentes tras éxito", "pt" to "Excluir fontes após sucesso", "de" to "Quellen nach Erfolg löschen"),
+            "hash_hint" to mapOf("fr" to "Coller un hash SHA-256 de contrôle", "en" to "Paste control SHA-256 hash", "es" to "Pegar hash SHA-256 de control", "pt" to "Colar hash SHA-256 de controle", "de" to "Kontroll-SHA-256-Hash einfügen"),
+            "btn_copy" to mapOf("fr" to "📋 Copier le SHA-256", "en" to "📋 Copy SHA-256", "es" to "📋 Copiar SHA-256", "pt" to "📋 Copiar SHA-256", "de" to "📋 SHA-256 kopieren"),
+            "menu_options" to mapOf("fr" to "⚙️ OPTIONS & MENU", "en" to "⚙️ OPTIONS & MENU", "es" to "⚙️ OPCIONES Y MENÚ", "pt" to "⚙️ OPÇÕES E MENU", "de" to "⚙️ OPTIONEN & MENÜ"),
+            "mode_split" to mapOf("fr" to "📂 Basculer en Mode Splitter", "en" to "📂 Switch to Splitter Mode", "es" to "📂 Cambiar a Modo Divisor", "pt" to "📂 Mudar para o Modo Divisor", "de" to "📂 In den Splitter-Modus wechseln"),
+            "mode_merge" to mapOf("fr" to "🔗 Basculer en Mode Fusion", "en" to "🔗 Switch to Merge Mode", "es" to "🔗 Cambiar a Modo Fusión", "pt" to "🔗 Mudar para o Modo Fusão", "de" to "🔗 In den Zusammenführungs-Modus wechseln"),
+            "menu_universe" to mapOf("fr" to "🎨 Changer d'Univers", "en" to "🎨 Change Universe", "es" to "🎨 Cambiar de Universo", "pt" to "🎨 Mudar de Universo", "de" to "🎨 Universum wechseln"),
+            "menu_lang" to mapOf("fr" to "🌐 Changer la Langue / Language", "en" to "🌐 Change Language", "es" to "🌐 Cambiar Idioma", "pt" to "🌐 Mudar Idioma", "de" to "🌐 Sprache ändern"),
+            "menu_update" to mapOf("fr" to "🔄 Vérifier les mises à jour", "en" to "🔄 Check for Updates", "es" to "🔄 Buscar actualizaciones", "pt" to "🔄 Verificar atualizações", "de" to "🔄 Nach Updates suchen"),
+            "menu_about" to mapOf("fr" to "ℹ️ À propos (v2.1.0)", "en" to "ℹ️ About (v2.1.0)", "es" to "ℹ️ Acerca de (v2.1.0)", "pt" to "ℹ️ Sobre (v2.1.0)", "de" to "ℹ️ Über (v2.1.0)"),
+            "menu_bug" to mapOf("fr" to "🐞 Signaler un bug", "en" to "🐞 Report a bug", "es" to "🐞 Informar de un error", "pt" to "🐞 Reportar um erro", "de" to "🐞 Fehler melden"),
+            "bug_title" to mapOf("fr" to "Signaler un bug", "en" to "Report a bug", "es" to "Informar de un error", "pt" to "Reportar um erro", "de" to "Fehler melden"),
+            "bug_hint" to mapOf("fr" to "Décris le problème rencontré…", "en" to "Describe the problem…", "es" to "Describe el problema…", "pt" to "Descreva o problema…", "de" to "Beschreibe das Problem…"),
+            "bug_screenshot" to mapOf("fr" to "Joindre une capture d’écran", "en" to "Attach a screenshot", "es" to "Adjuntar captura", "pt" to "Anexar captura", "de" to "Screenshot anhängen"),
+            "bug_prepare" to mapOf("fr" to "Préparer l’e-mail", "en" to "Prepare email", "es" to "Preparar correo", "pt" to "Preparar e-mail", "de" to "E-Mail vorbereiten"),
+            "dialog_universe_title" to mapOf("fr" to "🌟 CHOISIS TON UNIVERS GAMING", "en" to "🌟 CHOOSE YOUR GAMING UNIVERSE", "es" to "🌟 ELIGE TU UNIVERSO GAMING", "pt" to "🌟 ESCOLHA SEU UNIVERSO GAMER", "de" to "🌟 WÄHLE DEIN GAMING-UNIVERSUM"),
+            "dialog_lang_title" to mapOf("fr" to "🌐 CHOISIR LA LANGUE / LANGUAGE", "en" to "🌐 CHOOSE LANGUAGE", "es" to "🌐 SELECCIONAR IDIOMA", "pt" to "🌐 SELECIONAR IDIOMA", "de" to "🌐 SPRACHE AUSWÄHLEN"),
+            "toast_checking_updates" to mapOf("fr" to "🔍 Recherche de mises à jour...", "en" to "🔍 Checking for updates...", "es" to "🔍 Buscando actualizaciones...", "pt" to "🔍 Procurando atualizações...", "de" to "🔍 Suche nach Updates..."),
+            "toast_already_up_to_date" to mapOf("fr" to "✅ Ton application est déjà à jour (v2.1.0) !", "en" to "✅ Your application is already up to date (v2.1.0) !", "es" to "✅ ¡Tu aplicación ya está actualizada (v2.1.0)!", "pt" to "✅ Seu aplicativo já está atualizado (v2.1.0)!", "de" to "✅ Deine App ist bereits auf dem neuesten Stand (v2.1.0)!"),
+            "toast_no_apk_found" to mapOf("fr" to "⚠️ Aucun fichier APK trouvé dans la dernière release.", "en" to "⚠️ No APK file found in the latest release.", "es" to "⚠️ No se encontró ningún archivo APK en la última versión.", "pt" to "⚠️ Nenhum arquivo APK encontrado na versão mais recente.", "de" to "⚠️ Keine APK-Datei im neuesten Release gefunden."),
+            "toast_server_error" to mapOf("fr" to "❌ Erreur serveur GitHub", "en" to "❌ GitHub server error", "es" to "❌ Error del servidor de GitHub", "pt" to "❌ Erro no servidor do GitHub", "de" to "❌ GitHub-Serverfehler"),
+            "toast_check_failed" to mapOf("fr" to "❌ Échec de la vérification", "en" to "❌ Check failed", "es" to "❌ Falló la verificación", "pt" to "❌ Falha na verificação", "de" to "❌ Überprüfung fehlgeschlagen"),
+            "bus_pop" to mapOf("fr" to "Tout le monde descend !", "en" to "Everyone out!", "es" to "¡Todo el mundo abajo!", "pt" to "Todo mundo descendo!", "de" to "Alle aussteigen!")
         )
         return map[key]?.get(currentLang) ?: map[key]?.get("fr") ?: key
     }
@@ -229,23 +289,103 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         prefs = getSharedPreferences("pkg_prefs", Context.MODE_PRIVATE)
-        currentTheme = prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
+        
+        if (BuildConfig.FLAVOR == "lite") {
+            currentTheme = "CLASSIC"
+        } else {
+            currentTheme = prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
+        }
+        
         currentLang = prefs.getString("lang", "fr") ?: "fr"
         
         createNotificationChannel()
         checkPermissions()
         showMergerScreen()
         applyTheme()
+
+        checkFirstRunWelcome()
+    }
+
+    private fun checkFirstRunWelcome() {
+        if (BuildConfig.FLAVOR == "lite") return
+
+        val isFirstRun = prefs.getBoolean("is_first_run", true)
+        if (isFirstRun) {
+            prefs.edit().putBoolean("is_first_run", false).apply()
+            val cfg = getThemeConfig(currentTheme)
+            val dialogView = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                background = GradientDrawable().apply {
+                    setColor(cfg.card)
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(2), Color.parseColor(cfg.border))
+                }
+            }
+            val tvTitle = TextView(this).apply {
+                text = "🎉 NOUVEAUX UNIVERS DISPONIBLES !"
+                textSize = 14f
+                setTextColor(cfg.primaryText)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, dp(8))
+            }
+            dialogView.addView(tvTitle)
+
+            val tvMsg = TextView(this).apply {
+                text = "Bienvenue dans PS PKG Freedom Hub !\n\nDes thèmes immersifs (God of War, Fortnite...) sont désormais disponibles !"
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, dp(12))
+            }
+            dialogView.addView(tvMsg)
+
+            val btnOk = Button(this).apply {
+                text = "COMPRIS !"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                setBackgroundColor(Color.TRANSPARENT)
+            }
+            dialogView.addView(btnOk)
+
+            val dialog = AlertDialog.Builder(this)
+                .setView(dialogView)
+                .setCancelable(false)
+                .create()
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            btnOk.setOnClickListener { dialog.dismiss() }
+            dialog.show()
+        }
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    private fun getResId(name: String): Int {
+        var id = resources.getIdentifier(name, "drawable", packageName)
+        if (id == 0) id = resources.getIdentifier("img_$name", "drawable", packageName)
+        return id
+    }
+
     @SuppressLint("ClickableViewAccessibility")
-    private fun createCustomButton(labelText: String, bgHex: String, borderHexStr: String, allowDuringProcessing: Boolean = false, onClickAction: () -> Unit): View {
+    private fun createCustomButton(labelText: String, bgHex: String, borderHexStr: String, treeSide: Int, allowDuringProcessing: Boolean = false, onClickAction: () -> Unit): View {
+        val cfg = getThemeConfig(currentTheme)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(4), 0, dp(4))
+        }
+
+        if (currentTheme == "FORTNITE" && (treeSide == 1 || treeSide == 3)) {
+            val treeRes = getResId("fn_tree1")
+            if (treeRes != 0) {
+                val treeIv = ImageView(this).apply {
+                    setImageResource(treeRes)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                }
+                val lp = LinearLayout.LayoutParams(dp(54), dp(78)).apply {
+                    rightMargin = dp(8)
+                }
+                container.addView(treeIv, lp)
+            }
         }
 
         val buttonContent = LinearLayout(this).apply {
@@ -254,11 +394,18 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
 
-        buttonContent.background = GradientDrawable().apply {
+        val normalBg = GradientDrawable().apply {
             setColor(Color.parseColor(bgHex))
             cornerRadius = dp(6).toFloat()
             setStroke(dp(2), Color.parseColor(borderHexStr))
         }
+        
+        val pressedBg = GradientDrawable().apply {
+            setColor(Color.parseColor(cfg.pressColor))
+            cornerRadius = dp(6).toFloat()
+            setStroke(dp(3), Color.WHITE)
+        }
+        buttonContent.background = normalBg
 
         val tv = TextView(this).apply {
             text = labelText
@@ -268,23 +415,261 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         buttonContent.addView(tv, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        container.addView(buttonContent, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+
+        val buttonLp = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+        container.addView(buttonContent, buttonLp)
+
+        if (currentTheme == "FORTNITE" && (treeSide == 2 || treeSide == 3)) {
+            val treeRes = getResId("fn_tree2")
+            if (treeRes != 0) {
+                val treeIv = ImageView(this).apply {
+                    setImageResource(treeRes)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                }
+                val lp = LinearLayout.LayoutParams(dp(54), dp(78)).apply {
+                    leftMargin = dp(8)
+                }
+                container.addView(treeIv, lp)
+            }
+        }
 
         buttonContent.setOnClickListener {
             if (processing && !allowDuringProcessing) {
-                toast("⚠️ Traitement en cours...")
+                toast("⚠️ Traitement en cours, veuillez patienter...")
                 return@setOnClickListener
             }
             val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
+            if (currentTheme == "GOW") {
+                playClickSound("gow_click")
+            } else if (currentTheme == "FORTNITE") {
+                playClickSound("fn_click")
+            }
             onClickAction()
+        }
+
+        buttonContent.setOnTouchListener { view, event ->
+            if (processing && !allowDuringProcessing) return@setOnTouchListener false
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(60).start()
+                    view.background = pressedBg
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(80).start()
+                    view.background = normalBg
+                }
+            }
+            false
         }
 
         return container
     }
 
+    private fun playClickSound(soundName: String) {
+        try {
+            var resId = resources.getIdentifier(soundName, "raw", packageName)
+            if (resId == 0) resId = resources.getIdentifier("img_$soundName", "raw", packageName)
+            if (resId != 0) {
+                clickPlayer?.release()
+                clickPlayer = MediaPlayer.create(this, resId)
+                clickPlayer?.start()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun setupBackgroundMedia() {
+        try {
+            if (musicPlayer != null) {
+                if (!musicPlayer!!.isPlaying) {
+                    musicPlayer?.start()
+                }
+                bgVideoView?.start()
+                return
+            }
+
+            bgVideoView?.stopPlayback()
+            bgVideoView?.visibility = View.GONE
+            
+            stopFortniteBusAnimation()
+
+            if (currentTheme == "GOW") {
+                bgVideoView?.visibility = View.VISIBLE
+                val videoResId = resources.getIdentifier("gow_bg", "raw", packageName)
+                if (videoResId != 0 && bgVideoView != null) {
+                    val uri = Uri.parse("android.resource://$packageName/$videoResId")
+                    bgVideoView?.setVideoURI(uri)
+                    bgVideoView?.setOnPreparedListener { mp ->
+                        mp.isLooping = true
+                        mp.setVolume(0f, 0f)
+                        bgVideoView?.setVideoSize(mp.videoWidth, mp.videoHeight)
+                        bgVideoView?.start()
+                    }
+                }
+
+                val musicResId = resources.getIdentifier("gow_music", "raw", packageName)
+                if (musicResId != 0) {
+                    musicPlayer = MediaPlayer.create(this, musicResId)
+                    musicPlayer?.isLooping = true
+                    musicPlayer?.start()
+                }
+            } else if (currentTheme == "FORTNITE") {
+                bgVideoView?.visibility = View.VISIBLE
+                val videoResId = resources.getIdentifier("fn_bg", "raw", packageName)
+                if (videoResId != 0 && bgVideoView != null) {
+                    val uri = Uri.parse("android.resource://$packageName/$videoResId")
+                    bgVideoView?.setVideoURI(uri)
+                    bgVideoView?.setOnPreparedListener { mp ->
+                        mp.isLooping = true
+                        mp.setVolume(0f, 0f)
+                        bgVideoView?.setVideoSize(mp.videoWidth, mp.videoHeight)
+                        bgVideoView?.start()
+                    }
+                }
+
+                val fnMusicRes = resources.getIdentifier("fn_music", "raw", packageName)
+                if (fnMusicRes != 0) {
+                    musicPlayer = MediaPlayer.create(this, fnMusicRes)
+                    musicPlayer?.isLooping = true
+                    musicPlayer?.start()
+                }
+                startFortniteBusAnimation()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun startFortniteBusAnimation() {
+        stopFortniteBusAnimation()
+        busHandler.postDelayed({
+            runFortniteBus()
+        }, 800)
+    }
+
+    private fun stopFortniteBusAnimation() {
+        busHandler.removeCallbacksAndMessages(null)
+        busImageView?.visibility = View.GONE
+    }
+
+    private fun scheduleNextBusRun() {
+        if (currentTheme != "FORTNITE") return
+        val delay = (5000 + random.nextInt(3500)).toLong()
+        busHandler.postDelayed({
+            runFortniteBus()
+        }, delay)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun runFortniteBus() {
+        if (currentTheme != "FORTNITE") return
+        val bus = busImageView ?: return
+        val parentWidth = rootFrameLayout.width
+        val screenWidth = if (parentWidth > 0) parentWidth.toFloat() else resources.displayMetrics.widthPixels.toFloat()
+        val rawHeight = rootFrameLayout.height.toFloat()
+        val screenHeight = if (rawHeight > 0f) rawHeight else resources.displayMetrics.heightPixels.toFloat()
+
+        val goRight = random.nextBoolean()
+        val startX = if (goRight) -dp(240).toFloat() else screenWidth + dp(240).toFloat()
+        val endX = if (goRight) screenWidth + dp(240).toFloat() else -dp(240).toFloat()
+        val randomY = dp(30) + random.nextFloat() * (screenHeight * 0.45f)
+
+        bus.translationY = randomY
+        bus.translationX = startX
+        bus.scaleX = if (goRight) 1.25f else -1.25f
+        bus.scaleY = 1.25f
+        bus.visibility = View.VISIBLE
+        bus.bringToFront()
+
+        bus.setOnClickListener {
+            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            vibrator?.vibrate(VibrationEffect.createOneShot(100, VibrationEffect.DEFAULT_AMPLITUDE))
+            bus.animate().scaleX((if (goRight) 1.4f else -1.4f)).scaleY(1.4f).setDuration(80).withEndAction {
+                bus.animate().scaleX((if (goRight) 1.25f else -1.25f)).scaleY(1.25f).setDuration(80).start()
+            }.start()
+            showInteractivePopup(tr("bus_pop"))
+        }
+
+        try {
+            var busSoundRes = resources.getIdentifier("bus_sound", "raw", packageName)
+            if (busSoundRes == 0) busSoundRes = resources.getIdentifier("fn_bus", "raw", packageName)
+            if (busSoundRes == 0) busSoundRes = resources.getIdentifier("img_bus_sound", "raw", packageName)
+            if (busSoundRes == 0) busSoundRes = resources.getIdentifier("img_fn_bus", "raw", packageName)
+            if (busSoundRes != 0) {
+                fnBusPlayer?.release()
+                fnBusPlayer = MediaPlayer.create(this, busSoundRes)
+                fnBusPlayer?.start()
+            }
+        } catch (_: Exception) {}
+
+        bus.animate()
+            .translationX(endX)
+            .setDuration(5500)
+            .withEndAction {
+                bus.visibility = View.GONE
+                scheduleNextBusRun()
+            }
+            .start()
+    }
+
+    private fun showInteractivePopup(message: String) {
+        val cfg = getThemeConfig(currentTheme)
+        val dialogView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = GradientDrawable().apply {
+                setColor(cfg.card)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(2), Color.parseColor(cfg.border))
+            }
+        }
+
+        val tvMsg = TextView(this).apply {
+            text = "💬 $message"
+            textSize = 13f
+            setTextColor(cfg.primaryText)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(10))
+        }
+        dialogView.addView(tvMsg)
+
+        val btnOk = Button(this).apply {
+            text = "OK"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        dialogView.addView(btnOk)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        btnOk.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        setupBackgroundMedia()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        bgVideoView?.pause()
+        try { musicPlayer?.pause() } catch (_: Exception) {}
+        stopFortniteBusAnimation()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try { musicPlayer?.release() } catch (_: Exception) {}
+        clickPlayer?.release()
+        fnBusPlayer?.release()
+        stopFortniteBusAnimation()
+    }
+
     private fun applyTheme() {
         val cfg = getThemeConfig(currentTheme)
+
         rootFrameLayout.setBackgroundColor(cfg.bg)
         rootLayout.setBackgroundColor(Color.TRANSPARENT)
         mainCol.setBackgroundColor(Color.TRANSPARENT)
@@ -305,6 +690,12 @@ class MainActivity : Activity() {
         deleteBox.setTextColor(cfg.dim)
         outView.setTextColor(cfg.dim)
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            val barColor = if (currentTheme == "FORTNITE") Color.parseColor("#00D9FF") else cfg.primaryText
+            bar.progressTintList = ColorStateList.valueOf(barColor)
+            bar.progressBackgroundTintList = ColorStateList.valueOf(cfg.card)
+        }
+
         cardViews.forEach { card ->
             card.background = GradientDrawable().apply {
                 setColor(cfg.card)
@@ -314,11 +705,24 @@ class MainActivity : Activity() {
         }
 
         rebuildButtons()
+
+        val modeBtnStyleBg = GradientDrawable().apply {
+            setColor(Color.parseColor(cfg.btnRev.first))
+            cornerRadius = dp(6).toFloat()
+            setStroke(dp(2), Color.parseColor(cfg.btnRev.second))
+        }
+        menuBtn.background = modeBtnStyleBg
+        menuBtn.setTextColor(cfg.secondaryText)
+        menuBtn.text = tr("menu_btn")
+        menuBtn.setOnClickListener { showCustomMenu(menuBtn) }
+
+        setupBackgroundMedia()
         refresh()
     }
 
     private fun rebuildButtons() {
         val cfg = getThemeConfig(currentTheme)
+
         val parentCard1 = pickBtnLayout.parent as? LinearLayout
         val parentCard2 = outBtnLayout.parent as? LinearLayout
         val parentCard3 = copyBtnLayout.parent as? LinearLayout
@@ -333,32 +737,34 @@ class MainActivity : Activity() {
 
         val actionContainer = goBtnLayout.parent as? LinearLayout
 
-        pickBtnLayout = createCustomButton(tr("btn_pick"), cfg.btnPick.first, cfg.btnPick.second, false) { pick() }
-        dirBtnLayout = createCustomButton(tr("btn_dir"), cfg.btnDir.first, cfg.btnDir.second, false) { pickFolder() }
-        revBtnLayout = createCustomButton(tr("btn_rev"), cfg.btnRev.first, cfg.btnRev.second, false) { reversed = !reversed; refresh() }
-        outBtnLayout = createCustomButton(tr("btn_out"), cfg.btnOut.first, cfg.btnOut.second, false) { pickOutput() }
-        
+        pickBtnLayout = createCustomButton(tr("btn_pick"), cfg.btnPick.first, cfg.btnPick.second, 1, false) { pick() }
+        dirBtnLayout = createCustomButton(tr("btn_dir"), cfg.btnDir.first, cfg.btnDir.second, 2, false) { pickFolder() }
+        revBtnLayout = createCustomButton(tr("btn_rev"), cfg.btnRev.first, cfg.btnRev.second, 1, false) { reversed = !reversed; refresh() }
+        outBtnLayout = createCustomButton(tr("btn_out"), cfg.btnOut.first, cfg.btnOut.second, 2, false) { pickOutput() }
         val goTextKey = if (appMode == "SPLIT") "btn_go_split" else "btn_go_merge"
-        goBtnLayout = createCustomButton(tr(goTextKey), cfg.btnGo.first, cfg.btnGo.second, false) { executeAction() }
-        cancelBtnLayout = createCustomButton(tr("btn_cancel"), cfg.btnCancel.first, cfg.btnCancel.second, true) {
+        goBtnLayout = createCustomButton(tr(goTextKey), cfg.btnGo.first, cfg.btnGo.second, 0, false) { executeAction() }
+        cancelBtnLayout = createCustomButton(tr("btn_cancel"), cfg.btnCancel.first, cfg.btnCancel.second, 0, true) {
             if (processing) { cancelled = true; statusView.text = "Annulation..." }
         }
-        copyBtnLayout = createCustomButton(tr("btn_copy"), cfg.btnRev.first, cfg.btnRev.second, false) { copyHash() }
+        copyBtnLayout = createCustomButton(tr("btn_copy"), cfg.btnRev.first, cfg.btnRev.second, 0, false) { copyHash() }
 
         if (parentCard1 != null && idxPick != -1) {
             parentCard1.removeViewAt(idxPick); parentCard1.addView(pickBtnLayout, idxPick, lp())
             parentCard1.removeViewAt(idxDir); parentCard1.addView(dirBtnLayout, idxDir, lp())
             parentCard1.removeViewAt(idxRev); parentCard1.addView(revBtnLayout, idxRev, lp())
         }
+
         if (parentCard2 != null && idxOut != -1) {
             parentCard2.removeViewAt(idxOut); parentCard2.addView(outBtnLayout, idxOut, lp())
         }
+
         if (actionContainer != null && idxGo != -1) {
             actionContainer.removeViewAt(idxGo)
             actionContainer.addView(goBtnLayout, idxGo, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             actionContainer.removeViewAt(idxCancel)
             actionContainer.addView(cancelBtnLayout, idxCancel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(8) })
         }
+
         if (parentCard3 != null && idxCopy != -1) {
             parentCard3.removeViewAt(idxCopy); parentCard3.addView(copyBtnLayout, idxCopy, lp())
         }
@@ -366,7 +772,11 @@ class MainActivity : Activity() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel("pkg_channel", "PS PKG Notifications", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(
+                "pkg_channel",
+                "PS PKG Notifications",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "Progression des traitements PKG" }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
@@ -377,145 +787,913 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
             }
         }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                try {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private fun updateProgressNotif(msg: String, pct: Int) {
+        try {
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                android.app.Notification.Builder(this, "pkg_channel")
+            } else {
+                @Suppress("DEPRECATION")
+                android.app.Notification.Builder(this)
+            }
+            val notification = builder
+                .setContentTitle("⚡ PS PKG Hub")
+                .setContentText(msg)
+                .setSmallIcon(R.drawable.ic_app_logo)
+                .setProgress(100, pct, false)
+                .setOngoing(true)
+                .build()
+
+            getSystemService(NotificationManager::class.java).notify(NOTIF_ID_PROGRESS, notification)
+        } catch (_: Exception) {}
+    }
+
+    private fun showResultNotif(title: String, message: String) {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.cancel(NOTIF_ID_PROGRESS)
+
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                android.app.Notification.Builder(this, "pkg_channel")
+            } else {
+                @Suppress("DEPRECATION")
+                android.app.Notification.Builder(this)
+            }
+            val notification = builder
+                .setContentTitle(title)
+                .setContentText(message)
+                .setSmallIcon(R.drawable.ic_app_logo)
+                .setAutoCancel(true)
+                .build()
+
+            nm.notify(NOTIF_ID_RESULT, notification)
+        } catch (_: Exception) {}
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun triggerSuccessReward() {
+        if (currentTheme == "FORTNITE") {
+            playClickSound("fn_chest_open")
+            var closedRes = resources.getIdentifier("fn_chest_closed", "drawable", packageName)
+            if (closedRes == 0) closedRes = resources.getIdentifier("img_fn_chest_closed", "drawable", packageName)
+            if (closedRes != 0 && rewardChestView != null) {
+                rewardChestView?.setImageResource(closedRes)
+                rewardChestView?.visibility = View.VISIBLE
+                rewardChestView?.bringToFront()
+                
+                rewardChestView?.setOnClickListener {
+                    val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                    vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
+                    rewardChestView?.animate()?.scaleX(1.35f)?.scaleY(1.35f)?.setDuration(90)?.withEndAction {
+                        rewardChestView?.animate()?.scaleX(1.0f)?.scaleY(1.0f)?.setDuration(90)?.start()
+                    }?.start()
+                    
+                    val actionWord = if (appMode == "SPLIT") "découpage" else "fusion"
+                    showInteractivePopup("$actionWord réussie grâce à moi ! Le coffre")
+                }
+
+                rewardChestView?.animate()?.scaleX(1.3f)?.scaleY(1.3f)?.setDuration(220)?.withEndAction {
+                    rewardChestView?.animate()?.scaleX(1.0f)?.scaleY(1.0f)?.setDuration(220)?.start()
+                }?.start()
+            }
+        }
     }
 
     private fun showMergerScreen() {
         rootFrameLayout = FrameLayout(this)
+
         bgVideoView = AspectRatioVideoView(this).apply {
             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER)
         }
         rootFrameLayout.addView(bgVideoView)
 
-        rootLayout = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT) }
-        mainCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+        rootLayout = ScrollView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
         }
 
-        val headerLayout = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(8)) }
-        val titlesLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleView = TextView(this).apply { text = tr("app_title"); textSize = 20f; setTypeface(null, Typeface.BOLD) }
+        val pad = dp(16)
+        mainCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        val headerLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        
+        val titlesLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        titleView = TextView(this).apply {
+            text = tr("app_title")
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+        }
         titlesLayout.addView(titleView)
-        subtitleView = TextView(this).apply { text = tr("universe"); textSize = 10f; typeface = Typeface.MONOSPACE }
+        
+        subtitleView = TextView(this).apply {
+            text = tr("universe")
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(2), 0, 0)
+        }
         titlesLayout.addView(subtitleView)
         headerLayout.addView(titlesLayout, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
 
-        menuBtn = Button(this).apply { text = tr("menu_btn"); setOnClickListener { showCustomMenu() } }
+        menuBtn = Button(this).apply {
+            text = tr("menu_btn")
+        }
         headerLayout.addView(menuBtn, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.CENTER_VERTICAL })
         mainCol.addView(headerLayout)
 
         val cfg = getThemeConfig(currentTheme)
 
-        // Card 1
         val card1 = createCard()
-        section1Title = text(tr("sec1"), 13f, Color.CYAN, true)
+        section1Title = text(tr("sec1"), 13f, Color.CYAN, true).apply { typeface = Typeface.MONOSPACE }
         card1.addView(section1Title)
-        pickBtnLayout = createCustomButton(tr("btn_pick"), cfg.btnPick.first, cfg.btnPick.second, false) { pick() }
+        
+        pickBtnLayout = createCustomButton(tr("btn_pick"), cfg.btnPick.first, cfg.btnPick.second, 1, false) { pick() }
         card1.addView(pickBtnLayout, lp())
-        dirBtnLayout = createCustomButton(tr("btn_dir"), cfg.btnDir.first, cfg.btnDir.second, false) { pickFolder() }
+
+        dirBtnLayout = createCustomButton(tr("btn_dir"), cfg.btnDir.first, cfg.btnDir.second, 2, false) { pickFolder() }
         card1.addView(dirBtnLayout, lp())
-        revBtnLayout = createCustomButton(tr("btn_rev"), cfg.btnRev.first, cfg.btnRev.second, false) { reversed = !reversed; refresh() }
+
+        revBtnLayout = createCustomButton(tr("btn_rev"), cfg.btnRev.first, cfg.btnRev.second, 1, false) { reversed = !reversed; refresh() }
         card1.addView(revBtnLayout, lp())
 
-        listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(4)) }
+        listContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(4))
+        }
         card1.addView(listContainer, lp())
 
-        infoLayout = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        pkgIconView = ImageView(this).apply { visibility = View.GONE; scaleType = ImageView.ScaleType.FIT_CENTER; adjustViewBounds = true }
+        infoLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(4))
+        }
+
+        pkgIconView = ImageView(this).apply {
+            visibility = View.GONE
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+        }
         infoLayout.addView(pkgIconView, LinearLayout.LayoutParams(dp(80), WRAP_CONTENT).apply { rightMargin = dp(12) })
+
         checkView = text("", 11f, Color.CYAN).apply { typeface = Typeface.MONOSPACE }
         infoLayout.addView(checkView, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        
         card1.addView(infoLayout, lp())
         mainCol.addView(card1, lpCard())
 
-        // Card 2
         val card2 = createCard()
-        section2Title = text(tr("sec2"), 13f, Color.CYAN, true)
+        section2Title = text(tr("sec2"), 13f, Color.CYAN, true).apply { typeface = Typeface.MONOSPACE }
         card2.addView(section2Title)
-        outBtnLayout = createCustomButton(tr("btn_out"), cfg.btnOut.first, cfg.btnOut.second, false) { pickOutput() }
+
+        outBtnLayout = createCustomButton(tr("btn_out"), cfg.btnOut.first, cfg.btnOut.second, 2, false) { pickOutput() }
         card2.addView(outBtnLayout, lp())
-        outView = text(tr("out_lbl"), 11f, Color.GRAY).apply { typeface = Typeface.MONOSPACE }
+
+        outView = text(tr("out_lbl"), 11f, Color.GRAY).apply { 
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(6), 0, dp(8))
+        }
         card2.addView(outView, lp())
 
-        val actionLayout = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        goBtnLayout = createCustomButton(tr("btn_go_merge"), cfg.btnGo.first, cfg.btnGo.second, false) { executeAction() }
+        val actionLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val goInitialText = if (appMode == "SPLIT") tr("btn_go_split") else tr("btn_go_merge")
+        goBtnLayout = createCustomButton(goInitialText, cfg.btnGo.first, cfg.btnGo.second, 0, false) { executeAction() }
         actionLayout.addView(goBtnLayout, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        cancelBtnLayout = createCustomButton(tr("btn_cancel"), cfg.btnCancel.first, cfg.btnCancel.second, true) {
+
+        cancelBtnLayout = createCustomButton(tr("btn_cancel"), cfg.btnCancel.first, cfg.btnCancel.second, 0, true) {
             if (processing) { cancelled = true; statusView.text = "Annulation..." }
         }
         actionLayout.addView(cancelBtnLayout, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(8) })
-        card2.addView(actionLayout, lp())
+        
+        val actionRowLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        actionRowLayout.addView(actionLayout, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
 
-        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; progress = 0 }
+        rewardChestView = ImageView(this).apply {
+            visibility = View.GONE
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        actionRowLayout.addView(rewardChestView, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
+
+        card2.addView(actionRowLayout, lp())
+
+        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = 0
+            setPadding(0, dp(12), 0, dp(4))
+            val resId = resources.getIdentifier("rounded_progress", "drawable", packageName)
+            if (resId != 0) {
+                progressDrawable = resources.getDrawable(resId, null)
+            }
+        }
         card2.addView(bar, lp())
-        statusView = text(tr("status_ready"), 13f, Color.MAGENTA).apply { typeface = Typeface.MONOSPACE }
+
+        statusView = text(tr("status_ready"), 13f, Color.MAGENTA).apply { setTypeface(Typeface.MONOSPACE, Typeface.BOLD) }
         card2.addView(statusView, lp())
+
         mainCol.addView(card2, lpCard())
 
-        // Card 3
         val card3 = createCard()
-        section3Title = text(tr("sec3"), 13f, Color.CYAN, true)
+        section3Title = text(tr("sec3"), 13f, Color.CYAN, true).apply { typeface = Typeface.MONOSPACE }
         card3.addView(section3Title)
-        verifyBox = CheckBox(this).apply { text = tr("chk_verify"); isChecked = true; textSize = 12f }
+
+        verifyBox = CheckBox(this).apply {
+            text = tr("chk_verify")
+            isChecked = true
+            textSize = 12f
+        }
         card3.addView(verifyBox, lp())
-        deleteBox = CheckBox(this).apply { text = tr("chk_delete"); isChecked = false; textSize = 12f }
+
+        deleteBox = CheckBox(this).apply {
+            text = tr("chk_delete")
+            isChecked = false
+            textSize = 12f
+        }
         card3.addView(deleteBox, lp())
-        hashField = EditText(this).apply { hint = tr("hash_hint"); setTextColor(Color.WHITE); textSize = 11f; typeface = Typeface.MONOSPACE }
+
+        hashField = EditText(this).apply {
+            hint = tr("hash_hint")
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+        }
         card3.addView(hashField, lp())
+
         hashView = text("", 11f, Color.CYAN).apply { typeface = Typeface.MONOSPACE }
         card3.addView(hashView, lp())
-        copyBtnLayout = createCustomButton(tr("btn_copy"), cfg.btnRev.first, cfg.btnRev.second, false) { copyHash() }
+
+        copyBtnLayout = createCustomButton(tr("btn_copy"), cfg.btnRev.first, cfg.btnRev.second, 0, false) { copyHash() }
         card3.addView(copyBtnLayout, lp())
         mainCol.addView(card3, lpCard())
 
         rootLayout.addView(mainCol)
         rootFrameLayout.addView(rootLayout, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
+        var busRes = resources.getIdentifier("fn_bus", "drawable", packageName)
+        if (busRes == 0) busRes = resources.getIdentifier("img_fn_bus", "drawable", packageName)
+        if (busRes == 0) busRes = resources.getIdentifier("bus", "drawable", packageName)
+
+        if (busRes != 0) {
+            busImageView = ImageView(this).apply {
+                setImageResource(busRes)
+                visibility = View.GONE
+            }
+            val busLp = FrameLayout.LayoutParams(dp(180), dp(110)).apply {
+                gravity = Gravity.TOP or Gravity.START
+            }
+            rootFrameLayout.addView(busImageView, busLp)
+            busImageView?.bringToFront()
+        }
+
         setContentView(rootFrameLayout)
     }
 
-    private fun showCustomMenu() {
-        if (processing) { toast("⚠️ Traitement en cours !"); return }
+    private fun showCustomMenu(anchor: View) {
+        if (processing) {
+            toast("⚠️ Traitement en cours !")
+            return
+        }
+        val cfg = getThemeConfig(currentTheme)
+        
+        val dialogView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = GradientDrawable().apply {
+                setColor(cfg.card)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(2), Color.parseColor(cfg.border))
+            }
+        }
+
+        val titleMenu = TextView(this).apply {
+            text = tr("menu_options")
+            textSize = 14f
+            setTextColor(cfg.primaryText)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(12))
+        }
+        dialogView.addView(titleMenu)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        fun addMenuOption(text: String, action: () -> Unit) {
+            val btn = Button(this).apply {
+                this.text = text
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener { action() }
+            }
+            dialogView.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
+        }
+
+        val toggleModeText = if (appMode == "MERGE") tr("mode_split") else tr("mode_merge")
+        addMenuOption(toggleModeText) {
+            dialog.dismiss()
+            appMode = if (appMode == "MERGE") "SPLIT" else "MERGE"
+            if (appMode == "SPLIT") {
+                titleView.text = "⚡ PKG SPLITTER"
+                section1Title.text = tr("sec1_split")
+                statusView.text = tr("status_split_ready")
+            } else {
+                titleView.text = tr("app_title")
+                section1Title.text = tr("sec1")
+                statusView.text = tr("status_ready")
+            }
+            output = null
+            outView.text = tr("out_lbl")
+            rebuildButtons()
+        }
+
+        if (BuildConfig.FLAVOR != "lite") {
+            addMenuOption(tr("menu_universe")) {
+                dialog.dismiss()
+                showThemeDialog()
+            }
+        }
+
+        addMenuOption(tr("menu_lang")) {
+            dialog.dismiss()
+            showLanguageDialog()
+        }
+
+        addMenuOption(tr("menu_update")) {
+            dialog.dismiss()
+            checkForUpdates()
+        }
+
+        addMenuOption(tr("menu_bug")) {
+            dialog.dismiss()
+            showBugReportDialog()
+        }
+
+        addMenuOption(tr("menu_about")) {
+            dialog.dismiss()
+            toast("PS PKG Freedom Hub v2.1.0")
+        }
+
+        dialog.show()
+    }
+
+    private fun showBugReportDialog() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val description = EditText(this).apply {
+            hint = tr("bug_hint")
+            minLines = 4
+            maxLines = 7
+            gravity = Gravity.TOP or Gravity.START
+        }
+        val attachScreenshot = CheckBox(this).apply {
+            text = tr("bug_screenshot")
+            setTextColor(Color.WHITE)
+            isChecked = true
+        }
+        panel.addView(description, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        panel.addView(attachScreenshot, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        AlertDialog.Builder(this)
+            .setTitle(tr("bug_title"))
+            .setView(panel)
+            .setNegativeButton(if (currentLang == "en") "Cancel" else "Annuler", null)
+            .setPositiveButton(tr("bug_prepare")) { _, _ ->
+                prepareBugReportEmail(description.text.toString().trim(), attachScreenshot.isChecked)
+            }
+            .show()
+    }
+
+    private fun prepareBugReportEmail(description: String, includeScreenshot: Boolean) {
+        if (description.isBlank()) {
+            toast(if (currentLang == "en") "Describe the problem first." else "Décris d’abord le problème.")
+            return
+        }
+        val body = buildString {
+            appendLine("Bonjour,")
+            appendLine()
+            appendLine("Problème :")
+            appendLine(description)
+            appendLine()
+            appendLine("--- Diagnostics ---")
+            appendLine("Application : PS PKG Freedom Hub")
+            appendLine("Version : ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("Édition : ${BuildConfig.FLAVOR}")
+            appendLine("Android : ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            appendLine("Appareil : ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("Mode : $appMode")
+            appendLine("Univers : $currentTheme")
+            appendLine("Langue : $currentLang")
+        }
+        var screenshotUri: Uri? = null
+        if (includeScreenshot) {
+            try {
+                if (rootFrameLayout.width > 0 && rootFrameLayout.height > 0) {
+                    val bitmap = Bitmap.createBitmap(rootFrameLayout.width, rootFrameLayout.height, Bitmap.Config.ARGB_8888)
+                    rootFrameLayout.draw(Canvas(bitmap))
+                    val file = File(cacheDir, "freedom-hub-bug-${System.currentTimeMillis()}.png")
+                    FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    bitmap.recycle()
+                    screenshotUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                }
+            } catch (_: Exception) { screenshotUri = null }
+        }
+        try {
+            val email = Intent(Intent.ACTION_SEND).apply {
+                type = if (screenshotUri != null) "image/png" else "message/rfc822"
+                putExtra(Intent.EXTRA_EMAIL, arrayOf("pspkgfreedomhub@gmail.com"))
+                putExtra(Intent.EXTRA_SUBJECT, "Bug report - PS PKG Freedom Hub ${BuildConfig.VERSION_NAME}")
+                putExtra(Intent.EXTRA_TEXT, body)
+                screenshotUri?.let {
+                    putExtra(Intent.EXTRA_STREAM, it)
+                    clipData = ClipData.newUri(contentResolver, "Capture du bug", it)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+            startActivity(Intent.createChooser(email, if (currentLang == "en") "Send bug report" else "Envoyer le signalement"))
+        } catch (_: Exception) {
+            toast(if (currentLang == "en") "No email application available." else "Aucune application e-mail disponible.")
+        }
+    }
+
+    private fun checkForUpdates() {
+        toast(tr("toast_checking_updates"))
+        Thread {
+            try {
+                val repoUrl = "https://api.github.com/repos/Ridagames/PS-PKG-FREEDOM-HUB/releases/latest"
+                val url = URL(repoUrl)
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("User-Agent", "PkgMerger-App")
+                conn.connectTimeout = 5000
+
+                if (conn.responseCode == 200) {
+                    val response = conn.inputStream.bufferedReader().use { it.readText() }
+                    val tagMatch = Regex("\"tag_name\"\\s*:\\s*\"([^\"]+)\"").find(response)
+
+                    if (tagMatch != null) {
+                        val latestTag = tagMatch.groupValues[1].replace("v", "")
+                        val currentVersion = "2.1.0"
+
+                        ui.post {
+                            if (isVersionNewer(latestTag, currentVersion)) {
+                                showUpdateDialog(latestTag)
+                            } else {
+                                toast(tr("toast_already_up_to_date"))
+                            }
+                        }
+                    } else {
+                        ui.post { toast(tr("toast_no_apk_found")) }
+                    }
+                } else {
+                    ui.post { toast("${tr("toast_server_error")} (${conn.responseCode}).") }
+                }
+            } catch (e: Exception) {
+                ui.post { toast("${tr("toast_check_failed")} : ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun isVersionNewer(remote: String, local: String): Boolean {
+        try {
+            val rParts = remote.split(".").map { it.toIntOrNull() ?: 0 }
+            val lParts = local.split(".").map { it.toIntOrNull() ?: 0 }
+            for (i in 0 until maxOf(rParts.size, lParts.size)) {
+                val r = rParts.getOrNull(i) ?: 0
+                val l = lParts.getOrNull(i) ?: 0
+                if (r > l) return true
+                if (r < l) return false
+            }
+        } catch (_: Exception) {}
+        return false
+    }
+
+    private fun showUpdateDialog(newVersion: String) {
         val cfg = getThemeConfig(currentTheme)
         val dialogView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = GradientDrawable().apply { setColor(cfg.card); cornerRadius = dp(10).toFloat(); setStroke(dp(2), Color.parseColor(cfg.border)) }
+            background = GradientDrawable().apply {
+                setColor(cfg.card)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(2), Color.parseColor(cfg.border))
+            }
         }
-        val dialog = AlertDialog.Builder(this).setView(dialogView).create()
+        val titleTv = TextView(this).apply {
+            text = "🎉 Mise à jour disponible (v$newVersion) !"
+            textSize = 14f
+            setTextColor(cfg.primaryText)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
+        }
+        dialogView.addView(titleTv)
+
+        val msgTv = TextView(this).apply {
+            text = "Une nouvelle version est disponible. Quelle version souhaites-tu télécharger ?"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(12))
+        }
+        dialogView.addView(msgTv)
+
+        val btnFull = Button(this).apply {
+            text = "⭐ Version Full (Avec univers)"
+            setTextColor(cfg.primaryText)
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener {
+                val fullUrl = "https://github.com/Ridagames/Pkg-merge/releases/latest/download/PkgMerger-v${newVersion}-full.apk"
+                downloadAndInstallApk(fullUrl)
+            }
+        }
+        dialogView.addView(btnFull, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val btnLite = Button(this).apply {
+            text = "⚡ Version Lite (Allégée sans univers)"
+            setTextColor(Color.CYAN)
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener {
+                val liteUrl = "https://github.com/Ridagames/Pkg-merge/releases/latest/download/PkgMerger-v${newVersion}-lite.apk"
+                downloadAndInstallApk(liteUrl)
+            }
+        }
+        dialogView.addView(btnLite, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val btnLater = Button(this).apply {
+            text = "Plus tard"
+            setTextColor(Color.GRAY)
+            textSize = 11f
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        dialogView.addView(btnLater, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        btnLater.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
+    private fun downloadAndInstallApk(apkUrl: String) {
+        toast("📥 Téléchargement en cours...")
+        Thread {
+            try {
+                val url = URL(apkUrl)
+                val conn = url.openConnection() as HttpURLConnection
+                conn.connect()
+                
+                val apkFile = File(getExternalFilesDir(null), "update.apk")
+                if (apkFile.exists()) apkFile.delete()
+
+                conn.inputStream.use { input ->
+                    FileOutputStream(apkFile).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+
+                ui.post {
+                    toast("✅ Téléchargement terminé.")
+                    installApk(apkFile)
+                }
+            } catch (e: Exception) {
+                ui.post { toast("❌ Erreur de téléchargement : ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun installApk(file: File) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                val uri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", file)
+                } else {
+                    Uri.fromFile(file)
+                }
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            toast("Erreur d'installation : ${e.message}")
+        }
+    }
+
+    private fun showThemeDialog() {
+        val cfg = getThemeConfig(currentTheme)
+        val themes = arrayOf(
+            "🔵 Sombre Classique",
+            "⚡ Fortnite Battle Royale", 
+            "🪓 God of War Ragnarök", 
+            "🌿 The Last of Us Part II (En cours)", 
+            "🌌 Genshin Impact Teyvat (En cours)", 
+            "🚗 GTA V Los Santos (En cours)",
+            "🌐 Cyberpunk Neo Hub (En cours)"
+        )
+        val keys = arrayOf("CLASSIC", "FORTNITE", "GOW", "TLOU", "GENSHIN", "GTA", "CYBERPUNK")
+        val enabledStatus = arrayOf(true, true, true, false, false, false, false)
+        val checkedItem = keys.indexOf(currentTheme).coerceAtLeast(0)
+
+        val dialogView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = GradientDrawable().apply {
+                setColor(cfg.card)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(2), Color.parseColor(cfg.border))
+            }
+        }
+
+        val titleViewDialog = TextView(this).apply {
+            text = tr("dialog_universe_title")
+            textSize = 14f
+            setTextColor(cfg.primaryText)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
+        }
+        dialogView.addView(titleViewDialog)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
-        fun addMenu(txt: String, act: () -> Unit) {
-            val btn = Button(this).apply { text = txt; setTextColor(Color.WHITE); textSize = 12f; gravity = Gravity.START or Gravity.CENTER_VERTICAL; setBackgroundColor(Color.TRANSPARENT); setOnClickListener { act() } }
-            dialogView.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
+        val listLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
 
-        addMenu(if (appMode == "MERGE") tr("mode_split") else tr("mode_merge")) {
+        themes.forEachIndexed { index, themeName ->
+            val isEnabled = enabledStatus[index]
+            val btn = Button(this).apply {
+                text = if (index == checkedItem) "▶ $themeName" else "   $themeName"
+                setTextColor(if (isEnabled) Color.WHITE else Color.parseColor("#64748B"))
+                textSize = 12f
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener {
+                    if (isEnabled) {
+                        dialog.dismiss()
+                        musicPlayer?.stop()
+                        musicPlayer?.release()
+                        musicPlayer = null
+                        currentTheme = keys[index]
+                        prefs.edit().putString("theme", currentTheme).apply()
+                        rewardChestView?.visibility = View.GONE
+                        applyTheme()
+                    } else {
+                        toast("⚠️ Bientôt disponible (En cours de développement)")
+                    }
+                }
+            }
+            listLayout.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(38)))
+        }
+        dialogView.addView(listLayout)
+
+        dialog.show()
+    }
+
+    private fun showLanguageDialog() {
+        val cfg = getThemeConfig(currentTheme)
+        val langs = arrayOf("Français 🇫🇷", "English 🇺🇸", "Español 🇪🇸", "Português 🇧🇷", "Deutsch 🇩🇪")
+        val codes = arrayOf("fr", "en", "es", "pt", "de")
+        val checkedItem = codes.indexOf(currentLang).coerceAtLeast(0)
+
+        val dialogView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = GradientDrawable().apply {
+                setColor(cfg.card)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(2), Color.parseColor(cfg.border))
+            }
+        }
+
+        val titleViewDialog = TextView(this).apply {
+            text = tr("dialog_lang_title")
+            textSize = 14f
+            setTextColor(cfg.primaryText)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
+        }
+        dialogView.addView(titleViewDialog)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val listLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        langs.forEachIndexed { index, langName ->
+            val btn = Button(this).apply {
+                text = if (index == checkedItem) "▶ $langName" else "   $langName"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener {
+                    dialog.dismiss()
+                    val selectedLang = codes[index]
+                    prefs.edit().putString("lang", selectedLang).apply()
+                    currentLang = selectedLang
+                    showRestartPrompt()
+                }
+            }
+            listLayout.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(38)))
+        }
+        dialogView.addView(listLayout)
+
+        dialog.show()
+    }
+
+    private fun showRestartPrompt() {
+        val cfg = getThemeConfig(currentTheme)
+        val restartMsg = when (currentLang) {
+            "en" -> "Please restart the application to apply changes."
+            "es" -> "Reinicia la aplicación para aplicar los cambios."
+            "pt" -> "Reinicie o aplicativo para aplicar as alterações."
+            "de" -> "Bitte starte die App neu, um die Änderungen zu übernehmen."
+            else -> "Veuillez redémarrer l'application pour appliquer les changements."
+        }
+        val restartBtn = when (currentLang) {
+            "en" -> "Restart"
+            "es" -> "Reiniciar"
+            "pt" -> "Reiniciar"
+            "de" -> "Neustart"
+            else -> "Redémarrer"
+        }
+        val cancelBtn = when (currentLang) {
+            "en" -> "Later"
+            "es" -> "Más tarde"
+            "pt" -> "Mais tarde"
+            "de" -> "Später"
+            else -> "Plus tard"
+        }
+
+        val dialogView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = GradientDrawable().apply {
+                setColor(cfg.card)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(2), Color.parseColor(cfg.border))
+            }
+        }
+
+        val titleTv = TextView(this).apply {
+            text = "🌐 ${tr("menu_btn")}"
+            textSize = 14f
+            setTextColor(cfg.primaryText)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
+        }
+        dialogView.addView(titleTv)
+
+        val msgTv = TextView(this).apply {
+            text = restartMsg
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(12))
+        }
+        dialogView.addView(msgTv)
+
+        val btnLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val btnCancel = Button(this).apply {
+            text = cancelBtn
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        val btnRestart = Button(this).apply {
+            text = restartBtn
+            setTextColor(cfg.primaryText)
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        btnLayout.addView(btnCancel)
+        btnLayout.addView(btnRestart)
+        dialogView.addView(btnLayout)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .setCancelable(false)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        btnCancel.setOnClickListener {
             dialog.dismiss()
-            appMode = if (appMode == "MERGE") "SPLIT" else "MERGE"
-            section1Title.text = if (appMode == "SPLIT") tr("sec1_split") else tr("sec1")
-            statusView.text = if (appMode == "SPLIT") tr("status_split_ready") else tr("status_ready")
-            output = null; outView.text = tr("out_lbl")
-            rebuildButtons()
+            applyTheme()
+        }
+        btnRestart.setOnClickListener {
+            val intent = baseContext.packageManager.getLaunchIntentForPackage(baseContext.packageName)
+            intent?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            finish()
         }
         dialog.show()
     }
 
     private fun lp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) }
     private fun lpCard() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12); bottomMargin = dp(4) }
-    private fun createCard() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(16)).also { cardViews.add(this) } }
-    private fun text(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply { text = t; textSize = size; setTextColor(color); if (bold) setTypeface(typeface, Typeface.BOLD) }
+
+    private fun createCard(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        cardViews.add(card)
+        return card
+    }
+
+    private fun text(t: String, size: Float, color: Int, bold: Boolean = false) =
+        TextView(this).apply {
+            text = t
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(2))
+        }
+
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_SHORT).show()
 
-    private fun pick() { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }, 1) }
-    private fun pickFolder() { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 3) }
-    
+    private fun pick() {
+        startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }, 1
+        )
+    }
+
+    private fun pickFolder() {
+        startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }, 3
+        )
+    }
+
     private fun pickOutput() {
-        if (uris.isEmpty()) { toast("Choisis d'abord les sources !"); return }
+        if (uris.isEmpty()) {
+            toast("Choisis d'abord les sources !")
+            return
+        }
         if (appMode == "SPLIT") {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 5)
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }, 5
+            )
         } else {
-            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply { type = "application/octet-stream"; putExtra(Intent.EXTRA_TITLE, "${suggestName()}.pkg") }, 4)
+            val rawName = suggestName()
+            val baseName = if (rawName.lowercase().endsWith(".pkg")) rawName.substringBeforeLast(".") else rawName
+            startActivityForResult(
+                Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/octet-stream"
+                    putExtra(Intent.EXTRA_TITLE, "$baseName.pkg")
+                }, 4
+            )
         }
     }
 
@@ -523,14 +1701,39 @@ class MainActivity : Activity() {
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
         if (res != RESULT_OK) return
+
         if (req == 1) {
-            uris.clear(); names.clear(); sizes.clear()
-            data?.clipData?.let { clip -> for (i in 0 until clip.itemCount) add(clip.getItemAt(i).uri) } ?: data?.data?.let { add(it) }
-            reversed = false; refresh()
+            uris.clear(); names.clear(); sizes.clear(); pkgInfoCache.clear()
+            val clip = data?.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) {
+                    val u = clip.getItemAt(i).uri
+                    if (isPkgFile(getFileName(u))) add(u)
+                }
+            } else {
+                data?.data?.let { u -> if (isPkgFile(getFileName(u))) add(u) }
+            }
+            reversed = false
+            rewardChestView?.visibility = View.GONE
+            refresh()
         } else if (req == 2 || req == 4) {
-            data?.data?.let { output = it; outView.text = "Sortie : ${it.lastPathSegment}" }
+            val u = data?.data ?: return
+            persist(u, true)
+            output = u
+            if (::outView.isInitialized) {
+                outView.text = "Sortie : ${u.lastPathSegment}"
+            }
         } else if (req == 3 || req == 5) {
-            data?.data?.let { if (req == 5) { output = it; outView.text = "Dossier de sortie défini" } else loadTree(it) }
+            val tree = data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            } catch (_: Exception) {}
+            if (req == 5) {
+                output = tree
+                if (::outView.isInitialized) outView.text = "Dossier de sortie défini"
+            } else {
+                loadTree(tree)
+            }
         }
     }
 
@@ -541,125 +1744,356 @@ class MainActivity : Activity() {
             Regex("""[_-]\d+\.pkg$""").containsMatchIn(lower)
     }
 
-        private fun getFileName(u: Uri): String {
+    private fun getFileName(u: Uri): String {
         var n = "game.pkg"
-        contentResolver.query(u, null, null, null, null)?.use { c ->
-            val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (c.moveToFirst() && ni >= 0 && !c.isNull(ni)) c.getString(ni)?.let { n = it }
-        }
+        try {
+            contentResolver.query(u, null, null, null, null)?.use { c ->
+                val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (c.moveToFirst() && ni >= 0 && !c.isNull(ni)) c.getString(ni)?.let { if (it.isNotBlank()) n = it }
+            }
+        } catch (_: Exception) {}
         return n
     }
 
-    private fun add(u: Uri) { uris.add(u); names.add(getFileName(u)); sizes.add(size(u)) }
-    private fun size(u: Uri): Long {
-        val queried = try {
-            contentResolver.query(u, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-                val index = c.getColumnIndex(OpenableColumns.SIZE)
-                if (c.moveToFirst() && index >= 0 && !c.isNull(index)) c.getLong(index) else -1L
-            } ?: -1L
-        } catch (_: Exception) { -1L }
-        if (queried >= 0L) return queried
-        return try {
-            contentResolver.openFileDescriptor(u, "r")?.use { it.statSize.takeIf { value -> value >= 0L } ?: 0L } ?: 0L
-        } catch (_: Exception) { 0L }
-    }
-
-        private fun loadTree(tree: Uri) {
-        uris.clear(); names.clear(); sizes.clear()
+    private fun loadTree(tree: Uri) {
+        uris.clear(); names.clear(); sizes.clear(); pkgInfoCache.clear()
         try {
             val docId = DocumentsContract.getTreeDocumentId(tree)
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
-            val found = ArrayList<Triple<Uri, String, Long>>()
-            contentResolver.query(
-                children,
-                arrayOf(
-                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                    DocumentsContract.Document.COLUMN_SIZE,
-                    DocumentsContract.Document.COLUMN_MIME_TYPE
-                ),
-                null, null, null
-            )?.use { c ->
+            val cols = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            contentResolver.query(children, cols, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val id = c.getString(0)
                     val name = c.getString(1)
                     val mime = c.getString(3)
-                    if (id != null && name != null &&
-                        mime != DocumentsContract.Document.MIME_TYPE_DIR && isPkgFile(name)) {
-                        val itemUri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-                        val itemSize = if (c.isNull(2)) size(itemUri) else c.getLong(2)
-                        found.add(Triple(itemUri, name, itemSize))
+                    if (id != null && name != null && mime != DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (isPkgFile(name)) {
+                            val size = if (c.isNull(2)) 0.toLong() else c.getLong(2)
+                            uris.add(DocumentsContract.buildDocumentUriUsingTree(tree, id))
+                            names.add(name)
+                            sizes.add(size)
+                        }
                     }
                 }
             }
-            found.sortWith { left, right -> naturalCompare(left.second, right.second) }
-            found.forEach { (uri, name, itemSize) ->
-                uris.add(uri); names.add(name); sizes.add(itemSize)
-            }
-        } catch (e: Exception) {
-            toast("Erreur lecture dossier : ${e.message ?: "inconnue"}")
-        }
+        } catch (_: Exception) {}
+        reversed = false
+        rewardChestView?.visibility = View.GONE
         refresh()
     }
 
-    private fun naturalCompare(a: String, b: String): Int {
-        val left = Regex("""(\d+|\D+)""").findAll(a.lowercase(Locale.ROOT)).map { it.value }.toList()
-        val right = Regex("""(\d+|\D+)""").findAll(b.lowercase(Locale.ROOT)).map { it.value }.toList()
-        for (i in 0 until minOf(left.size, right.size)) {
-            val x = left[i]; val y = right[i]
-            val result = if (x.firstOrNull()?.isDigit() == true && y.firstOrNull()?.isDigit() == true) {
-                val nx = x.trimStart('0').ifEmpty { "0" }
-                val ny = y.trimStart('0').ifEmpty { "0" }
-                if (nx.length != ny.length) nx.length.compareTo(ny.length) else nx.compareTo(ny)
-            } else x.compareTo(y)
-            if (result != 0) return result
+    private fun persist(u: Uri, write: Boolean = false) {
+        try {
+            var f = Intent.FLAG_GRANT_READ_URI_PERMISSION
+            if (write) f = f or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            contentResolver.takePersistableUriPermission(u, f)
+        } catch (_: Exception) {}
+    }
+
+    private fun add(u: Uri) {
+        persist(u)
+        var n = getFileName(u)
+        var s = size(u)
+        uris.add(u); names.add(n); sizes.add(s)
+    }
+
+    private fun removeAt(index: Int) {
+        if (index in uris.indices) {
+            uris.removeAt(index)
+            names.removeAt(index)
+            sizes.removeAt(index)
+            rewardChestView?.visibility = View.GONE
+            refresh()
         }
-        return left.size.compareTo(right.size)
     }
 
-        private fun refresh() {
-        if (!::listContainer.isInitialized) return
-        listContainer.removeAllViews()
-        if (uris.isEmpty()) { listContainer.addView(text("AUCUN FICHIER SÉLECTIONNÉ", 11f, Color.GRAY)); checkView.text = ""; return }
-        val total = uris.indices.sumOf { sizes[it] }
-        listContainer.addView(text("${uris.size} partie(s) • ${fmt(total)}", 12f, Color.WHITE, true))
-    }
+    private data class PkgInfo(val console: String, val valid: Boolean, val contentId: String, val region: String, val icon: Bitmap? = null)
 
-    private fun executeAction() {
-        if (uris.isEmpty() || output == null) { toast("Sélectionne des fichiers et une sortie !"); return }
-        if (appMode == "SPLIT") splitPkg() else mergePkg()
-    }
-
-    // Fonction de calcul SHA-256 universelle
-    private fun computeSha256(u: Uri): String? {
-        return try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            val input = contentResolver.openInputStream(u) ?: return null
-            input.use {
-                val buffer = ByteArray(1024 * 1024)
-                while (true) {
-                    val count = it.read(buffer)
-                    if (count < 0) break
-                    if (count > 0) digest.update(buffer, 0, count)
+    private fun analyzePkg(u: Uri): PkgInfo {
+        val key = u.toString()
+        pkgInfoCache[key]?.let { return it }
+        val info = try {
+            val data = ByteArray(4 * 1024 * 1024)
+            var count = 0
+            contentResolver.openInputStream(u)?.use { input ->
+                while (count < data.size) {
+                    val n = input.read(data, count, data.size - count)
+                    if (n < 0) break
+                    if (n > 0) count += n
                 }
+            } ?: throw IllegalStateException("Lecture impossible")
+            if (count < 128) {
+                PkgInfo("Invalide", false, "", "Inconnue")
+            } else {
+                val ps3 = data[0] == 0x7F.toByte() && data[1] == 'P'.code.toByte() &&
+                    data[2] == 'K'.code.toByte() && data[3] == 'G'.code.toByte()
+                val cnt = data[0] == 0x7F.toByte() && data[1] == 'C'.code.toByte() &&
+                    data[2] == 'N'.code.toByte() && data[3] == 'T'.code.toByte()
+                val fih = data[0] == 0x7F.toByte() && data[1] == 'F'.code.toByte() &&
+                    data[2] == 'I'.code.toByte() && data[3] == 'H'.code.toByte()
+                val text = String(data, 0, count, Charsets.ISO_8859_1)
+                val cid = Regex("""(?:CUSA|PPSA)\d{5}""", RegexOption.IGNORE_CASE).find(text)?.value?.uppercase(Locale.ROOT)
+                    ?: Regex("""(?:BLES|BLUS|BLJM|BLAS|NPEA|NPEB)\d{5}""", RegexOption.IGNORE_CASE).find(text)?.value?.uppercase(Locale.ROOT).orEmpty()
+                val platform = when {
+                    ps3 -> "PS3"
+                    fih -> "PS5"
+                    cnt && cid.startsWith("PPSA") -> "PS5"
+                    cnt && cid.startsWith("CUSA") -> "PS4"
+                    else -> "Inconnu"
+                }
+                val regionPrefix = Regex("""([A-Z]{2}\d{4})-(?:CUSA|PPSA)\d{5}""", RegexOption.IGNORE_CASE)
+                    .find(text)?.groupValues?.getOrNull(1)?.take(2)?.uppercase(Locale.ROOT)
+                val region = when (regionPrefix) {
+                    "EP", "BP" -> "Europe"
+                    "UP", "HP" -> "États-Unis"
+                    "JP", "AP" -> "Japon / Asie"
+                    else -> "Inconnue"
+                }
+                if (platform == "Inconnu") PkgInfo(platform, false, cid, region)
+                else PkgInfo(platform, true, cid, region, extractPkgIcon(u))
             }
-            digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+        } catch (_: Exception) {
+            PkgInfo("Invalide", false, "", "Inconnue")
+        }
+        pkgInfoCache[key] = info
+        return info
+    }
+
+    private fun extractPkgIcon(u: Uri): Bitmap? {
+        val signature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val endMarker = byteArrayOf(0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82.toByte())
+        return try {
+            contentResolver.openInputStream(u)?.use { input ->
+                val buffer = ByteArray(64 * 1024)
+                val rolling = ByteArray(signature.size)
+                val tail = ByteArray(endMarker.size)
+                var rollingCount = 0
+                var tailCount = 0
+                var scanned = 0L
+                var png: ByteArrayOutputStream? = null
+                val limit = 16L * 1024L * 1024L
+                while (scanned < limit) {
+                    val n = input.read(buffer, 0, minOf(buffer.size.toLong(), limit - scanned).toInt())
+                    if (n < 0) break
+                    if (n == 0) continue
+                    scanned += n
+                    for (i in 0 until n) {
+                        val b = buffer[i]
+                        val capture = png
+                        if (capture == null) {
+                            if (rollingCount < signature.size) rolling[rollingCount++] = b
+                            else {
+                                System.arraycopy(rolling, 1, rolling, 0, signature.size - 1)
+                                rolling[signature.size - 1] = b
+                            }
+                            if (rollingCount == signature.size && rolling.contentEquals(signature)) {
+                                png = ByteArrayOutputStream()
+                                png.write(signature)
+                                tailCount = 0
+                            }
+                        } else {
+                            capture.write(b.toInt() and 0xFF)
+                            if (tailCount < endMarker.size) tail[tailCount++] = b
+                            else {
+                                System.arraycopy(tail, 1, tail, 0, endMarker.size - 1)
+                                tail[endMarker.size - 1] = b
+                            }
+                            if (tailCount == endMarker.size && tail.contentEquals(endMarker)) {
+                                val bytes = capture.toByteArray()
+                                return@use BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            }
+                            if (capture.size() > 4 * 1024 * 1024) return@use null
+                        }
+                    }
+                }
+                null
+            }
         } catch (_: Exception) { null }
     }
 
+    private fun refresh() {
+        if (!::listContainer.isInitialized) return
+        listContainer.removeAllViews()
 
+        val cfg = getThemeConfig(currentTheme)
 
-        // MODE SPLITTER AVEC CONTRÔLE SHA-256 INTÉGRÉ
-    private fun splitPkg() {
-        val treeUri = output ?: return
-        if (uris.size != 1) {
-            toast("Le découpage nécessite un seul fichier source.")
+        if (uris.isEmpty()) {
+            val emptyMsg = when (currentLang) {
+                "en" -> "NO FILES SELECTED"
+                "es" -> "NINGÚN ARCHIVO SELECCIONADO"
+                "pt" -> "NENHUM ARQUIVO SELECIONADO"
+                "de" -> "KEINE DATEIEN AUSGEWÄHLT"
+                else -> "AUCUN FICHIER SÉLECTIONNÉ"
+            }
+            listContainer.addView(text(emptyMsg, 11f, cfg.dim).apply { typeface = Typeface.MONOSPACE })
+            checkView.text = ""
+            pkgIconView.visibility = View.GONE
             return
         }
+
+        val order = order()
+        val total = order.sumOf { sizes[it] }
+        val info = analyzePkg(uris[order[0]])
+
+        val orderWord = if (reversed) "inversé" else "croissant"
+        val partsWord = "partie(s)"
+
+        val summaryView = text("${order.size} $partsWord • ${fmt(total)} • Order $orderWord", 12f, cfg.primaryText, true).apply { typeface = Typeface.MONOSPACE }
+        listContainer.addView(summaryView)
+
+        order.forEachIndexed { i, idx ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                gravity = Gravity.CENTER_VERTICAL
+                background = GradientDrawable().apply {
+                    setColor(cfg.bg)
+                    cornerRadius = dp(6).toFloat()
+                    setStroke(dp(1), Color.parseColor(cfg.border))
+                }
+            }
+
+            val itemInfo = analyzePkg(uris[idx])
+            if (itemInfo.icon != null) {
+                val cover = ImageView(this).apply { setImageBitmap(itemInfo.icon); scaleType = ImageView.ScaleType.CENTER_CROP }
+                row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
+            }
+            val itemText = TextView(this).apply {
+                val platform = if (itemInfo.valid) " • ${itemInfo.console}" else ""
+                text = "[${i + 1}] ${names[idx]}\n↳ ${fmt(sizes[idx])}$platform"
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.MONOSPACE
+            }
+            row.addView(itemText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+
+            val deleteBtn = Button(this).apply {
+                text = "🚫"
+                textSize = 12f
+                setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener {
+                    if (processing) { toast("⚠️ Traitement en cours !"); return@setOnClickListener }
+                    removeAt(idx)
+                }
+            }
+            row.addView(deleteBtn, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+
+            val marginLp = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(4)
+            }
+            listContainer.addView(row, marginLp)
+        }
+
+        if (info.icon != null) {
+            pkgIconView.setImageBitmap(info.icon)
+            pkgIconView.visibility = View.VISIBLE
+        } else {
+            pkgIconView.visibility = View.GONE
+        }
+
+        checkView.text = if (info.valid) {
+            buildString {
+                append("► PKG ").append(info.console).append(" DETECTED\n")
+                if (info.contentId.isNotEmpty()) append("• CID: ").append(info.contentId).append("\n")
+                append("• REGION: ").append(info.region)
+            }
+        } else {
+            "⚠️ INVALID PKG HEADER"
+        }
+    }
+
+    private fun order(): List<Int> {
+        val o = uris.indices.sortedWith { a, b -> naturalCompare(names[a], names[b]) }
+        return if (reversed) o.reversed() else o
+    }
+
+    private fun executeAction() {
+        if (uris.isEmpty()) {
+            toast("Sélectionne d'abord des fichiers.")
+            return
+        }
+        if (output == null) {
+            toast("Définis d'abord l'emplacement de sortie !")
+            return
+        }
+        if (appMode == "SPLIT") {
+            splitPkg()
+        } else {
+            mergePkg()
+        }
+    }
+
+    private fun computeSha256(u: Uri): String? {
+        return try {
+            val input = contentResolver.openInputStream(u) ?: return null
+            val digest = MessageDigest.getInstance("SHA-256")
+            input.use {
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val n = it.read(buffer)
+                    if (n < 0) break
+                    if (n > 0) digest.update(buffer, 0, n)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) { null }
+    }
+
+    private fun computeCombinedSha256(files: List<Uri>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(1024 * 1024)
+        files.forEach { uri ->
+            val input = contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Lecture impossible pour \${getFileName(uri)}")
+            input.use { stream ->
+                while (true) {
+                    val n = stream.read(buffer)
+                    if (n < 0) break
+                    if (n > 0) digest.update(buffer, 0, n)
+                }
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun computeChannelRangeSha256(channel: java.nio.channels.FileChannel, start: Long, length: Long): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = java.nio.ByteBuffer.allocate(1024 * 1024)
+        var position = start
+        var remaining = length
+        while (remaining > 0L) {
+            buffer.clear()
+            buffer.limit(minOf(buffer.capacity().toLong(), remaining).toInt())
+            val n = channel.read(buffer, position)
+            if (n <= 0) throw IllegalStateException("Lecture source incomplète pendant le SHA-256")
+            digest.update(buffer.array(), 0, n)
+            position += n
+            remaining -= n
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun splitPkg() {
+        val treeUri = output ?: return
+        if (uris.size != 1) { toast("Le découpage nécessite un seul fichier PKG."); return }
         val sourceUri = uris[0]
-        processing = true; cancelled = false
-        goBtnLayout.isEnabled = false; cancelBtnLayout.isEnabled = true
-        bar.progress = 0; statusView.text = "Découpage en cours…"
+        if (!analyzePkg(sourceUri).valid) {
+            toast("En-tête PKG PS3/PS4/PS5 non reconnu.")
+            return
+        }
+        processing = true
+        cancelled = false
+        goBtnLayout.isEnabled = false
+        cancelBtnLayout.isEnabled = true
+        rewardChestView?.visibility = View.GONE
+        bar.progress = 0
+        statusView.text = "Découpage en cours…"
 
         Thread {
             val created = ArrayList<DocumentFile>()
@@ -667,196 +2101,275 @@ class MainActivity : Activity() {
             var failure: String? = null
             var sourceHash: String? = null
             try {
-                val total = size(sourceUri)
-                val targetDir = DocumentFile.fromTreeUri(this, treeUri)
-                    ?: throw IllegalStateException("Dossier de sortie invalide")
-                val originalName = getFileName(sourceUri)
-                val cleanBase = originalName.substringBeforeLast(".", originalName).ifBlank { "package" }
-                val input = contentResolver.openInputStream(sourceUri)
-                    ?: throw IllegalStateException("Impossible d'ouvrir le fichier source")
-                val sourceDigest = if (verifyBox.isChecked) MessageDigest.getInstance("SHA-256") else null
-                var totalWritten = 0L
-                var partIndex = 0
-                val maxPartSize = 3_900_000_000L // inférieur à la limite FAT32 de 4 Gio
-                val buffer = ByteArray(1024 * 1024)
-
-                input.use { source ->
-                    var eof = false
-                    while (!eof && !cancelled) {
-                        val partName = "${cleanBase}_${String.format(Locale.US, "%02d", partIndex)}.pkg"
-                        val partFile = targetDir.createFile("application/octet-stream", partName)
-                            ?: throw IllegalStateException("Création de $partName impossible")
-                        created.add(partFile)
-                        val partDigest = if (verifyBox.isChecked) MessageDigest.getInstance("SHA-256") else null
-                        var partBytes = 0L
-                        val outputStream = contentResolver.openOutputStream(partFile.uri, "wt")
-                            ?: throw IllegalStateException("Ouverture de $partName impossible")
-                        outputStream.use { destination ->
-                            while (partBytes < maxPartSize && !eof && !cancelled) {
-                                val wanted = minOf(buffer.size.toLong(), maxPartSize - partBytes).toInt()
-                                val count = source.read(buffer, 0, wanted)
-                                if (count < 0) { eof = true; break }
-                                if (count == 0) continue
-                                destination.write(buffer, 0, count)
-                                sourceDigest?.update(buffer, 0, count)
-                                partDigest?.update(buffer, 0, count)
-                                partBytes += count
-                                totalWritten += count
-                                if (total > 0L) {
-                                    val percent = ((totalWritten * 100L) / total).coerceIn(0L, 100L).toInt()
-                                    ui.post {
-                                        bar.progress = percent * 10
-                                        statusView.text = "${fmt(totalWritten)} / ${fmt(total)} ($percent%)"
+                persist(sourceUri, false)
+                persist(treeUri, true)
+                val folder = DocumentFile.fromTreeUri(this, treeUri)
+                    ?: throw IllegalStateException("Dossier de sortie inaccessible")
+                val original = getFileName(sourceUri)
+                val base = original.substringBeforeLast(".", original).ifBlank { "package" }
+                val descriptor = contentResolver.openFileDescriptor(sourceUri, "r")
+                    ?: throw IllegalStateException("Ouverture de la source impossible")
+                descriptor.use { sourcePfd ->
+                    FileInputStream(sourcePfd.fileDescriptor).use { input ->
+                        val channel = input.channel
+                        val total = channel.size()
+                        if (total <= 0L) throw IllegalStateException("Fichier source vide ou illisible")
+                        val maxPartSize = 3_900_000_000L
+                        var written = 0L
+                        var index = 0
+                        var lastPush = 0L
+                        while (written < total && !cancelled) {
+                            val partStart = written
+                            val targetSize = minOf(maxPartSize, total - written)
+                            val partName = "${base}_${String.format(Locale.US, "%02d", index)}.pkg"
+                            val part = folder.createFile("application/octet-stream", partName)
+                                ?: throw IllegalStateException("Création de $partName impossible")
+                            created.add(part)
+                            var partWritten = 0L
+                            val outPfd = contentResolver.openFileDescriptor(part.uri, "w")
+                                ?: throw IllegalStateException("Ouverture de $partName impossible")
+                            outPfd.use { pfd ->
+                                FileOutputStream(pfd.fileDescriptor).use { outputStream ->
+                                    val outChannel = outputStream.channel
+                                    while (partWritten < targetSize && !cancelled) {
+                                        val chunk = minOf(targetSize - partWritten, 16L * 1024L * 1024L)
+                                        val n = channel.transferTo(written, chunk, outChannel)
+                                        if (n <= 0L) throw IllegalStateException("Lecture interrompue pendant $partName")
+                                        written += n
+                                        partWritten += n
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastPush > 250L) {
+                                            lastPush = now
+                                            val current = written
+                                            val pct = (current * 100L / total).toInt().coerceIn(0, 100)
+                                            ui.post { bar.progress = pct * 10; statusView.text = "${fmt(current)} / ${fmt(total)} ($pct%)" }
+                                            if (now - lastNotifTime > 2000L || pct == 100) {
+                                                lastNotifTime = now
+                                                updateProgressNotif("Découpage : $pct%", pct)
+                                            }
+                                        }
                                     }
-                                } else {
-                                    ui.post { statusView.text = "Découpage : ${fmt(totalWritten)}" }
+                                    outChannel.force(true)
                                 }
                             }
-                            destination.flush()
-                        }
-                        if (partBytes == 0L) {
-                            partFile.delete()
-                            created.remove(partFile)
-                            break
-                        }
-                        if (partDigest != null) {
-                            val expectedPartHash = partDigest.digest().joinToString("") { byte -> "%02x".format(byte) }
-                            val actualPartHash = computeSha256(partFile.uri)
-                                ?: throw IllegalStateException("Impossible de vérifier $partName")
-                            if (!expectedPartHash.equals(actualPartHash, ignoreCase = true)) {
-                                throw IllegalStateException("Vérification SHA-256 échouée pour $partName")
+                            if (cancelled) throw InterruptedException("Découpage annulé")
+                            if (partWritten != targetSize) throw IllegalStateException("Taille incorrecte pour $partName")
+                            if (verifyBox.isChecked) {
+                                val expected = computeChannelRangeSha256(channel, partStart, partWritten)
+                                val actual = computeSha256(part.uri)
+                                    ?: throw IllegalStateException("Relecture impossible pour $partName")
+                                if (!expected.equals(actual, ignoreCase = true)) {
+                                    throw IllegalStateException("SHA-256 différent pour $partName : partie corrompue")
+                                }
+                                val actualSize = size(part.uri)
+                                if (actualSize > 0L && actualSize != partWritten) throw IllegalStateException("Taille relue incorrecte pour $partName")
                             }
+                            index++
                         }
-                        partIndex++
+                        if (cancelled) throw InterruptedException("Découpage annulé")
+                        if (written != total) throw IllegalStateException("Découpage incomplet : $written / $total octets")
                     }
                 }
-                if (cancelled) throw InterruptedException("Découpage annulé")
-                if (totalWritten == 0L) throw IllegalStateException("Le fichier source est vide ou illisible")
-                if (total > 0L && totalWritten != total) {
-                    throw IllegalStateException("Taille lue incorrecte : $totalWritten / $total octets")
-                }
-                sourceHash = sourceDigest?.digest()?.joinToString("") { byte -> "%02x".format(byte) }
+                if (verifyBox.isChecked) sourceHash = computeSha256(sourceUri)
+                    ?: throw IllegalStateException("Calcul du SHA-256 source impossible")
                 success = true
             } catch (e: Exception) {
                 failure = e.message ?: e.javaClass.simpleName
                 created.forEach { try { it.delete() } catch (_: Exception) {} }
             }
-
             ui.post {
-                processing = false; doneUi()
+                processing = false
+                doneUi()
                 if (success) {
                     bar.progress = 1000
                     lastHash = sourceHash
                     if (sourceHash != null) hashView.text = "SHA-256 (Source) : $sourceHash"
-                    statusView.text = "Découpage réussi — ${created.size} partie(s)"
+                    statusView.text = "Découpage réussi — ${created.size} partie(s), chacune sous 3,9 Go"
+                    showResultNotif("PS PKG Freedom Hub", "Découpage terminé avec succès.")
+                    triggerSuccessReward()
                 } else {
                     statusView.text = if (cancelled) "Découpage annulé." else "Échec : ${failure ?: "erreur inconnue"}"
+                    showResultNotif("PS PKG Freedom Hub", statusView.text.toString())
                 }
             }
         }.start()
     }
 
-
-
-        // MODE FUSION AVEC CONTRÔLE SHA-256
     private fun mergePkg() {
         val out = output ?: return
-        val orderedUris = uris.toList()
-        if (orderedUris.isEmpty()) return
-        processing = true; cancelled = false
-        goBtnLayout.isEnabled = false; cancelBtnLayout.isEnabled = true
-        bar.progress = 0; statusView.text = "Fusion en cours…"
+        val list = order().map { uris[it] }
+        if (list.isEmpty()) return
+        if (list.any { it == out }) { toast("Le fichier de sortie ne peut pas être une source."); return }
+        if (!analyzePkg(list.first()).valid) {
+            toast("La première partie ne possède pas un en-tête PKG PS3/PS4/PS5 reconnu.")
+            return
+        }
+        val verify = verifyBox.isChecked
+        val expectedHash = hashField.text.toString().trim()
+        if (verify && expectedHash.isNotEmpty() && !expectedHash.matches(Regex("[0-9a-fA-F]{64}"))) {
+            toast("Le SHA-256 attendu doit contenir 64 caractères hexadécimaux.")
+            return
+        }
+        processing = true
+        cancelled = false
+        goBtnLayout.isEnabled = false
+        cancelBtnLayout.isEnabled = true
+        rewardChestView?.visibility = View.GONE
+        bar.progress = 0
+        statusView.text = "Fusion en cours…"
 
         Thread {
+            val total = list.sumOf { size(it).coerceAtLeast(0L) }
+            var done = 0L
+            var lastPush = 0L
             var success = false
             var failure: String? = null
             var computedHash: String? = null
-            var bytesWritten = 0L
-            val total = orderedUris.sumOf { size(it).coerceAtLeast(0L) }
+            val started = System.currentTimeMillis()
             try {
-                val sourceDigest = if (verifyBox.isChecked) MessageDigest.getInstance("SHA-256") else null
-                val outputStream = contentResolver.openOutputStream(out, "wt")
-                    ?: throw IllegalStateException("Impossible d'ouvrir le fichier de sortie")
-                outputStream.use { destination ->
-                    val buffer = ByteArray(1024 * 1024)
-                    for (uri in orderedUris) {
-                        if (cancelled) throw InterruptedException("Fusion annulée")
-                        val input = contentResolver.openInputStream(uri)
-                            ?: throw IllegalStateException("Impossible de lire ${getFileName(uri)}")
-                        input.use { source ->
-                            while (true) {
-                                if (cancelled) throw InterruptedException("Fusion annulée")
-                                val count = source.read(buffer)
-                                if (count < 0) break
-                                if (count == 0) continue
-                                destination.write(buffer, 0, count)
-                                sourceDigest?.update(buffer, 0, count)
-                                bytesWritten += count
-                                if (total > 0L) {
-                                    val percent = ((bytesWritten * 100L) / total).coerceIn(0L, 100L).toInt()
-                                    ui.post {
-                                        bar.progress = percent * 10
-                                        statusView.text = "${fmt(bytesWritten)} / ${fmt(total)} ($percent%)"
+                val expectedCombined = if (verify) {
+                    ui.post { statusView.text = "Calcul du SHA-256 des sources…" }
+                    computeCombinedSha256(list)
+                } else null
+                val outPfd = contentResolver.openFileDescriptor(out, "w")
+                    ?: throw IllegalStateException("Ouverture de la sortie impossible")
+                outPfd.use { pfdOut ->
+                    FileOutputStream(pfdOut.fileDescriptor).use { outputStream ->
+                        val outChannel = outputStream.channel
+                        var outOffset = 0L
+                        for (uri in list) {
+                            if (cancelled) throw InterruptedException("Fusion annulée")
+                            val inPfd = contentResolver.openFileDescriptor(uri, "r")
+                                ?: throw IllegalStateException("Lecture impossible : ${getFileName(uri)}")
+                            inPfd.use { pfdIn ->
+                                FileInputStream(pfdIn.fileDescriptor).use { inputStream ->
+                                    val inChannel = inputStream.channel
+                                    val inputSize = inChannel.size()
+                                    var inputOffset = 0L
+                                    while (inputOffset < inputSize && !cancelled) {
+                                        val chunk = minOf(inputSize - inputOffset, 16L * 1024L * 1024L)
+                                        val n = outChannel.transferFrom(inChannel, outOffset, chunk)
+                                        if (n <= 0L) throw IllegalStateException("Lecture interrompue : ${getFileName(uri)}")
+                                        inputOffset += n
+                                        outOffset += n
+                                        done += n
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastPush > 250L) {
+                                            lastPush = now
+                                            val pct = if (total > 0L) (done * 100L / total).toInt().coerceIn(0, 100) else 0
+                                            val elapsed = (now - started) / 1000.0
+                                            val speed = if (elapsed > 0.0) done / elapsed else 0.0
+                                            val remaining = if (speed > 0.0) ((total - done) / speed).toLong() else 0L
+                                            val message = if (total > 0L) "${fmt(done)} / ${fmt(total)} (${fmt(speed.toLong())}/s, reste ${remaining / 60}:${String.format(Locale.US, "%02d", remaining % 60)})" else "Fusion : ${fmt(done)}"
+                                            ui.post { bar.progress = pct * 10; statusView.text = message }
+                                            if (now - lastNotifTime > 2000L || pct == 100) {
+                                                lastNotifTime = now
+                                                updateProgressNotif("Fusion : $pct%", pct)
+                                            }
+                                        }
                                     }
-                                } else {
-                                    ui.post { statusView.text = "Fusion : ${fmt(bytesWritten)}" }
+                                    if (inputOffset != inputSize) throw IllegalStateException("Fusion incomplète : ${getFileName(uri)}")
                                 }
                             }
                         }
+                        outChannel.force(true)
+                        if (outChannel.size() != done) throw IllegalStateException("Taille finale du fichier incohérente")
                     }
-                    destination.flush()
                 }
                 if (cancelled) throw InterruptedException("Fusion annulée")
-                if (total > 0L && bytesWritten != total) {
-                    throw IllegalStateException("Taille finale incorrecte : $bytesWritten / $total octets")
-                }
-                if (sourceDigest != null) {
-                    val expectedHash = sourceDigest.digest().joinToString("") { byte -> "%02x".format(byte) }
-                    computedHash = computeSha256(out)
-                        ?: throw IllegalStateException("Impossible de relire le fichier fusionné")
-                    if (!expectedHash.equals(computedHash, ignoreCase = true)) {
-                        throw IllegalStateException("SHA-256 différent : le fichier de sortie ne correspond pas aux sources")
+                if (total > 0L && done != total) throw IllegalStateException("Fusion incomplète : $done / $total octets")
+                if (verify) {
+                    ui.post { statusView.text = "Vérification SHA-256 du résultat…" }
+                    computedHash = computeSha256(out) ?: throw IllegalStateException("Relecture du résultat impossible")
+                    if (!computedHash.equals(expectedCombined, ignoreCase = true)) {
+                        throw IllegalStateException("SHA-256 différent : le résultat ne correspond pas à la concaténation des sources")
+                    }
+                    if (expectedHash.isNotEmpty() && !computedHash.equals(expectedHash, ignoreCase = true)) {
+                        throw IllegalStateException("Le SHA-256 ne correspond pas à l'empreinte attendue")
                     }
                 }
                 success = true
             } catch (e: Exception) {
                 failure = e.message ?: e.javaClass.simpleName
+                try { contentResolver.openFileDescriptor(out, "w")?.close() } catch (_: Exception) {}
             }
-
             ui.post {
-                processing = false; doneUi()
+                processing = false
+                doneUi()
                 if (success) {
+                    val seconds = (System.currentTimeMillis() - started) / 1000L
                     bar.progress = 1000
                     lastHash = computedHash
                     if (computedHash != null) hashView.text = "SHA-256 : $computedHash"
-                    statusView.text = "Fusion réussie — ${fmt(bytesWritten)}"
+                    statusView.text = "Fusion vérifiée avec succès en ${seconds}s"
+                    showResultNotif("PS PKG Freedom Hub", "Fusion réussie et intégrité vérifiée.")
+                    triggerSuccessReward()
                 } else {
                     statusView.text = if (cancelled) "Fusion annulée." else "Échec : ${failure ?: "erreur inconnue"}"
+                    showResultNotif("PS PKG Freedom Hub", statusView.text.toString())
                 }
             }
         }.start()
     }
 
+    private fun doneUi() {
+        goBtnLayout.isEnabled = true
+        cancelBtnLayout.isEnabled = false
+    }
 
-
-        private fun doneUi() { goBtnLayout.isEnabled = true; cancelBtnLayout.isEnabled = false }
     private fun copyHash() {
         val h = lastHash ?: return
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("sha256", h))
         toast("SHA-256 copié")
     }
 
+    private fun size(u: Uri): Long {
+        return try {
+            contentResolver.query(u, null, null, null, null)?.use { c ->
+                val i = c.getColumnIndex(OpenableColumns.SIZE)
+                if (c.moveToFirst() && i >= 0 && !c.isNull(i)) c.getLong(i) else 0.toLong()
+            } ?: 0.toLong()
+        } catch (_: Exception) { 0.toLong() }
+    }
+
     private fun fmt(b: Long): String {
-        if (b <= 0L) return "0 o"
+        if (b <= 0.toLong()) return "0 o"
         val u = arrayOf("o", "Ko", "Mo", "Go", "To")
-        var v = b.toDouble(); var i = 0
+        var v = b.toDouble()
+        var i = 0
         while (v >= 1024 && i < u.size - 1) { v /= 1024; i++ }
-        return String.format(Locale.US, "%.2f %s", v, u[i])
+        return if (i == 0) "$b o" else String.format(Locale.US, "%.2f %s", v, u[i])
+    }
+
+    private val chunk = Regex("(\\d+|\\D+)")
+    private fun naturalCompare(a: String, b: String): Int {
+        val ca = chunk.findAll(a).map { it.value }.toList()
+        val cb = chunk.findAll(b).map { it.value }.toList()
+        for (i in 0 until minOf(ca.size, cb.size)) {
+            val x = ca[i]
+            val y = cb[i]
+            val dx = x[0].isDigit()
+            val dy = y[0].isDigit()
+            val c = when {
+                dx && dy -> {
+                    val xs = x.trimStart('0').ifEmpty { "0" }
+                    val ys = y.trimStart('0').ifEmpty { "0" }
+                    if (xs.length != ys.length) xs.length - ys.length else xs.compareTo(ys)
+                }
+                dx != dy -> if (dx) 1 else -1
+                else -> x.compareTo(y, ignoreCase = true)
+            }
+            if (c != 0) return c
+        }
+        return ca.size - cb.size
     }
 
     private fun suggestName(): String {
         if (names.isEmpty()) return "merged"
-        var base = names[0].substringBeforeLast(".")
-        return base.replace(Regex("[._\\- ]?(?:part)?[._\\- ]?\\d+$", RegexOption.IGNORE_CASE), "")
+        val first = names.minWithOrNull { a, b -> naturalCompare(a, b) } ?: return "merged"
+        val m = Regex("^(.*?)[._\\- ]?(?:part)?[._\\- ]?(\\d+)$", RegexOption.IGNORE_CASE).find(first)
+        var base = m?.groupValues?.get(1)?.trimEnd('.', '_', '-', ' ') ?: first
+        if (base.lowercase().endsWith(".pkg")) base = base.substringBeforeLast(".")
+        return base
     }
 }

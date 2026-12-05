@@ -2680,12 +2680,7 @@ jobs:
                   return base
               }
           }
-          EOFforeLast(".")
-                  return base
-              }
-          }
           EOF
-
       - name: Préparer la clé de signature permanente
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}

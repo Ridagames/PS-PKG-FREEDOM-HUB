@@ -1234,7 +1234,8 @@ class MainActivity : Activity() {
         }
 
         val dialog = AlertDialog.Builder(this).setView(panel).create()
-        val send = actionButton(
+        lateinit var send: Button
+        send = actionButton(
             if (currentLang == "en") "Send" else "Envoyer",
             cfg.btnGo
         ) {

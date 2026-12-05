@@ -2203,18 +2203,21 @@ jobs:
               }
 
               private fun computeSha256(u: Uri): String? {
-                  try {
+                  return try {
+                      val input = contentResolver.openInputStream(u) ?: return null
                       val digest = MessageDigest.getInstance("SHA-256")
-                      contentResolver.openInputStream(u)?.use { input ->
-                          val buffer = ByteArray(8192)
-                          var bytesRead: Int
-                          while (input.read(buffer).also { bytesRead = it } != -1) {
-                              digest.update(buffer, 0, bytesRead)
+                      input.use {
+                          val buffer = ByteArray(1024 * 1024)
+                          while (true) {
+                              val bytesRead = it.read(buffer)
+                              if (bytesRead < 0) break
+                              if (bytesRead > 0) digest.update(buffer, 0, bytesRead)
                           }
                       }
-                      return digest.digest().joinToString("") { "%02x".format(it) }
-                  } catch (_: Exception) {}
-                  return null
+                      digest.digest().joinToString("") { "%02x".format(it) }
+                  } catch (_: Exception) {
+                      null
+                  }
               }
 
               private fun splitPkg() {
@@ -2294,6 +2297,13 @@ jobs:
                                           }
                                       }
                                       try { pfdOut?.close() } catch (_: Exception) {}
+                                      if (!cancelled && verifyBox.isChecked) {
+                                          val partHash = computeSha256(newFile.uri)
+                                              ?: throw IllegalStateException("Impossible de vérifier le SHA-256 de $partName")
+                                          if (!partHash.matches(Regex("[0-9a-fA-F]{64}"))) {
+                                              throw IllegalStateException("SHA-256 invalide pour $partName")
+                                          }
+                                      }
                                       partIndex++
                                   }
                               }
@@ -2416,12 +2426,32 @@ jobs:
 
                       // Vérification d'intégrité après écriture si activée
                       var computedHash: String? = null
-                      if (verifyBox.isChecked) {
-                          ui.post { statusView.text = "Calcul du SHA-256..." }
-                          computedHash = computeSha256(out)
+              if (verifyBox.isChecked) {
+                  try {
+                      ui.post { statusView.text = "Calcul du SHA-256..." }
+                      computedHash = computeSha256(out)
+                          ?: throw IllegalStateException("Impossible de lire le fichier de sortie pour le SHA-256")
+                      val expectedHash = hashField.text.toString().trim()
+                      if (expectedHash.isNotEmpty()) {
+                          if (!expectedHash.matches(Regex("[0-9a-fA-F]{64}"))) {
+                              throw IllegalArgumentException("Le SHA-256 attendu doit contenir exactement 64 caractères hexadécimaux")
+                          }
+                          if (!computedHash.equals(expectedHash, ignoreCase = true)) {
+                              throw IllegalStateException("Échec SHA-256 : l'empreinte du fichier fusionné ne correspond pas")
+                          }
                       }
+                  } catch (e: Exception) {
+                      ui.post {
+                          statusView.text = "Vérification SHA-256 échouée : ${e.message}"
+                          showResultNotif("PS PKG Manager", "Vérification SHA-256 échouée")
+                          processing = false
+                          doneUi()
+                      }
+                      return@Thread
+                  }
+              }
 
-                      val secs = (System.currentTimeMillis() - t0) / 1000
+                            val secs = (System.currentTimeMillis() - t0) / 1000
                       ui.post {
                           bar.progress = 1000
                           lastHash = computedHash

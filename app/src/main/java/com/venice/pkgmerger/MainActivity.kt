@@ -151,6 +151,8 @@ class MainActivity : Activity() {
 
     private val cardViews = ArrayList<LinearLayout>()
     private val pkgInfoCache = HashMap<String, PkgInfo>()
+    private var bugScreenshotUri: Uri? = null
+    private var bugScreenshotLabel: TextView? = null
 
     private data class ThemeConfig(
         val name: String,
@@ -273,7 +275,7 @@ class MainActivity : Activity() {
             "bug_title" to mapOf("fr" to "Signaler un bug", "en" to "Report a bug", "es" to "Informar de un error", "pt" to "Reportar um erro", "de" to "Fehler melden"),
             "bug_hint" to mapOf("fr" to "Décris le problème rencontré…", "en" to "Describe the problem…", "es" to "Describe el problema…", "pt" to "Descreva o problema…", "de" to "Beschreibe das Problem…"),
             "bug_screenshot" to mapOf("fr" to "Joindre une capture d’écran", "en" to "Attach a screenshot", "es" to "Adjuntar captura", "pt" to "Anexar captura", "de" to "Screenshot anhängen"),
-            "bug_prepare" to mapOf("fr" to "Préparer l’e-mail", "en" to "Prepare email", "es" to "Preparar correo", "pt" to "Preparar e-mail", "de" to "E-Mail vorbereiten"),
+            "bug_prepare" to mapOf("fr" to "Ouvrir l’e-mail", "en" to "Open email", "es" to "Abrir correo", "pt" to "Abrir e-mail", "de" to "E-Mail öffnen"),
             "dialog_universe_title" to mapOf("fr" to "🌟 CHOISIS TON UNIVERS GAMING", "en" to "🌟 CHOOSE YOUR GAMING UNIVERSE", "es" to "🌟 ELIGE TU UNIVERSO GAMING", "pt" to "🌟 ESCOLHA SEU UNIVERSO GAMER", "de" to "🌟 WÄHLE DEIN GAMING-UNIVERSUM"),
             "dialog_lang_title" to mapOf("fr" to "🌐 CHOISIR LA LANGUE / LANGUAGE", "en" to "🌐 CHOOSE LANGUAGE", "es" to "🌐 SELECCIONAR IDIOMA", "pt" to "🌐 SELECIONAR IDIOMA", "de" to "🌐 SPRACHE AUSWÄHLEN"),
             "toast_checking_updates" to mapOf("fr" to "🔍 Recherche de mises à jour...", "en" to "🔍 Checking for updates...", "es" to "🔍 Buscando actualizaciones...", "pt" to "🔍 Procurando atualizações...", "de" to "🔍 Suche nach Updates..."),
@@ -1166,38 +1168,139 @@ class MainActivity : Activity() {
     }
 
     private fun showBugReportDialog() {
+        bugScreenshotUri = null
+        val cfg = getThemeConfig(currentTheme)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+            background = GradientDrawable().apply {
+                setColor(cfg.card)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(2), Color.parseColor(cfg.border))
+            }
         }
+
+        val title = TextView(this).apply {
+            text = "🐞  ${tr("bug_title").uppercase(Locale.ROOT)}"
+            textSize = 15f
+            setTextColor(cfg.primaryText)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(12))
+        }
+        panel.addView(title)
+
+        val descriptionLabel = TextView(this).apply {
+            text = if (currentLang == "en") "DESCRIPTION" else "DESCRIPTION DU PROBLÈME"
+            textSize = 11f
+            setTextColor(cfg.secondaryText)
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(6))
+        }
+        panel.addView(descriptionLabel)
+
         val description = EditText(this).apply {
             hint = tr("bug_hint")
             minLines = 4
-            maxLines = 7
+            maxLines = 6
             gravity = Gravity.TOP or Gravity.START
-        }
-        val attachScreenshot = CheckBox(this).apply {
-            text = tr("bug_screenshot")
+            textSize = 13f
             setTextColor(Color.WHITE)
-            isChecked = true
-        }
-        panel.addView(description, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        panel.addView(attachScreenshot, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        AlertDialog.Builder(this)
-            .setTitle(tr("bug_title"))
-            .setView(panel)
-            .setNegativeButton(if (currentLang == "en") "Cancel" else "Annuler", null)
-            .setPositiveButton(tr("bug_prepare")) { _, _ ->
-                prepareBugReportEmail(description.text.toString().trim(), attachScreenshot.isChecked)
+            setHintTextColor(cfg.dim)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(cfg.bg)
+                cornerRadius = dp(7).toFloat()
+                setStroke(dp(1), Color.parseColor(cfg.border))
             }
-            .show()
+        }
+        panel.addView(description, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            bottomMargin = dp(12)
+        })
+
+        val imageTitle = TextView(this).apply {
+            text = if (currentLang == "en") "SCREENSHOT (OPTIONAL)" else "CAPTURE D’ÉCRAN (FACULTATIF)"
+            textSize = 11f
+            setTextColor(cfg.secondaryText)
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(6))
+        }
+        panel.addView(imageTitle)
+
+        bugScreenshotLabel = TextView(this).apply {
+            text = if (currentLang == "en") "No image selected" else "Aucune image sélectionnée"
+            textSize = 11f
+            setTextColor(cfg.dim)
+            setPadding(0, 0, 0, dp(8))
+        }
+        panel.addView(bugScreenshotLabel)
+
+        fun actionButton(label: String, colors: Pair<String, String>, action: () -> Unit): Button {
+            return Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(colors.first))
+                    cornerRadius = dp(7).toFloat()
+                    setStroke(dp(2), Color.parseColor(colors.second))
+                }
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener { action() }
+            }
+        }
+
+        val chooseImage = actionButton(
+            if (currentLang == "en") "📁  Choose an image" else "📁  Choisir une image",
+            cfg.btnPick
+        ) {
+            try {
+                startActivityForResult(
+                    Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/*"
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }, 6
+                )
+            } catch (_: Exception) {
+                toast(if (currentLang == "en") "Unable to open image picker." else "Impossible d’ouvrir les fichiers.")
+            }
+        }
+        panel.addView(chooseImage, LinearLayout.LayoutParams(MATCH_PARENT, dp(46)).apply {
+            bottomMargin = dp(14)
+        })
+
+        val dialog = AlertDialog.Builder(this).setView(panel).create()
+        val send = actionButton(
+            if (currentLang == "en") "✉  Open email to send" else "✉  Ouvrir l’e-mail pour envoyer",
+            cfg.btnGo
+        ) {
+            val text = description.text.toString().trim()
+            if (text.isBlank()) {
+                description.error = if (currentLang == "en") "Describe the problem" else "Décris le problème"
+                return@actionButton
+            }
+            dialog.dismiss()
+            openBugReportEmail(text, bugScreenshotUri)
+        }
+        panel.addView(send, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply {
+            bottomMargin = dp(6)
+        })
+
+        val cancel = actionButton(
+            if (currentLang == "en") "Cancel" else "Annuler",
+            cfg.btnCancel
+        ) { dialog.dismiss() }
+        panel.addView(cancel, LinearLayout.LayoutParams(MATCH_PARENT, dp(44)))
+
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        bugScreenshotLabel?.text = if (currentLang == "en") "No image selected" else "Aucune image sélectionnée"
     }
 
-    private fun prepareBugReportEmail(description: String, includeScreenshot: Boolean) {
-        if (description.isBlank()) {
-            toast(if (currentLang == "en") "Describe the problem first." else "Décris d’abord le problème.")
-            return
-        }
+    private fun openBugReportEmail(description: String, screenshotUri: Uri?) {
         val body = buildString {
             appendLine("Bonjour,")
             appendLine()
@@ -1214,34 +1317,26 @@ class MainActivity : Activity() {
             appendLine("Univers : $currentTheme")
             appendLine("Langue : $currentLang")
         }
-        var screenshotUri: Uri? = null
-        if (includeScreenshot) {
-            try {
-                if (rootFrameLayout.width > 0 && rootFrameLayout.height > 0) {
-                    val bitmap = Bitmap.createBitmap(rootFrameLayout.width, rootFrameLayout.height, Bitmap.Config.ARGB_8888)
-                    rootFrameLayout.draw(Canvas(bitmap))
-                    val file = File(cacheDir, "freedom-hub-bug-${System.currentTimeMillis()}.png")
-                    FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    bitmap.recycle()
-                    screenshotUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-                }
-            } catch (_: Exception) { screenshotUri = null }
-        }
+
         try {
             val email = Intent(Intent.ACTION_SEND).apply {
-                type = if (screenshotUri != null) "image/png" else "message/rfc822"
+                type = if (screenshotUri != null) "image/*" else "text/plain"
                 putExtra(Intent.EXTRA_EMAIL, arrayOf("pspkgfreedomhub@gmail.com"))
                 putExtra(Intent.EXTRA_SUBJECT, "Bug report - PS PKG Freedom Hub ${BuildConfig.VERSION_NAME}")
                 putExtra(Intent.EXTRA_TEXT, body)
-                screenshotUri?.let {
-                    putExtra(Intent.EXTRA_STREAM, it)
-                    clipData = ClipData.newUri(contentResolver, "Capture du bug", it)
+                if (screenshotUri != null) {
+                    putExtra(Intent.EXTRA_STREAM, screenshotUri)
+                    clipData = ClipData.newUri(contentResolver, "Capture du bug", screenshotUri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
-            startActivity(Intent.createChooser(email, if (currentLang == "en") "Send bug report" else "Envoyer le signalement"))
+            startActivity(Intent.createChooser(
+                email,
+                if (currentLang == "en") "Choose your email app" else "Choisir l’application e-mail"
+            ))
+            toast(if (currentLang == "en") "Choose your email app, then press Send." else "Choisis ton application e-mail puis appuie sur Envoyer.")
         } catch (_: Exception) {
-            toast(if (currentLang == "en") "No email application available." else "Aucune application e-mail disponible.")
+            toast(if (currentLang == "en") "No compatible sharing or email app found." else "Aucune application compatible pour envoyer le signalement.")
         }
     }
 
@@ -1701,6 +1796,16 @@ class MainActivity : Activity() {
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
         if (res != RESULT_OK) return
+
+        if (req == 6) {
+            val selectedImage = data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(selectedImage, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {}
+            bugScreenshotUri = selectedImage
+            bugScreenshotLabel?.text = "✓ ${getFileName(selectedImage)}"
+            return
+        }
 
         if (req == 1) {
             uris.clear(); names.clear(); sizes.clear(); pkgInfoCache.clear()

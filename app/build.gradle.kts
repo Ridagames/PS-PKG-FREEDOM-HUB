@@ -14,23 +14,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = 23
-        versionName = "2.1.0"
-        manifestPlaceholders["appLabel"] = "PS PKG MERGER"
-    }
-
-    flavorDimensions += "edition"
-    productFlavors {
-        create("lite") {
-            dimension = "edition"
-            applicationIdSuffix = ".lite"
-            manifestPlaceholders["appLabel"] = "PS PKG MERGER Lite"
-            buildConfigField("boolean", "IS_FULL_EDITION", "false")
-        }
-        create("full") {
-            dimension = "edition"
-            manifestPlaceholders["appLabel"] = "PS PKG MERGER Full"
-            buildConfigField("boolean", "IS_FULL_EDITION", "true")
-        }
+        versionName = "3.2"
     }
 
     buildFeatures {
@@ -44,20 +28,8 @@ android {
 
     kotlinOptions { jvmTarget = "17" }
 
-    signingConfigs {
-        create("release") {
-            storeFile = file("release.jks")
-            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-            keyAlias = System.getenv("ALIAS") ?: ""
-            keyPassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-        }
-    }
-
     buildTypes {
-        release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
-        }
+        release { isMinifyEnabled = false }
     }
 }
 

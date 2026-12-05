@@ -2032,12 +2032,16 @@ jobs:
                           val read = input.read(header)
                           if (read < 128) return PkgInfo("Inconnu", false, "", "Inconnue")
 
-                          val isCnt = (header[0] == 0x7F.toByte() && header[1] == 'C'.toByte() && 
-                                       header[2] == 'N'.toByte() && header[3] == 'T'.toByte())
-                          val isFih = (header[0] == 0x7F.toByte() && header[1] == 'F'.toByte() && 
-                                       header[2] == 'I'.toByte() && header[3] == 'H'.toByte())
+                          val hasPkgMagic = header[0] == 0x7F.toByte() &&
+                              header[1] == 'P'.toByte() && header[2] == 'K'.toByte() && header[3] == 'G'.toByte()
+                          val isCnt = header[0] == 0x7F.toByte() && header[1] == 'C'.toByte() &&
+                              header[2] == 'N'.toByte() && header[3] == 'T'.toByte()
+                          val isFih = header[0] == 0x7F.toByte() && header[1] == 'F'.toByte() &&
+                              header[2] == 'I'.toByte() && header[3] == 'H'.toByte()
 
-                          if (!isCnt && !isFih) return PkgInfo("Invalide", false, "", "Inconnue")
+                          if (!hasPkgMagic && !isCnt && !isFih) {
+                              return PkgInfo("Invalide", false, "", "Inconnue")
+                          }
 
                           var contentId = ""
                           for (i in 48 until 200) {
@@ -2057,12 +2061,17 @@ jobs:
                               else -> "Inconnue"
                           }
 
-                          val name = getFileName(u).lowercase()
+                          // La plateforme est déterminée par la signature PKG et le Content ID,
+                          // jamais par le nom du fichier.
                           val console = when {
-                              name.contains("ps3") || name.contains("nplb") -> "PS3"
-                              name.contains("ps4") || name.contains("cusa") -> "PS4"
-                              name.contains("ps5") || name.contains("ppsa") || isFih -> "PS5"
-                              else -> "PS5/PS4"
+                              hasPkgMagic -> "PS3"
+                              isFih -> "PS5"
+                              contentId.contains("PPSA", ignoreCase = true) -> "PS5"
+                              isCnt && contentId.contains("CUSA", ignoreCase = true) -> "PS4"
+                              else -> "Inconnu"
+                          }
+                          if (console == "Inconnu") {
+                              return PkgInfo("Inconnu", false, contentId.trim(), region)
                           }
 
                           var iconBitmap: Bitmap? = null

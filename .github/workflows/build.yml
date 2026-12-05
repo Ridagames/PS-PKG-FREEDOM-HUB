@@ -1475,7 +1475,6 @@ jobs:
               }
           
               private fun showBugReportDialog() {
-                  bugScreenshotUri = null
                   val cfg = getThemeConfig(currentTheme)
                   val panel = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
@@ -1524,23 +1523,6 @@ jobs:
                       bottomMargin = dp(12)
                   })
           
-                  val imageTitle = TextView(this).apply {
-                      text = if (currentLang == "en") "SCREENSHOT (OPTIONAL)" else "CAPTURE D’ÉCRAN (FACULTATIF)"
-                      textSize = 11f
-                      setTextColor(cfg.secondaryText)
-                      setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
-                      setPadding(0, 0, 0, dp(6))
-                  }
-                  panel.addView(imageTitle)
-          
-                  bugScreenshotLabel = TextView(this).apply {
-                      text = if (currentLang == "en") "No image selected" else "Aucune image sélectionnée"
-                      textSize = 11f
-                      setTextColor(cfg.dim)
-                      setPadding(0, 0, 0, dp(8))
-                  }
-                  panel.addView(bugScreenshotLabel)
-          
                   fun actionButton(label: String, colors: Pair<String, String>, action: () -> Unit): Button {
                       return Button(this).apply {
                           text = label
@@ -1558,38 +1540,19 @@ jobs:
                       }
                   }
           
-                  val chooseImage = actionButton(
-                      if (currentLang == "en") "📁  Choose an image" else "📁  Choisir une image",
-                      cfg.btnPick
-                  ) {
-                      try {
-                          startActivityForResult(
-                              Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                                  addCategory(Intent.CATEGORY_OPENABLE)
-                                  type = "image/*"
-                                  addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                              }, 6
-                          )
-                      } catch (_: Exception) {
-                          toast(if (currentLang == "en") "Unable to open image picker." else "Impossible d’ouvrir les fichiers.")
-                      }
-                  }
-                  panel.addView(chooseImage, LinearLayout.LayoutParams(MATCH_PARENT, dp(46)).apply {
-                      bottomMargin = dp(14)
-                  })
-          
                   val dialog = AlertDialog.Builder(this).setView(panel).create()
                   val send = actionButton(
-                      if (currentLang == "en") "✉  Open email to send" else "✉  Ouvrir l’e-mail pour envoyer",
+                      if (currentLang == "en") "Send" else "Envoyer",
                       cfg.btnGo
                   ) {
-                      val text = description.text.toString().trim()
-                      if (text.isBlank()) {
+                      val report = description.text.toString().trim()
+                      if (report.isBlank()) {
                           description.error = if (currentLang == "en") "Describe the problem" else "Décris le problème"
                           return@actionButton
                       }
-                      dialog.dismiss()
-                      openBugReportEmail(text, bugScreenshotUri)
+                      send.isEnabled = false
+                      send.text = if (currentLang == "en") "Sending..." else "Envoi en cours..."
+                      sendBugReport(report, send, dialog)
                   }
                   panel.addView(send, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply {
                       bottomMargin = dp(6)
@@ -1604,17 +1567,10 @@ jobs:
                   dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
                   dialog.show()
                   dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-                  bugScreenshotLabel?.text = if (currentLang == "en") "No image selected" else "Aucune image sélectionnée"
               }
           
-              private fun openBugReportEmail(description: String, screenshotUri: Uri?) {
-                  val body = buildString {
-                      appendLine("Bonjour,")
-                      appendLine()
-                      appendLine("Problème :")
-                      appendLine(description)
-                      appendLine()
-                      appendLine("--- Diagnostics ---")
+              private fun sendBugReport(description: String, sendButton: Button, dialog: AlertDialog) {
+                  val diagnostics = buildString {
                       appendLine("Application : PS PKG Freedom Hub")
                       appendLine("Version : ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                       appendLine("Édition : ${BuildConfig.FLAVOR}")
@@ -1625,26 +1581,61 @@ jobs:
                       appendLine("Langue : $currentLang")
                   }
           
-                  try {
-                      val email = Intent(Intent.ACTION_SEND).apply {
-                          type = if (screenshotUri != null) "image/*" else "text/plain"
-                          putExtra(Intent.EXTRA_EMAIL, arrayOf("pspkgfreedomhub@gmail.com"))
-                          putExtra(Intent.EXTRA_SUBJECT, "Bug report - PS PKG Freedom Hub ${BuildConfig.VERSION_NAME}")
-                          putExtra(Intent.EXTRA_TEXT, body)
-                          if (screenshotUri != null) {
-                              putExtra(Intent.EXTRA_STREAM, screenshotUri)
-                              clipData = ClipData.newUri(contentResolver, "Capture du bug", screenshotUri)
-                              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                  Thread {
+                      var connection: HttpURLConnection? = null
+                      try {
+                          val payload = org.json.JSONObject().apply {
+                              put("service_id", "service_fgrpqil")
+                              put("template_id", "template_bchg944")
+                              put("user_id", "07lousmtZhhwtJZAG")
+                              put("template_params", org.json.JSONObject().apply {
+                                  put("subject", "Bug report - PS PKG Freedom Hub ${BuildConfig.VERSION_NAME}")
+                                  put("message", description)
+                                  put("diagnostics", diagnostics)
+                              })
                           }
+          
+                          connection = (URL("https://api.emailjs.com/api/v1.0/email/send").openConnection() as HttpURLConnection).apply {
+                              requestMethod = "POST"
+                              connectTimeout = 15000
+                              readTimeout = 20000
+                              doOutput = true
+                              setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                              setRequestProperty("Accept", "application/json")
+                          }
+                          connection.outputStream.use { output ->
+                              output.write(payload.toString().toByteArray(Charsets.UTF_8))
+                          }
+          
+                          val responseCode = connection.responseCode
+                          val responseText = try {
+                              val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+                              stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                          } catch (_: Exception) {
+                              ""
+                          }
+          
+                          ui.post {
+                              if (responseCode == HttpURLConnection.HTTP_OK && responseText.trim().equals("OK", ignoreCase = true)) {
+                                  dialog.dismiss()
+                                  toast(if (currentLang == "en") "Report sent successfully." else "Signalement envoyé avec succès")
+                              } else {
+                                  sendButton.isEnabled = true
+                                  sendButton.text = if (currentLang == "en") "Send" else "Envoyer"
+                                  val detail = responseText.take(180).ifBlank { "HTTP $responseCode" }
+                                  toast((if (currentLang == "en") "Sending failed: " else "Échec de l’envoi : ") + detail)
+                              }
+                          }
+                      } catch (e: Exception) {
+                          ui.post {
+                              sendButton.isEnabled = true
+                              sendButton.text = if (currentLang == "en") "Send" else "Envoyer"
+                              toast((if (currentLang == "en") "Sending failed: " else "Échec de l’envoi : ") + (e.message ?: "Network error"))
+                          }
+                      } finally {
+                          connection?.disconnect()
                       }
-                      startActivity(Intent.createChooser(
-                          email,
-                          if (currentLang == "en") "Choose your email app" else "Choisir l’application e-mail"
-                      ))
-                      toast(if (currentLang == "en") "Choose your email app, then press Send." else "Choisis ton application e-mail puis appuie sur Envoyer.")
-                  } catch (_: Exception) {
-                      toast(if (currentLang == "en") "No compatible sharing or email app found." else "Aucune application compatible pour envoyer le signalement.")
-                  }
+                  }.start()
               }
           
               private fun checkForUpdates() {

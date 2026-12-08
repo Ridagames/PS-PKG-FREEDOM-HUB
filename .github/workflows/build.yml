@@ -48,7 +48,7 @@ jobs:
                 if [ -f "$f" ]; then
                   filename=$(basename "$f")
                   normalized_filename=$(printf '%s' "$filename" | tr -d '\342\200\213\357\273\277')
-                  if echo "$normalized_filename" | grep -qiE '(^fn_|^gow_|^universe|^bus_sound|_fn\\.|_gow\\.)'; then
+                  if echo "$normalized_filename" | grep -qiE '(^fn_|^gow_|^universe|^bus_sound|_fn[.]|_gow[.])'; then
                     sub=$(basename "$dir")
                     echo "Basculement de $filename vers Full (exclu de Lite)"
                     mv "$f" "app/src/full/res/$sub/"

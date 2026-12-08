@@ -1577,10 +1577,11 @@ class MainActivity : Activity() {
             "🌿 The Last of Us Part II (En cours)", 
             "🌌 Genshin Impact Teyvat (En cours)", 
             "🚗 GTA V Los Santos (En cours)",
-            "🌐 Cyberpunk Neo Hub (En cours)"
+            "🌐 Cyberpunk Neo Hub (En cours)",
+            "🌴 GTA VI Vice City (En cours)"
         )
-        val keys = arrayOf("CLASSIC", "FORTNITE", "GOW", "TLOU", "GENSHIN", "GTA", "CYBERPUNK")
-        val enabledStatus = arrayOf(true, true, true, false, false, false, false)
+        val keys = arrayOf("CLASSIC", "FORTNITE", "GOW", "TLOU", "GENSHIN", "GTA", "CYBERPUNK", "GTA6")
+        val enabledStatus = arrayOf(true, true, true, false, false, false, false, false)
         val checkedItem = keys.indexOf(currentTheme).coerceAtLeast(0)
 
         val dialogView = LinearLayout(this).apply {

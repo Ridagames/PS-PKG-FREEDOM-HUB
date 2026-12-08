@@ -2886,7 +2886,20 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           ALIAS: ${{ secrets.ALIAS }}
         run: |
-          gradle clean assembleFullRelease assembleLiteRelease --no-daemon --stacktrace
+          # Build Full with the original universe-enabled MainActivity.
+          gradle clean assembleFullRelease --no-daemon --stacktrace
+
+          # Move the Full source out of main, then generate a Lite-only copy
+          # with all universe code, labels, menus, media and theme palettes stripped.
+          mkdir -p app/src/full/java/com/venice/pkgmerger
+          cp app/src/main/java/com/venice/pkgmerger/MainActivity.kt app/src/full/java/com/venice/pkgmerger/MainActivity.kt
+          python3 scripts/strip_lite_universes.py \
+            app/src/full/java/com/venice/pkgmerger/MainActivity.kt \
+            app/src/main/java/com/venice/pkgmerger/MainActivity.kt
+          rm -f app/src/lite/java/com/venice/pkgmerger/UniverseOverlayFactory.kt
+
+          # Build Lite separately against the stripped Classic-only source.
+          gradle assembleLiteRelease --no-daemon --stacktrace
 
       - name: Renommer les APKs v2.1.0 (Full & Lite)
         run: |

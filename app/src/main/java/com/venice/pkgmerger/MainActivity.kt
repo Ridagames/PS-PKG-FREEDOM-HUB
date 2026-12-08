@@ -94,6 +94,7 @@ class AspectRatioVideoView(context: Context) : VideoView(context) {
 
 class ThemeSceneryView(context: Context, private val themeKey: () -> String) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun color(hex: String) = Color.parseColor(hex)
 
     override fun onDraw(canvas: Canvas) {

@@ -254,6 +254,8 @@ source = re.sub(
     "",
     source,
 )
+# Remove any remaining hide/reset lines for the Full-only reward chest.
+source = re.sub(r'(?m)^[ \t]*.*rewardChestView.*\n', "", source)
 
 # Replace the subtitle with the Classic theme label.
 source = source.replace('text = tr("universe")', 'text = "SOMBRE CLASSIQUE"')

@@ -47,7 +47,8 @@ jobs:
               for f in "$dir"/*; do
                 if [ -f "$f" ]; then
                   filename=$(basename "$f")
-                  if echo "$filename" | grep -qE '^(fn_|gow_|universe|bus_sound)'; then
+                  normalized_filename=$(printf '%s' "$filename" | tr -d '\342\200\213\357\273\277')
+                  if echo "$normalized_filename" | grep -qiE '(^fn_|^gow_|^universe|^bus_sound|_fn\\.|_gow\\.)'; then
                     sub=$(basename "$dir")
                     echo "Basculement de $filename vers Full (exclu de Lite)"
                     mv "$f" "app/src/full/res/$sub/"
@@ -57,7 +58,7 @@ jobs:
             fi
           done
 
-          for dir in app/src/main/res/drawable app/src/main/res/raw; do
+          for dir in app/src/main/res/drawable app/src/main/res/raw app/src/full/res/drawable app/src/full/res/raw; do
             if [ -d "$dir" ]; then
               for f in "$dir"/*; do
                 if [ -f "$f" ]; then

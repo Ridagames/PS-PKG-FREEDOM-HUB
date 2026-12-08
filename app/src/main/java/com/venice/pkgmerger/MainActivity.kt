@@ -1350,7 +1350,7 @@ class MainActivity : Activity() {
                         put("screenshotBase64", android.util.Base64.encodeToString(imageBytes, android.util.Base64.NO_WRAP))
                     }
 
-                    connection = (URL("https://script.google.com/macros/s/AKfycbxsGWh2pvLvu0lHtRH3c7RM_3wze-CrDFfAytOGQwezYeCzYgPE4yOVDzbMjgSuKat5/exec").openConnection() as HttpURLConnection).apply {
+                    connection = (URL("https://script.google.com/macros/s/AKfycbwmqwamqIUSd5eIpIHy8JBKOPk9pWzHgY1HnVl7qzyjU-6UvtpmKkLdlQu2zWYpMgo/exec").openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         connectTimeout = 20000
                         readTimeout = 60000

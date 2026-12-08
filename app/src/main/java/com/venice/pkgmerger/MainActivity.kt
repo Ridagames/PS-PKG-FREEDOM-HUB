@@ -15,12 +15,7 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.LinearGradient
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
@@ -92,149 +87,6 @@ class AspectRatioVideoView(context: Context) : VideoView(context) {
 }
 
 
-class ThemeSceneryView(context: Context, private val themeKey: () -> String) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-    private fun color(hex: String) = Color.parseColor(hex)
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-        if (themeKey() == "FORTNITE") drawFortnite(canvas, w, h) else if (themeKey() == "GOW") drawGodOfWar(canvas, w, h)
-    }
-
-    private fun gradient(canvas: Canvas, w: Float, h: Float, top: String, bottom: String) {
-        paint.shader = LinearGradient(0f, 0f, 0f, h, color(top), color(bottom), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w, h, paint)
-        paint.shader = null
-    }
-
-    private fun hill(canvas: Canvas, w: Float, base: Float, peak: Float, shift: Float, fill: String) {
-        val p = Path().apply {
-            moveTo(0f, base)
-            cubicTo(w * 0.18f, base - peak * 0.55f, w * (0.25f + shift), base - peak, w * 0.48f, base - peak * 0.58f)
-            cubicTo(w * 0.7f, base - peak * 0.15f, w * 0.82f, base - peak * 0.82f, w, base - peak * 0.38f)
-            lineTo(w, base + hSafe(base))
-            lineTo(0f, base + hSafe(base))
-            close()
-        }
-        paint.color = color(fill)
-        canvas.drawPath(p, paint)
-    }
-
-    private fun hSafe(v: Float) = maxOf(20f, v * 0.6f)
-
-    private fun pine(canvas: Canvas, x: Float, base: Float, height: Float, trunk: String, leaves: String, snow: Boolean) {
-        paint.color = color(trunk)
-        canvas.drawRect(x - height * 0.025f, base - height * 0.24f, x + height * 0.025f, base, paint)
-        paint.color = color(leaves)
-        for (i in 0..2) {
-            val top = base - height * (0.52f + i * 0.15f)
-            val half = height * (0.18f + (2 - i) * 0.025f)
-            val p = Path().apply {
-                moveTo(x, top - height * 0.22f)
-                lineTo(x - half, top + height * 0.22f)
-                lineTo(x + half, top + height * 0.22f)
-                close()
-            }
-            canvas.drawPath(p, paint)
-            if (snow) {
-                paint.color = color("#DCEAF0")
-                val cap = Path().apply {
-                    moveTo(x, top - height * 0.22f)
-                    lineTo(x - half * 0.38f, top + height * 0.02f)
-                    lineTo(x - half * 0.08f, top - height * 0.01f)
-                    lineTo(x + half * 0.30f, top + height * 0.04f)
-                    close()
-                }
-                canvas.drawPath(cap, paint)
-                paint.color = color(leaves)
-            }
-        }
-    }
-
-    private fun drawFortnite(c: Canvas, w: Float, h: Float) {
-        gradient(c, w, h, "#55BDF4", "#D9F5FF")
-        paint.color = color("#FFFFD0")
-        c.drawCircle(w * 0.78f, h * 0.16f, h * 0.075f, paint)
-        paint.color = color("#80FFFFFF")
-        c.drawOval(w * 0.10f, h * 0.17f, w * 0.34f, h * 0.22f, paint)
-        c.drawOval(w * 0.55f, h * 0.27f, w * 0.82f, h * 0.32f, paint)
-
-        paint.color = color("#79B9C9")
-        val far = Path().apply {
-            moveTo(0f, h * 0.55f); lineTo(w * 0.16f, h * 0.32f); lineTo(w * 0.30f, h * 0.52f)
-            lineTo(w * 0.48f, h * 0.28f); lineTo(w * 0.70f, h * 0.54f); lineTo(w * 0.86f, h * 0.35f)
-            lineTo(w, h * 0.50f); lineTo(w, h); lineTo(0f, h); close()
-        }
-        c.drawPath(far, paint)
-        paint.color = color("#3F9DB7")
-        c.drawRect(0f, h * 0.58f, w, h, paint)
-        paint.color = color("#65C6D2")
-        c.drawRect(0f, h * 0.62f, w, h * 0.66f, paint)
-
-        hill(c, w, h * 0.76f, h * 0.22f, 0.02f, "#438D4E")
-        hill(c, w, h * 0.88f, h * 0.20f, 0.16f, "#286C43")
-        hill(c, w, h * 1.02f, h * 0.14f, 0.04f, "#174D39")
-
-        val trees = arrayOf(0.06f to 0.80f, 0.13f to 0.76f, 0.22f to 0.82f, 0.34f to 0.79f, 0.47f to 0.83f, 0.60f to 0.77f, 0.73f to 0.82f, 0.86f to 0.77f, 0.95f to 0.83f)
-        trees.forEachIndexed { i, t ->
-            val base = h * t.second
-            pine(c, w * t.first, base, h * (0.13f + (i % 3) * 0.025f), "#684A32", if (i % 2 == 0) "#145B43" else "#1C7650", false)
-        }
-        paint.color = color("#D9B36B")
-        c.drawOval(w * 0.38f, h * 0.77f, w * 0.44f, h * 0.80f, paint)
-        paint.color = color("#E8F7FF")
-        for (i in 0..18) {
-            val x = w * ((i * 37 % 97) / 97f)
-            val y = h * (0.10f + (i * 19 % 65) / 100f)
-            c.drawCircle(x, y, dp(1).toFloat(), paint)
-        }
-    }
-
-    private fun drawGodOfWar(c: Canvas, w: Float, h: Float) {
-        gradient(c, w, h, "#101C2B", "#617786")
-        paint.color = color("#B9D2D9")
-        c.drawCircle(w * 0.78f, h * 0.19f, h * 0.065f, paint)
-        paint.color = color("#243746")
-        val mountains = Path().apply {
-            moveTo(0f, h * 0.62f); lineTo(w * 0.18f, h * 0.28f); lineTo(w * 0.31f, h * 0.53f)
-            lineTo(w * 0.53f, h * 0.19f); lineTo(w * 0.76f, h * 0.55f); lineTo(w * 0.91f, h * 0.32f)
-            lineTo(w, h * 0.48f); lineTo(w, h); lineTo(0f, h); close()
-        }
-        c.drawPath(mountains, paint)
-        paint.color = color("#E2E9E8")
-        val snowcaps = Path().apply {
-            moveTo(w * 0.18f, h * 0.28f); lineTo(w * 0.12f, h * 0.40f); lineTo(w * 0.19f, h * 0.37f); lineTo(w * 0.24f, h * 0.43f); close()
-            moveTo(w * 0.53f, h * 0.19f); lineTo(w * 0.44f, h * 0.36f); lineTo(w * 0.53f, h * 0.32f); lineTo(w * 0.61f, h * 0.39f); close()
-            moveTo(w * 0.91f, h * 0.32f); lineTo(w * 0.85f, h * 0.43f); lineTo(w * 0.92f, h * 0.40f); lineTo(w * 0.97f, h * 0.46f); close()
-        }
-        c.drawPath(snowcaps, paint)
-        hill(c, w, h * 0.83f, h * 0.18f, 0.04f, "#334C57")
-        hill(c, w, h * 0.96f, h * 0.13f, 0.20f, "#1B303B")
-
-        val trees = arrayOf(0.02f to 0.83f, 0.10f to 0.79f, 0.19f to 0.85f, 0.30f to 0.82f, 0.40f to 0.86f, 0.55f to 0.81f, 0.66f to 0.86f, 0.78f to 0.80f, 0.89f to 0.85f, 0.98f to 0.80f)
-        trees.forEachIndexed { i, t ->
-            pine(c, w * t.first, h * t.second, h * (0.19f + (i % 3) * 0.035f), "#302D2A", "#142B30", true)
-        }
-        paint.color = color("#9DB5C0")
-        paint.alpha = 42
-        c.drawRect(0f, h * 0.55f, w, h * 0.73f, paint)
-        paint.alpha = 255
-        paint.color = color("#F3F7F7")
-        for (i in 0..28) {
-            val x = w * ((i * 29 % 101) / 101f)
-            val y = h * (0.08f + (i * 17 % 88) / 100f)
-            c.drawCircle(x, y, dp(1).toFloat(), paint)
-        }
-        paint.color = color("#B85A36")
-        c.drawCircle(w * 0.13f, h * 0.72f, h * 0.009f, paint)
-        c.drawCircle(w * 0.16f, h * 0.75f, h * 0.006f, paint)
-    }
-}
-
 class MainActivity : Activity() {
 
     private val uris = ArrayList<Uri>()
@@ -249,7 +101,7 @@ class MainActivity : Activity() {
     private var currentLang = "fr"
 
     private var bgVideoView: AspectRatioVideoView? = null
-    private var sceneryView: ThemeSceneryView? = null
+    private var universeOverlayView: View? = null
     private var musicPlayer: MediaPlayer? = null
     private var clickPlayer: MediaPlayer? = null
     private var fnBusPlayer: MediaPlayer? = null
@@ -590,10 +442,37 @@ class MainActivity : Activity() {
     private fun setupBackgroundMedia() {
         if (BuildConfig.FLAVOR == "lite") currentTheme = "CLASSIC"
         try {
-            bgVideoView?.stopPlayback()
-            bgVideoView?.visibility = View.GONE
-            sceneryView?.visibility = if (currentTheme == "FORTNITE" || currentTheme == "GOW") View.VISIBLE else View.GONE
-            sceneryView?.invalidate()
+            val isUniverse = BuildConfig.FLAVOR != "lite" &&
+                (currentTheme == "FORTNITE" || currentTheme == "GOW")
+            val videoName = when (currentTheme) {
+                "FORTNITE" -> "fn_bg"
+                "GOW" -> "gow_bg"
+                else -> null
+            }
+            val videoRes = if (isUniverse && videoName != null)
+                resources.getIdentifier(videoName, "raw", packageName) else 0
+
+            if (videoRes != 0) {
+                bgVideoView?.visibility = View.VISIBLE
+                if (bgVideoView?.tag != currentTheme) {
+                    bgVideoView?.tag = currentTheme
+                    bgVideoView?.setVideoURI(Uri.parse("android.resource://$packageName/$videoRes"))
+                    bgVideoView?.setOnPreparedListener { player ->
+                        player.isLooping = true
+                        player.setVolume(0f, 0f)
+                        bgVideoView?.start()
+                    }
+                } else if (bgVideoView?.isPlaying != true) {
+                    bgVideoView?.start()
+                }
+            } else {
+                bgVideoView?.stopPlayback()
+                bgVideoView?.tag = null
+                bgVideoView?.visibility = View.GONE
+            }
+
+            universeOverlayView?.visibility = if (isUniverse) View.VISIBLE else View.GONE
+            universeOverlayView?.invalidate()
             stopFortniteBusAnimation()
 
             val musicName = when (currentTheme) {
@@ -601,7 +480,7 @@ class MainActivity : Activity() {
                 "GOW" -> "gow_music"
                 else -> null
             }
-            if (musicName == null) {
+            if (musicName == null || !isUniverse) {
                 try { musicPlayer?.stop() } catch (_: Exception) {}
                 try { musicPlayer?.release() } catch (_: Exception) {}
                 musicPlayer = null
@@ -755,8 +634,8 @@ class MainActivity : Activity() {
         val cfg = getThemeConfig(currentTheme)
 
         rootFrameLayout.setBackgroundColor(cfg.bg)
-        sceneryView?.visibility = if (currentTheme == "FORTNITE" || currentTheme == "GOW") View.VISIBLE else View.GONE
-        sceneryView?.invalidate()
+        universeOverlayView?.visibility = if (BuildConfig.FLAVOR != "lite" && (currentTheme == "FORTNITE" || currentTheme == "GOW")) View.VISIBLE else View.GONE
+        universeOverlayView?.invalidate()
         rootLayout.setBackgroundColor(Color.TRANSPARENT)
         mainCol.setBackgroundColor(Color.TRANSPARENT)
 
@@ -965,11 +844,13 @@ class MainActivity : Activity() {
             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER)
         }
         rootFrameLayout.addView(bgVideoView)
-        sceneryView = ThemeSceneryView(this) { currentTheme }.apply {
-            visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+
+        // The animated universe overlay is compiled into Full only.
+        universeOverlayView = createUniverseOverlay(this) { currentTheme }
+        universeOverlayView?.let { overlay ->
+            overlay.visibility = View.GONE
+            rootFrameLayout.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
-        rootFrameLayout.addView(sceneryView)
 
         rootLayout = ScrollView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)

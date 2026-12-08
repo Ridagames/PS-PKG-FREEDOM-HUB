@@ -1302,69 +1302,78 @@ class MainActivity : Activity() {
         Thread {
             var connection: HttpURLConnection? = null
             try {
-                val fields = linkedMapOf(
-                    "service_id" to "service_fgrpqil",
-                    "template_id" to "template_bchg944",
-                    "user_id" to "07lousmtZhhwtJZAG",
-                    "subject" to "Bug report - PS PKG Freedom Hub ${BuildConfig.VERSION_NAME}",
-                    "message" to description,
-                    "diagnostics" to diagnostics
-                )
-                val boundary = "----PSPKGFreedomHub${System.currentTimeMillis()}"
-                val endpoint = if (screenshot == null) "https://api.emailjs.com/api/v1.0/email/send"
-                    else "https://api.emailjs.com/api/v1.0/email/send-form"
-                connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 15000
-                    readTimeout = 30000
-                    doOutput = true
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("Content-Type", if (screenshot == null) "application/json; charset=utf-8" else "multipart/form-data; boundary=$boundary")
-                }
+                val responseCode: Int
+                val responseText: String
 
-                connection.outputStream.use { output ->
-                    if (screenshot == null) {
-                        val payload = org.json.JSONObject().apply {
-                            put("service_id", fields["service_id"])
-                            put("template_id", fields["template_id"])
-                            put("user_id", fields["user_id"])
-                            put("template_params", org.json.JSONObject().apply {
-                                put("subject", fields["subject"])
-                                put("message", description)
-                                put("diagnostics", diagnostics)
-                            })
-                        }
-                        output.write(payload.toString().toByteArray(Charsets.UTF_8))
-                    } else {
-                        fun writeTextPart(name: String, value: String) {
-                            output.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
-                            output.write("Content-Disposition: form-data; name=\"$name\"\r\n\r\n".toByteArray(Charsets.UTF_8))
-                            output.write(value.toByteArray(Charsets.UTF_8))
-                            output.write("\r\n".toByteArray(Charsets.UTF_8))
-                        }
-                        fields.forEach { (name, value) -> writeTextPart(name, value) }
-                        val imageBytes = contentResolver.openInputStream(screenshot)?.use { it.readBytes() }
-                            ?: throw IllegalStateException("Impossible de lire la capture sélectionnée")
-                        if (imageBytes.isEmpty()) throw IllegalStateException("La capture sélectionnée est vide")
-                        if (imageBytes.size > 5 * 1024 * 1024) throw IllegalStateException("La capture dépasse la limite de 5 Mo")
-                        val mimeType = contentResolver.getType(screenshot) ?: "image/jpeg"
-                        val rawName = getFileName(screenshot).ifBlank { "screenshot.jpg" }
-                        val safeName = rawName.replace("\"", "").replace("\r", "").replace("\n", "")
-                        output.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
-                        output.write("Content-Disposition: form-data; name=\"screenshot\"; filename=\"$safeName\"\r\n".toByteArray(Charsets.UTF_8))
-                        output.write("Content-Type: $mimeType\r\n\r\n".toByteArray(Charsets.UTF_8))
-                        output.write(imageBytes)
-                        output.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+                if (screenshot == null) {
+                    // Les signalements sans capture continuent d'utiliser EmailJS.
+                    val payload = org.json.JSONObject().apply {
+                        put("service_id", "service_fgrpqil")
+                        put("template_id", "template_bchg944")
+                        put("user_id", "07lousmtZhhwtJZAG")
+                        put("template_params", org.json.JSONObject().apply {
+                            put("subject", "Bug report - PS PKG Freedom Hub ${BuildConfig.VERSION_NAME}")
+                            put("message", description)
+                            put("diagnostics", diagnostics)
+                        })
                     }
+                    connection = (URL("https://api.emailjs.com/api/v1.0/email/send").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                        doOutput = true
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    }
+                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    responseCode = connection.responseCode
+                    responseText = try {
+                        val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+                        stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                    } catch (_: Exception) { "" }
+                } else {
+                    // Les signalements avec capture passent par Google Apps Script / Gmail.
+                    val imageBytes = contentResolver.openInputStream(screenshot)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("Impossible de lire la capture sélectionnée")
+                    if (imageBytes.isEmpty()) throw IllegalStateException("La capture sélectionnée est vide")
+                    if (imageBytes.size > 5 * 1024 * 1024) throw IllegalStateException("La capture dépasse la limite de 5 Mo")
+
+                    val mimeType = contentResolver.getType(screenshot) ?: "image/jpeg"
+                    val rawName = getFileName(screenshot).ifBlank { "screenshot.jpg" }
+                    val safeName = rawName.replace("\\", "_").replace("\"", "").replace("\r", "").replace("\n", "")
+                    val payload = org.json.JSONObject().apply {
+                        put("token", "RIDA_PKG_HUB_2026_PRIVATE_TOKEN")
+                        put("description", description)
+                        put("diagnostics", diagnostics)
+                        put("fileName", safeName)
+                        put("mimeType", mimeType)
+                        put("screenshotBase64", android.util.Base64.encodeToString(imageBytes, android.util.Base64.NO_WRAP))
+                    }
+
+                    connection = (URL("https://script.google.com/macros/s/AKfycbxsGWh2pvLvu0lHtRH3c7RM_3wze-CrDFfAytOGQwezYeCzYgPE4yOVDzbMjgSuKat5/exec").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 20000
+                        readTimeout = 60000
+                        doOutput = true
+                        instanceFollowRedirects = true
+                        setRequestProperty("Accept", "text/plain")
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    }
+                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    responseCode = connection.responseCode
+                    responseText = try {
+                        val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+                        stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                    } catch (_: Exception) { "" }
                 }
 
-                val responseCode = connection.responseCode
-                val responseText = try {
-                    val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
-                    stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-                } catch (_: Exception) { "" }
                 ui.post {
-                    if (responseCode == HttpURLConnection.HTTP_OK && responseText.trim().equals("OK", ignoreCase = true)) {
+                    val success = if (screenshot == null) {
+                        responseCode == HttpURLConnection.HTTP_OK && responseText.trim().equals("OK", ignoreCase = true)
+                    } else {
+                        responseCode in 200..299 && responseText.trim().equals("OK", ignoreCase = true)
+                    }
+                    if (success) {
                         bugScreenshotUri = null
                         bugScreenshotLabel = null
                         dialog.dismiss()
@@ -1382,7 +1391,9 @@ class MainActivity : Activity() {
                     sendButton.text = if (currentLang == "en") "Send" else "Envoyer"
                     toast((if (currentLang == "en") "Sending failed: " else "Échec de l’envoi : ") + (e.message ?: "Network error"))
                 }
-            } finally { connection?.disconnect() }
+            } finally {
+                connection?.disconnect()
+            }
         }.start()
     }
 

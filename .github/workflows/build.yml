@@ -366,6 +366,7 @@ jobs:
           import java.security.MessageDigest
           import java.util.Locale
           import java.util.Random
+          import java.util.concurrent.Executors
           
           class AspectRatioVideoView(context: Context) : VideoView(context) {
               private var videoWidth = 0
@@ -458,6 +459,9 @@ jobs:
           
               private val cardViews = ArrayList<LinearLayout>()
               private val pkgInfoCache = HashMap<String, PkgInfo>()
+              private val pkgIconCache = HashMap<String, Bitmap>()
+              private val pkgIconLoading = HashSet<String>()
+              private val pkgIconWorker = Executors.newSingleThreadExecutor()
               private var bugScreenshotUri: Uri? = null
               private var bugScreenshotLabel: TextView? = null
           
@@ -2337,6 +2341,24 @@ jobs:
                   return info
               }
           
+              private fun requestPkgIcon(uri: Uri, target: ImageView) {
+                  val key = uri.toString()
+                  synchronized(pkgIconCache) {
+                      if (pkgIconCache.containsKey(key) || !pkgIconLoading.add(key)) return
+                  }
+                  pkgIconWorker.execute {
+                      val bitmap = extractPkgIcon(uri)
+                      if (bitmap != null) synchronized(pkgIconCache) { pkgIconCache[key] = bitmap }
+                      ui.post {
+                          synchronized(pkgIconCache) { pkgIconLoading.remove(key) }
+                          if (bitmap != null && target.parent != null) {
+                              target.setImageBitmap(bitmap)
+                              target.background = null
+                          }
+                      }
+                  }
+              }
+          
               private fun extractPkgIcon(u: Uri): Bitmap? {
                   val signature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
                   val endMarker = byteArrayOf(0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82.toByte())
@@ -2347,14 +2369,14 @@ jobs:
                           val tail = ByteArray(endMarker.size)
                           var rollingCount = 0
                           var tailCount = 0
-                          var scanned = 0L
                           var png: ByteArrayOutputStream? = null
-                          val limit = 16L * 1024L * 1024L
-                          while (scanned < limit) {
-                              val n = input.read(buffer, 0, minOf(buffer.size.toLong(), limit - scanned).toInt())
+                          val maxPngBytes = 8 * 1024 * 1024
+          
+                          while (true) {
+                              val n = input.read(buffer)
                               if (n < 0) break
                               if (n == 0) continue
-                              scanned += n
+          
                               for (i in 0 until n) {
                                   val b = buffer[i]
                                   val capture = png
@@ -2376,11 +2398,29 @@ jobs:
                                           System.arraycopy(tail, 1, tail, 0, endMarker.size - 1)
                                           tail[endMarker.size - 1] = b
                                       }
+          
                                       if (tailCount == endMarker.size && tail.contentEquals(endMarker)) {
                                           val bytes = capture.toByteArray()
-                                          return@use BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                          BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                                          if (bounds.outWidth in 48..8192 && bounds.outHeight in 48..8192 &&
+                                              bounds.outWidth.toLong() * bounds.outHeight.toLong() <= 16_000_000L
+                                          ) {
+                                              val options = BitmapFactory.Options()
+                                              var sample = 1
+                                              while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
+                                              options.inSampleSize = sample
+                                              BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let { return@use it }
+                                          }
+                                          png = null
+                                          rollingCount = 0
+                                          tailCount = 0
+                                      } else if (capture.size() > maxPngBytes) {
+                                          // Ignore oversized/corrupt PNG candidates and keep scanning the package.
+                                          png = null
+                                          rollingCount = 0
+                                          tailCount = 0
                                       }
-                                      if (capture.size() > 4 * 1024 * 1024) return@use null
                                   }
                               }
                           }
@@ -2388,7 +2428,6 @@ jobs:
                       }
                   } catch (_: Exception) { null }
               }
-          
               private fun refresh() {
                   if (!::listContainer.isInitialized) return
                   listContainer.removeAllViews()
@@ -2432,10 +2471,16 @@ jobs:
                       }
           
                       val itemInfo = analyzePkg(uris[idx])
-                      if (itemInfo.icon != null) {
-                          val cover = ImageView(this).apply { setImageBitmap(itemInfo.icon); scaleType = ImageView.ScaleType.CENTER_CROP }
-                          row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
+                      val iconUri = uris[idx]
+                      val iconKey = iconUri.toString()
+                      val cachedIcon = synchronized(pkgIconCache) { pkgIconCache[iconKey] } ?: itemInfo.icon
+                      val cover = ImageView(this).apply {
+                          scaleType = ImageView.ScaleType.CENTER_CROP
+                          if (cachedIcon != null) setImageBitmap(cachedIcon)
+                          else setBackgroundColor(Color.parseColor("#20242C"))
                       }
+                      row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
+                      if (cachedIcon == null) requestPkgIcon(iconUri, cover)
                       val itemText = TextView(this).apply {
                           val platform = if (itemInfo.valid) " • ${itemInfo.console}" else ""
                           text = "[${i + 1}] ${names[idx]}\n↳ ${fmt(sizes[idx])}$platform"

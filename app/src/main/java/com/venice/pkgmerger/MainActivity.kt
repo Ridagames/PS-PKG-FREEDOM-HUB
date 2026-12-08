@@ -595,7 +595,7 @@ class MainActivity : Activity() {
             if (busSoundRes == 0) busSoundRes = resources.getIdentifier("fn_bus", "raw", packageName)
             if (busSoundRes == 0) busSoundRes = resources.getIdentifier("img_bus_sound", "raw", packageName)
             if (busSoundRes == 0) busSoundRes = resources.getIdentifier("img_fn_bus", "raw", packageName)
-            if (busSoundRes != 0) {
+            if (BuildConfig.FLAVOR != "lite" && busSoundRes != 0) {
                 fnBusPlayer?.release()
                 fnBusPlayer = MediaPlayer.create(this, busSoundRes)
                 fnBusPlayer?.start()
@@ -1992,24 +1992,28 @@ class MainActivity : Activity() {
             if (count < 128) {
                 PkgInfo("Invalide", false, "", "Inconnue")
             } else {
-                val ps3 = data[0] == 0x7F.toByte() && data[1] == 'P'.code.toByte() &&
-                    data[2] == 'K'.code.toByte() && data[3] == 'G'.code.toByte()
-                val cnt = data[0] == 0x7F.toByte() && data[1] == 'C'.code.toByte() &&
-                    data[2] == 'N'.code.toByte() && data[3] == 'T'.code.toByte()
-                val fih = data[0] == 0x7F.toByte() && data[1] == 'F'.code.toByte() &&
-                    data[2] == 'I'.code.toByte() && data[3] == 'H'.code.toByte()
+                val pkgMagic = data[0] == 0x7F.toByte() && (
+                    (data[1] == 'P'.code.toByte() && data[2] == 'K'.code.toByte() && data[3] == 'G'.code.toByte()) ||
+                    (data[1] == 'C'.code.toByte() && data[2] == 'N'.code.toByte() && data[3] == 'T'.code.toByte()) ||
+                    (data[1] == 'F'.code.toByte() && data[2] == 'I'.code.toByte() && data[3] == 'H'.code.toByte())
+                )
                 val text = String(data, 0, count, Charsets.ISO_8859_1)
-                val cid = Regex("""(?:CUSA|PPSA)\d{5}""", RegexOption.IGNORE_CASE).find(text)?.value?.uppercase(Locale.ROOT)
-                    ?: Regex("""(?:BLES|BLUS|BLJM|BLAS|NPEA|NPEB)\d{5}""", RegexOption.IGNORE_CASE).find(text)?.value?.uppercase(Locale.ROOT).orEmpty()
+                val cidPattern = Regex(
+                    """(?:CUSA|PPSA|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""",
+                    RegexOption.IGNORE_CASE
+                )
+                val cid = cidPattern.find(text)?.value?.uppercase(Locale.ROOT).orEmpty()
                 val platform = when {
-                    ps3 -> "PS3"
-                    fih -> "PS5"
-                    cnt && cid.startsWith("PPSA") -> "PS5"
-                    cnt && cid.startsWith("CUSA") -> "PS4"
+                    !pkgMagic -> "Inconnu"
+                    cid.startsWith("PPSA") -> "PS5"
+                    cid.startsWith("CUSA") -> "PS4"
+                    cid.matches(Regex("""(?:BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""")) -> "PS3"
                     else -> "Inconnu"
                 }
-                val regionPrefix = Regex("""([A-Z]{2}\d{4})-(?:CUSA|PPSA)\d{5}""", RegexOption.IGNORE_CASE)
-                    .find(text)?.groupValues?.getOrNull(1)?.take(2)?.uppercase(Locale.ROOT)
+                val regionPrefix = Regex(
+                    """([A-Z]{2}\d{4})-(?:CUSA|PPSA|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""",
+                    RegexOption.IGNORE_CASE
+                ).find(text)?.groupValues?.getOrNull(1)?.take(2)?.uppercase(Locale.ROOT)
                 val region = when (regionPrefix) {
                     "EP", "BP" -> "Europe"
                     "UP", "HP" -> "États-Unis"
@@ -2486,12 +2490,16 @@ class MainActivity : Activity() {
     }
 
     private fun size(u: Uri): Long {
-        return try {
+        val queried = try {
             contentResolver.query(u, null, null, null, null)?.use { c ->
                 val i = c.getColumnIndex(OpenableColumns.SIZE)
-                if (c.moveToFirst() && i >= 0 && !c.isNull(i)) c.getLong(i) else 0.toLong()
-            } ?: 0.toLong()
-        } catch (_: Exception) { 0.toLong() }
+                if (c.moveToFirst() && i >= 0 && !c.isNull(i)) c.getLong(i) else 0L
+            } ?: 0L
+        } catch (_: Exception) { 0L }
+        if (queried > 0L) return queried
+        return try {
+            contentResolver.openFileDescriptor(u, "r")?.use { it.statSize.takeIf { value -> value > 0L } ?: 0L } ?: 0L
+        } catch (_: Exception) { 0L }
     }
 
     private fun fmt(b: Long): String {

@@ -84,10 +84,16 @@ def replace_function(text: str, name: str, replacement: str) -> str:
         raise RuntimeError(f"function has no block: {name}")
     closing = block_end(text, opening)
     start = text.rfind("\n", 0, match.start()) + 1
+    indent = text[start:match.start()]
     end = closing + 1
     if end < len(text) and text[end] == "\n":
         end += 1
-    return text[:start] + (replacement + "\n" if replacement else "") + text[end:]
+    if replacement:
+        indented = "\n".join((indent + line) if line else "" for line in replacement.splitlines())
+        replacement_text = indented + "\n"
+    else:
+        replacement_text = ""
+    return text[:start] + replacement_text + text[end:]
 
 
 def remove_function(text: str, name: str) -> str:

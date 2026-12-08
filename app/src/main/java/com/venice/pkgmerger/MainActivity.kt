@@ -2216,7 +2216,7 @@ class MainActivity : Activity() {
         val buffer = ByteArray(1024 * 1024)
         files.forEach { uri ->
             val input = contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("Lecture impossible pour \${getFileName(uri)}")
+                ?: throw IllegalStateException("Lecture impossible pour ${getFileName(uri)}")
             input.use { stream ->
                 while (true) {
                     val n = stream.read(buffer)

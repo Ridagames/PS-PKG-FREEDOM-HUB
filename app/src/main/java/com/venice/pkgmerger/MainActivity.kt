@@ -588,6 +588,7 @@ class MainActivity : Activity() {
     }
 
     private fun setupBackgroundMedia() {
+        if (BuildConfig.FLAVOR == "lite") currentTheme = "CLASSIC"
         try {
             bgVideoView?.stopPlayback()
             bgVideoView?.visibility = View.GONE
@@ -750,6 +751,7 @@ class MainActivity : Activity() {
     }
 
     private fun applyTheme() {
+        if (BuildConfig.FLAVOR == "lite") currentTheme = "CLASSIC"
         val cfg = getThemeConfig(currentTheme)
 
         rootFrameLayout.setBackgroundColor(cfg.bg)
@@ -1652,6 +1654,10 @@ class MainActivity : Activity() {
     }
 
     private fun showThemeDialog() {
+        if (BuildConfig.FLAVOR == "lite") {
+            currentTheme = "CLASSIC"
+            return
+        }
         val cfg = getThemeConfig(currentTheme)
         val themes = arrayOf(
             "🔵 Sombre Classique",

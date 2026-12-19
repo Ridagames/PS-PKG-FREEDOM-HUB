@@ -2370,7 +2370,7 @@ class MainActivity : Activity() {
             toast("En-tête PKG PS3/PS4/PS5 non reconnu.")
             return
         }
-        val verify = verify
+        val verify = verifyBox.isChecked
         processing = true
         cancelled = false
         goBtnLayout.isEnabled = false

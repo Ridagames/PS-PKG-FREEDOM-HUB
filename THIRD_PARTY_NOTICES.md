@@ -1,0 +1,14 @@
+# Moteur de conversion tiers
+
+## PS5 Dump Forge
+
+Le convertisseur Android utilise le moteur Rust **PS5 Dump Forge** du projet
+[quer3q/ps5-dump-forge](https://github.com/quer3q/ps5-dump-forge).
+
+- Licence : GNU GPL v3 ou ultérieure (GPL-3.0-or-later).
+- Révision utilisée par le workflow Android : `521a5cc57036174f3bc2d69eebaed48827efe0c0`.
+- Le pont JNI propre à PS PKG Freedom Hub se trouve dans `native/ps5-engine/` et est lui aussi distribué sous GPL-3.0-or-later.
+- Le workflow de compilation récupère le code source amont, applique les adaptations Android documentées dans le script, puis compile la bibliothèque ARM64 intégrée à l'APK.
+- Le code source correspondant de Dump Forge, ses licences et ses dépendances sont inclus dans l'archive source produite par le workflow.
+
+Le moteur est utilisé pour convertir des dumps et paquets de développement que l'utilisateur est autorisé à traiter. Les paquets retail protégés ne sont pas pris en charge par cette intégration.

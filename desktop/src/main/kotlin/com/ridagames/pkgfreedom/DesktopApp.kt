@@ -46,7 +46,7 @@ class DesktopApp:Application(){
   val en=mapOf("app" to "⚡ PS PKG FREEDOM HUB","universe" to "UNIVERSE","menu" to "⚙️ MENU","source" to "1. SOURCE FILES (PKG / PARTS)","sourceSplit" to "1. SINGLE SOURCE FILE (.PKG)","pick" to "CHOOSE FILES","folder" to "CHOOSE A FOLDER","reverse" to "REVERSE PARTS ORDER","output" to "2. OUTPUT & PROCESSING","setOutput" to "SET OUTPUT LOCATION","merge" to "▶️ START MERGE","split" to "▶️ START SPLITTING","cancel" to "❌ CANCEL","security" to "3. SECURITY & CHECKSUM","verify" to "Integrity check after write","delete" to "Delete sources after success","hashHint" to "Paste control SHA-256 hash","copy" to "📋 Copy SHA-256","ready" to "Ready.","empty" to "NO FILES SELECTED","none" to "Output: —","modeSplit" to "📂 Switch to Splitter Mode","modeMerge" to "🔗 Switch to Merge Mode","universeMenu" to "🎨 Change Universe","lang" to "🌐 Change Language","update" to "🔄 Check for updates","bug" to "🐞 Report a bug","about" to "ℹ️ About (v2.1.0)")
   return (if(lang=="en")en else fr)[k]?:fr[k]?:k
  }
- override fun start(s:Stage){stage=s;s.title="PS PKG Freedom Hub — v2.1.0";s.isResizable=false;s.isMaximized=false;s.isFullScreen=false;s.minWidth=430.0;s.maxWidth=430.0;s.minHeight=820.0;s.maxHeight=820.0;root=StackPane();root.prefWidth=430.0;root.prefHeight=820.0;build();s.scene=Scene(root,430.0,820.0);s.show();s.centerOnScreen()}
+ override fun start(s:Stage){stage=s;s.title="PS PKG Freedom Hub — v2.1.0";s.icons.add(image("app_icon.png"));s.isResizable=false;s.isMaximized=false;s.isFullScreen=false;s.minWidth=430.0;s.maxWidth=430.0;s.minHeight=820.0;s.maxHeight=820.0;root=StackPane();root.prefWidth=430.0;root.prefHeight=820.0;build();s.scene=Scene(root,430.0,820.0);s.show();s.centerOnScreen()}
  private fun asset(n:String)=javaClass.getResource("/assets/"+n)?.toExternalForm()
  private fun image(n:String)=asset(n)?.let{Image(it,true)}?:Image(ByteArrayInputStream(byteArrayOf()))
  private fun build(){
@@ -276,7 +276,8 @@ class DesktopApp:Application(){
    }
   })
   panel.children.add(screenshotLabel)
-  val send = dialogButton(if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT", true) {
+  lateinit var send: Button
+  send = dialogButton(if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT", true) {
    val report = description.text.trim()
    if (report.isBlank()) {
     description.promptText = if (lang == "en") "Please describe the problem first." else "Décris d’abord le problème."
@@ -288,8 +289,8 @@ class DesktopApp:Application(){
     message(if (lang == "en") "The screenshot must be 5 MB or smaller." else "La capture doit faire 5 Mo maximum.")
     return@dialogButton
    }
-   isDisable = true
-   text = if (lang == "en") "SENDING…" else "ENVOI EN COURS…"
+   send.isDisable = true
+   send.text = if (lang == "en") "SENDING…" else "ENVOI EN COURS…"
    sendBugReportDirect(report, attachment, dialog, this)
   }
   panel.children.add(send)

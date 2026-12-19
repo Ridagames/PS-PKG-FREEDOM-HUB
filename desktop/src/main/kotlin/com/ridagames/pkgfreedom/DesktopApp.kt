@@ -49,7 +49,7 @@ class DesktopApp:Application(){
   stopMedia();root.children.clear();val c=skin();root.style="-fx-background-color:"+c.bg+";"
   video=MediaView();video.isPreserveRatio=true;video.fitWidthProperty().bind(root.widthProperty());video.fitHeightProperty().bind(root.heightProperty())
   val shade=Region().apply{style="-fx-background-color:rgba(0,0,0,0.48);"}
-  val scroll=ScrollPane().apply{isFitToWidth=true;isHbarEnabled=false;style="-fx-background:transparent;-fx-background-color:transparent;-fx-border-color:transparent;"}
+  val scroll=ScrollPane().apply{isFitToWidth=true;hbarPolicy=ScrollPane.ScrollBarPolicy.NEVER;style="-fx-background:transparent;-fx-background-color:transparent;-fx-border-color:transparent;"}
   val col=VBox(12.0).apply{padding=Insets(14.0)}
   val header=HBox(8.0).apply{alignment=Pos.CENTER_LEFT};val titles=VBox(2.0)
   val title=Label(if(mode=="SPLIT")"⚡ PKG SPLITTER" else tr("app")).apply{style="-fx-font-size:19px;-fx-font-weight:bold;-fx-text-fill:"+c.primary+";"}

@@ -14,7 +14,7 @@
         <activity
             android:name=".ConverterActivity"
             android:exported="false"
-            android:label="Convertisseur Dump Forge" />
+            android:label="Convertisseur" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -52,10 +52,10 @@ jobs:
                '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "freebsd"))]'),
               ('#[cfg(any(target_os = "macos", target_os = "linux"))]',
                '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]'),
-              ("""#[cfg(target_os = "linux")]\\nmod imp {""",
-               """#[cfg(any(target_os = "linux", target_os = "android"))]\\nmod imp {"""),
-              ("""    target_os = "linux",\\n    windows,""",
-               """    target_os = "linux",\\n    target_os = "android",\\n    windows,"""),
+              ("""#[cfg(target_os = "linux")]\nmod imp {""",
+               """#[cfg(any(target_os = "linux", target_os = "android"))]\nmod imp {"""),
+              ("""    target_os = "linux",\n    windows,""",
+               """    target_os = "linux",\n    target_os = "android",\n    windows,"""),
           ]
           for old, new in replacements:
               if old not in s:

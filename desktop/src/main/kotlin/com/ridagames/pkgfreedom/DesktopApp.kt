@@ -201,9 +201,9 @@ class DesktopApp:Application(){
   return VBox(10.0).apply {
    padding = Insets(18.0)
    prefWidth = 350.0
-   style = "-fx-background-color:\${c.bg};-fx-border-color:\${c.edge};-fx-border-width:2px;-fx-background-radius:10px;-fx-border-radius:10px;"
+   style = "-fx-background-color:${c.bg};-fx-border-color:${c.edge};-fx-border-width:2px;-fx-background-radius:10px;-fx-border-radius:10px;"
    children.add(Label(title).apply {
-    style = "-fx-text-fill:\${c.primary};-fx-font-size:15px;-fx-font-weight:bold;-fx-padding:0 0 8px 0;"
+    style = "-fx-text-fill:${c.primary};-fx-font-size:15px;-fx-font-weight:bold;-fx-padding:0 0 8px 0;"
    })
   }
  }
@@ -213,9 +213,9 @@ class DesktopApp:Application(){
    maxWidth = Double.MAX_VALUE
    prefHeight = 42.0
    style = if (primary)
-    "-fx-background-color:\${c.go.first};-fx-border-color:\${c.go.second};-fx-border-width:1.5px;-fx-background-radius:7px;-fx-border-radius:7px;-fx-text-fill:white;-fx-font-size:12px;-fx-font-weight:bold;"
+    "-fx-background-color:${c.go.first};-fx-border-color:${c.go.second};-fx-border-width:1.5px;-fx-background-radius:7px;-fx-border-radius:7px;-fx-text-fill:white;-fx-font-size:12px;-fx-font-weight:bold;"
    else
-    "-fx-background-color:transparent;-fx-border-color:\${c.edge};-fx-border-width:1px;-fx-background-radius:7px;-fx-border-radius:7px;-fx-text-fill:white;-fx-font-size:12px;-fx-font-weight:bold;-fx-alignment:center-left;"
+    "-fx-background-color:transparent;-fx-border-color:${c.edge};-fx-border-width:1px;-fx-background-radius:7px;-fx-border-radius:7px;-fx-text-fill:white;-fx-font-size:12px;-fx-font-weight:bold;-fx-alignment:center-left;"
    setOnAction { action() }
   }
  }
@@ -251,18 +251,18 @@ class DesktopApp:Application(){
   val panel = dialogPanel(if (lang == "en") "🐞 REPORT A BUG" else "🐞 SIGNALER UN BUG")
   val c = skin()
   panel.children.add(Label(if (lang == "en") "PROBLEM DESCRIPTION" else "DESCRIPTION DU PROBLÈME").apply {
-   style = "-fx-text-fill:\${c.secondary};-fx-font-family:monospace;-fx-font-size:10px;-fx-font-weight:bold;"
+   style = "-fx-text-fill:${c.secondary};-fx-font-family:monospace;-fx-font-size:10px;-fx-font-weight:bold;"
   })
   val description = TextArea().apply {
    promptText = if (lang == "en") "Describe the problem…" else "Décris le problème rencontré…"
    prefRowCount = 5
    isWrapText = true
-   style = "-fx-control-inner-background:\${c.bg};-fx-text-fill:white;-fx-prompt-text-fill:\${c.dim};-fx-background-color:\${c.bg};-fx-border-color:\${c.edge};-fx-border-radius:6px;"
+   style = "-fx-control-inner-background:${c.bg};-fx-text-fill:white;-fx-prompt-text-fill:${c.dim};-fx-background-color:${c.bg};-fx-border-color:${c.edge};-fx-border-radius:6px;"
   }
   panel.children.add(description)
   var screenshot: Path? = null
   val screenshotLabel = Label(if (lang == "en") "No screenshot selected" else "Aucune capture sélectionnée").apply {
-   style = "-fx-text-fill:\${c.dim};-fx-font-size:10px;"
+   style = "-fx-text-fill:${c.dim};-fx-font-size:10px;"
    isWrapText = true
   }
   panel.children.add(dialogButton(if (lang == "en") "📎 Attach a screenshot" else "📎 Joindre une capture d’écran") {
@@ -291,7 +291,7 @@ class DesktopApp:Application(){
    }
    send.isDisable = true
    send.text = if (lang == "en") "SENDING…" else "ENVOI EN COURS…"
-   sendBugReportDirect(report, attachment, dialog, this)
+   sendBugReportDirect(report, attachment, dialog, send)
   }
   panel.children.add(send)
   panel.children.add(dialogButton(if (lang == "en") "CANCEL" else "ANNULER") { dialog.close() })

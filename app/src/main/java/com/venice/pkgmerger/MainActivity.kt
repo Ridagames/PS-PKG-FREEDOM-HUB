@@ -1124,6 +1124,11 @@ class MainActivity : Activity() {
             dialogView.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
         }
 
+        addMenuOption("🔄 Convertisseur") {
+            dialog.dismiss()
+            startActivity(Intent(this, ConverterActivity::class.java))
+        }
+
         val toggleModeText = if (appMode == "MERGE") tr("mode_split") else tr("mode_merge")
         addMenuOption(toggleModeText) {
             dialog.dismiss()

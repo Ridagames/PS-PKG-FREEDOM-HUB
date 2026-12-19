@@ -312,32 +312,47 @@ class DesktopApp:Application(){
      appendLine("Langue : " + lang)
      appendLine("Java : " + System.getProperty("java.version"))
     }
-    val imageBytes = screenshot?.let { Files.readAllBytes(it) } ?: ByteArray(0)
-    val mime = screenshot?.let {
-     when (it.fileName.toString().substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+    fun json(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
+    val client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(20)).followRedirects(HttpClient.Redirect.NORMAL).build()
+    val endpoint: String
+    val payload: String
+    if (screenshot == null) {
+     endpoint = "https://api.emailjs.com/api/v1.0/email/send"
+     payload = "{" +
+      "\"service_id\":\"service_fgrpqil\"," +
+      "\"template_id\":\"template_bchg944\"," +
+      "\"user_id\":\"07lousmtZhhwtJZAG\"," +
+      "\"template_params\":{" +
+       "\"subject\":" + json("Bug report - PS PKG Freedom Hub 2.1.0") + "," +
+       "\"message\":" + json(description) + "," +
+       "\"diagnostics\":" + json(diagnostics) +
+      "}}"
+    } else {
+     val imageBytes = Files.readAllBytes(screenshot)
+     if (imageBytes.isEmpty()) error("La capture sélectionnée est vide.")
+     if (imageBytes.size > 5 * 1024 * 1024) error("La capture dépasse la limite de 5 Mo.")
+     val mime = when (screenshot.fileName.toString().substringAfterLast('.', "").lowercase(Locale.ROOT)) {
       "png" -> "image/png"
       "webp" -> "image/webp"
       else -> "image/jpeg"
      }
-    } ?: ""
-    val fileName = screenshot?.fileName?.toString() ?: ""
-    fun json(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
-    val payload = "{" +
-     "\"token\":" + json("RIDA_PKG_HUB_2026_PRIVATE_TOKEN") + "," +
-     "\"description\":" + json(description) + "," +
-     "\"diagnostics\":" + json(diagnostics) + "," +
-     "\"fileName\":" + json(fileName) + "," +
-     "\"mimeType\":" + json(mime) + "," +
-     "\"screenshotBase64\":" + json(java.util.Base64.getEncoder().encodeToString(imageBytes)) +
-     "}"
-    val client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(20)).followRedirects(HttpClient.Redirect.NORMAL).build()
-    val request = HttpRequest.newBuilder(URI("https://script.google.com/macros/s/AKfycbwmqwamqIUSd5eIpIHy8JBKOPk9pWzHgY1HnVl7qzyjU-6UvtpmKkLdlQu2zWYpMgo/exec"))
+     payload = "{" +
+      "\"token\":" + json("RIDA_PKG_HUB_2026_PRIVATE_TOKEN") + "," +
+      "\"description\":" + json(description) + "," +
+      "\"diagnostics\":" + json(diagnostics) + "," +
+      "\"fileName\":" + json(screenshot.fileName.toString()) + "," +
+      "\"mimeType\":" + json(mime) + "," +
+      "\"screenshotBase64\":" + json(java.util.Base64.getEncoder().encodeToString(imageBytes)) +
+      "}"
+     endpoint = "https://script.google.com/macros/s/AKfycbwmqwamqIUSd5eIpIHy8JBKOPk9pWzHgY1HnVl7qzyjU-6UvtpmKkLdlQu2zWYpMgo/exec"
+    }
+    val request = HttpRequest.newBuilder(URI(endpoint))
      .timeout(java.time.Duration.ofSeconds(90))
      .header("Accept", "text/plain")
      .header("Content-Type", "application/json; charset=utf-8")
      .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8)).build()
     val response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-    val ok = response.statusCode() in 200..299 && response.body().trim().equals("OK", true)
+    val ok = response.statusCode() == 200 && response.body().trim().equals("OK", true)
     Platform.runLater {
      if (ok) {
       dialog.close()

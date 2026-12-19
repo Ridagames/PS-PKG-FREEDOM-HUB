@@ -52,6 +52,9 @@ jobs:
       - name: Archive macOS portable app
         if: runner.os == 'macOS'
         run: ditto -c -k --sequesterRsrc --keepParent "desktop/build/jpackage/PS PKG Freedom Hub.app" PS-PKG-Freedom-Hub-macos-portable.zip
+      - name: Rename macOS disk image
+        if: runner.os == 'macOS'
+        run: mv "desktop/build/jpackage/PS-PKG-Freedom-Hub.dmg" "PS-PKG-Freedom-Hub-macos.dmg"
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -59,7 +62,7 @@ jobs:
           path: |
             ${{ matrix.portable }}
             desktop/build/jpackage/*.deb
-            desktop/build/jpackage/*.dmg
+            PS-PKG-Freedom-Hub-macos.dmg
           if-no-files-found: error
 
   publish:

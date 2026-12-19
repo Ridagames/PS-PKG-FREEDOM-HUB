@@ -72,7 +72,7 @@ class DesktopApp:Application(){
  private fun action(text:String,p:Pair<String,String>,treeSide:Int,fn:()->Unit):Button{
   val b=Button(text);styleButton(b,p);b.setOnAction{if(processing){message("Traitement en cours.");return@setOnAction};playClick();fn()}
   if(theme!="FORTNITE"||treeSide==0)return b
-  val row=HBox(6.0).apply{alignment=Pos.CENTER};if(treeSide==1||treeSide==3)row.children.add(tree("fn_tree1.png"));row.children.add(b);HBox.setHgrow(b,Priority.ALWAYS);if(treeSide==2||treeSide==3)row.children.add(tree("fn_tree2.png"))
+  b.isMouseTransparent=true;val row=HBox(6.0).apply{alignment=Pos.CENTER};if(treeSide==1||treeSide==3)row.children.add(tree("fn_tree1.png"));row.children.add(b);HBox.setHgrow(b,Priority.ALWAYS);if(treeSide==2||treeSide==3)row.children.add(tree("fn_tree2.png"))
   return Button().apply{graphic=row;style="-fx-background-color:transparent;-fx-padding:0;";maxWidth=Double.MAX_VALUE;setOnAction{b.fire()}}
  }
  private fun tree(n:String)=ImageView(image(n)).apply{fitWidth=40.0;fitHeight=58.0;isPreserveRatio=true;isMouseTransparent=true}
@@ -84,7 +84,7 @@ class DesktopApp:Application(){
  }
  private fun stopMedia(){listOf(music,click,busSound,if(::video.isInitialized)video.mediaPlayer else null).forEach{try{it?.stop();it?.dispose()}catch(_:Exception){}};music=null;click=null;busSound=null;if(::video.isInitialized)video.mediaPlayer=null;busAnim?.stop()}
  private fun playClick(){if(theme=="GOW")try{click=MediaPlayer(Media(asset("gow_click.mp3")!!)).also{it.play()}}catch(_:Exception){}}
- private fun animateBus(){bus.image=image("fn_bus.png");fun pass(){if(theme!="FORTNITE"||!stage.isShowing)return;bus.isVisible=true;busAnim=TranslateTransition(Duration.seconds(10.0),bus).apply{fromX=-180.0;toX=460.0;setOnFinished{bus.isVisible=false;try{busSound=MediaPlayer(Media(asset("bus_sound.mp3")!!)).also{it.play()}}catch(_:Exception){};javafx.animation.PauseTransition(Duration.seconds(24.0)).apply{setOnFinished{pass()};play()}};play()}};pass()}
+ private fun animateBus(){bus.image=image("fn_bus.png");fun pass(){if(theme!="FORTNITE")return;bus.isVisible=true;busAnim=TranslateTransition(Duration.seconds(10.0),bus).apply{fromX=-180.0;toX=460.0;setOnFinished{bus.isVisible=false;try{busSound=MediaPlayer(Media(asset("bus_sound.mp3")!!)).also{it.play()}}catch(_:Exception){};javafx.animation.PauseTransition(Duration.seconds(24.0)).apply{setOnFinished{pass()};play()}};play()}};pass()}
  private fun chooseFiles(){val ch=FileChooser().apply{title="Choisir les fichiers PKG";extensionFilters.add(FileChooser.ExtensionFilter("PKG et parties","*.pkg","*.PKG","*.pkg.*"))};val fs=ch.showOpenMultipleDialog(stage)?:return;files.clear();files.addAll(fs.map{it.toPath()}.filter{isPkg(it.fileName.toString())});output=null;reversed=false;refresh()}
  private fun chooseFolder(){val f=DirectoryChooser().showDialog(stage)?:return;files.clear();Files.list(f.toPath()).use{s->s.filter{Files.isRegularFile(it)&&isPkg(it.fileName.toString())}.forEach{files.add(it)}};output=null;reversed=false;refresh()}
  private fun chooseOutput(){if(files.isEmpty()){message("Choisis d'abord les sources !");return};if(mode=="SPLIT"){val d=DirectoryChooser().showDialog(stage)?:return;output=d.toPath()}else{val ch=FileChooser().apply{initialFileName=suggestName()+".pkg";extensionFilters.add(FileChooser.ExtensionFilter("Package PS (*.pkg)","*.pkg"))};output=ch.showSaveDialog(stage)?.toPath()?:return};outputLabel.text="Sortie : "+output}

@@ -305,6 +305,7 @@ class MainActivity : Activity() {
         }
         
         currentLang = prefs.getString("lang", "fr") ?: "fr"
+        appMode = if (prefs.getString("app_mode", "MERGE") == "SPLIT") "SPLIT" else "MERGE"
         
         createNotificationChannel()
         checkPermissions()
@@ -657,7 +658,29 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        syncAppModeFromPreferences()
         setupBackgroundMedia()
+    }
+
+    private fun syncAppModeFromPreferences() {
+        val savedMode = if (prefs.getString("app_mode", "MERGE") == "SPLIT") "SPLIT" else "MERGE"
+        if (savedMode == appMode) return
+        appMode = savedMode
+        if (::titleView.isInitialized && ::section1Title.isInitialized &&
+            ::statusView.isInitialized && ::outView.isInitialized) {
+            if (appMode == "SPLIT") {
+                titleView.text = "⚡ PKG SPLITTER"
+                section1Title.text = tr("sec1_split")
+                statusView.text = tr("status_split_ready")
+            } else {
+                titleView.text = tr("app_title")
+                section1Title.text = tr("sec1")
+                statusView.text = tr("status_ready")
+            }
+            output = null
+            outView.text = tr("out_lbl")
+            rebuildButtons()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1140,6 +1163,7 @@ class MainActivity : Activity() {
         addMenuOption(toggleModeText) {
             dialog.dismiss()
             appMode = if (appMode == "MERGE") "SPLIT" else "MERGE"
+            prefs.edit().putString("app_mode", appMode).apply()
             if (appMode == "SPLIT") {
                 titleView.text = "⚡ PKG SPLITTER"
                 section1Title.text = tr("sec1_split")

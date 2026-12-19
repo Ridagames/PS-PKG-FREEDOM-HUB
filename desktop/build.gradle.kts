@@ -39,15 +39,18 @@ jlink {
     jpackage {
         imageName = "PS PKG Freedom Hub"
         installerName = "PS-PKG-Freedom-Hub"
+        imageOutputDir = file("$buildDir/jpackage")
+        installerOutputDir = file("$buildDir/jpackage")
         installerType = when {
-            System.getProperty("os.name").lowercase().contains("win") -> "exe"
+            System.getProperty("os.name").lowercase().contains("win") -> null
             System.getProperty("os.name").lowercase().contains("mac") -> "dmg"
             else -> "deb"
         }
+        skipInstaller = System.getProperty("os.name").lowercase().contains("win")
         installerOptions = when {
-            System.getProperty("os.name").lowercase().contains("win") -> listOf("--win-menu", "--win-shortcut")
             System.getProperty("os.name").lowercase().contains("mac") -> listOf("--mac-package-name", "PS PKG Freedom Hub")
-            else -> listOf("--linux-shortcut")
+            System.getProperty("os.name").lowercase().contains("linux") -> listOf("--linux-shortcut")
+            else -> emptyList()
         }
     }
 }

@@ -35,6 +35,7 @@ jlink {
     options.set(listOf("--strip-debug", "--compress", "2", "--no-header-files", "--no-man-pages"))
     launcher {
         name = "PS PKG Freedom Hub"
+        jvmArgs = listOf("-Dapp.version=$version")
     }
     jpackage {
         imageName = "PS PKG Freedom Hub"

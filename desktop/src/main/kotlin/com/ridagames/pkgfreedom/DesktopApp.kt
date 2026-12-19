@@ -381,7 +381,12 @@ class DesktopApp:Application(){
     Platform.runLater {
      sendButton.isDisable = false
      sendButton.text = if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT"
-     message((if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + (e.message ?: e.javaClass.simpleName))
+     val details = generateSequence<Throwable>(e) { it.cause }
+      .take(5)
+      .map { cause -> cause.javaClass.simpleName + (cause.message?.let { ": $it" } ?: "") }
+      .distinct()
+      .joinToString(" → ")
+     message((if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + details.take(260))
     }
    }
   }.apply { isDaemon = true; name = "desktop-bug-report" }.start()

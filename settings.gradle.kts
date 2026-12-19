@@ -16,4 +16,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "PS5PkgMerger"
 include(":app")
-include(":desktop")

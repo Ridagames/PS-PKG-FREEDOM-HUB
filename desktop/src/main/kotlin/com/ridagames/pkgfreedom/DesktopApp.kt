@@ -296,7 +296,11 @@ class DesktopApp:Application(){
    }
    send.isDisable = true
    send.text = if (lang == "en") "SENDING…" else "ENVOI EN COURS…"
-   sendBugReportDirect(report, attachment, dialog, send, sendStatus)
+   sendBugReportDirect(report, attachment, dialog, send, sendStatus) {
+    description.clear()
+    screenshot = null
+    screenshotLabel.text = if (lang == "en") "No screenshot selected" else "Aucune capture sélectionnée"
+   }
   }
   panel.children.add(send)
   panel.children.add(dialogButton(if (lang == "en") "CANCEL" else "ANNULER") { dialog.close() })
@@ -304,7 +308,7 @@ class DesktopApp:Application(){
   dialog.dialogPane.style = "-fx-background-color:transparent;"
   dialog.show()
  }
- private fun sendBugReportDirect(description: String, screenshot: Path?, dialog: Dialog<Unit>, sendButton: Button, sendStatus: Label) {
+ private fun sendBugReportDirect(description: String, screenshot: Path?, dialog: Dialog<Unit>, sendButton: Button, sendStatus: Label, resetForm: () -> Unit) {
   Thread {
    try {
     val diagnostics = buildString {
@@ -377,9 +381,7 @@ class DesktopApp:Application(){
      sendButton.text = if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT"
      if (ok) {
       sendStatus.text = if (lang == "en") "✓ Report sent successfully. You can send another one or close this window." else "✓ Signalement envoyé avec succès. Tu peux en envoyer un autre ou fermer cette fenêtre."
-      description.clear()
-      screenshot = null
-      screenshotLabel.text = if (lang == "en") "No screenshot selected" else "Aucune capture sélectionnée"
+      resetForm()
      } else {
       sendStatus.text = (if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + (responseText.take(180).ifBlank { "HTTP " + responseCode })
      }

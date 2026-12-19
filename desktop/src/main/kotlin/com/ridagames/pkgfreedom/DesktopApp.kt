@@ -13,6 +13,11 @@ import javafx.util.Duration
 import java.awt.Desktop
 import java.io.*
 import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+import java.util.regex.Pattern
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
@@ -192,7 +197,57 @@ class DesktopApp:Application(){
  private fun natural(a:String,b:String):Int{val re=Regex("""(\d+|\D+)""");val x=re.findAll(a).map{it.value}.toList();val y=re.findAll(b).map{it.value}.toList();for(i in 0 until min(x.size,y.size)){val p=x[i];val q=y[i];val c=if(p.first().isDigit()&&q.first().isDigit()){val u=p.trimStart('0').ifEmpty{"0"};val v=q.trimStart('0').ifEmpty{"0"};if(u.length!=v.length)u.length-v.length else u.compareTo(v)}else p.compareTo(q,true);if(c!=0)return c};return x.size-y.size}
  private fun sizeText(n: Long): String { if (n <= 0) return "0 o"; val u = arrayOf("o", "Ko", "Mo", "Go", "To"); var v = n.toDouble(); var i = 0; while (v >= 1024 && i < u.lastIndex) { v /= 1024; i++ }; return if (i == 0) "$n o" else String.format(Locale.US, "%.2f %s", v, u[i]) }
  private fun copyHash(){val h=lastHash?:run{message("Aucun SHA-256 disponible.");return};val c=javafx.scene.input.ClipboardContent();c.putString(h);javafx.scene.input.Clipboard.getSystemClipboard().setContent(c);message("SHA-256 copié.")}
- private fun showMenu() { if (processing) { message("Traitement en cours !"); return }; val m = ContextMenu(); fun add(s: String, f: () -> Unit) { m.items.add(MenuItem(s).apply { setOnAction { f() } }) }; add(if (mode == "MERGE") tr("modeSplit") else tr("modeMerge")) { mode = if (mode == "MERGE") "SPLIT" else "MERGE"; output = null; build() }; add(tr("universeMenu")) { chooseTheme() }; add(tr("lang")) { chooseLanguage() }; add(tr("update")) { open("https://github.com/Ridagames/PS-PKG-FREEDOM-HUB/releases") }; add(tr("bug")) { reportBug() }; add(tr("about")) { message("PS PKG Freedom Hub Desktop v2.1.0") }; m.show(menu, Side.BOTTOM, 0.0, 0.0) }
+ private fun showMenu() { if (processing) { message("Traitement en cours !"); return }; val m = ContextMenu(); fun add(s: String, f: () -> Unit) { m.items.add(MenuItem(s).apply { setOnAction { f() } }) }; add(if (mode == "MERGE") tr("modeSplit") else tr("modeMerge")) { mode = if (mode == "MERGE") "SPLIT" else "MERGE"; output = null; build() }; add(tr("universeMenu")) { chooseTheme() }; add(tr("lang")) { chooseLanguage() }; add(tr("update")) { checkForUpdates() }; add(tr("bug")) { reportBug() }; add(tr("about")) { message("PS PKG Freedom Hub Desktop v2.1.0") }; m.show(menu, Side.BOTTOM, 0.0, 0.0) }
+ private fun checkForUpdates() {
+  if (processing) { message("Traitement en cours !"); return }
+  status.text = if (lang == "en") "Checking for updates…" else "Recherche des mises à jour…"
+  Thread {
+   try {
+    val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NORMAL).build()
+    val api = URI("https://api.github.com/repos/Ridagames/PS-PKG-FREEDOM-HUB/releases")
+    val request = HttpRequest.newBuilder(api).timeout(Duration.ofSeconds(25)).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28").GET().build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    if (response.statusCode() !in 200..299) error("GitHub a répondu HTTP " + response.statusCode())
+    val json = response.body()
+    val tagMatcher = Pattern.compile("\\"tag_name\\"\\s*:\\s*\\"desktop-v([^\\"]+)\\"").matcher(json)
+    if (!tagMatcher.find()) error(if (lang == "en") "No desktop release has been published yet." else "Aucune version Desktop n'a encore été publiée.")
+    val remoteVersion = tagMatcher.group(1)
+    val assetsStart = json.indexOf("\\"assets\\"", tagMatcher.end())
+    if (assetsStart < 0) error("Liste des téléchargements introuvable.")
+    val assetsEnd = json.indexOf("]", assetsStart)
+    if (assetsEnd < 0) error("Liste des téléchargements invalide.")
+    val assetsJson = json.substring(assetsStart, assetsEnd + 1)
+    val assetMatcher = Pattern.compile("(?s)\\"name\\"\\s*:\\s*\\"([^\\"]+)\\".*?\\"browser_download_url\\"\\s*:\\s*\\"([^\\"]+)\\"").matcher(assetsJson)
+    val assets = mutableMapOf<String, String>()
+    while (assetMatcher.find()) assets[assetMatcher.group(1)] = assetMatcher.group(2)
+    val os = System.getProperty("os.name").lowercase(Locale.ROOT)
+    val wanted = when {
+     os.contains("win") -> "windows-portable.zip"
+     os.contains("mac") -> "macos.dmg"
+     os.contains("linux") -> "linux-portable.tar.gz"
+     else -> error("Système non pris en charge : " + os)
+    }
+    val selected = assets.entries.firstOrNull { it.key.lowercase(Locale.ROOT).endsWith(wanted) }
+     ?: error("Le téléchargement pour " + System.getProperty("os.name") + " est absent de la version " + remoteVersion + ".")
+    val downloads = Paths.get(System.getProperty("user.home"), "Downloads")
+    Files.createDirectories(downloads)
+    val destination = downloads.resolve(selected.key)
+    val downloadRequest = HttpRequest.newBuilder(URI(selected.value)).timeout(Duration.ofMinutes(10)).header("User-Agent", "PS-PKG-Freedom-Hub").GET().build()
+    val downloadResponse = client.send(downloadRequest, HttpResponse.BodyHandlers.ofFile(destination))
+    if (downloadResponse.statusCode() !in 200..299) { Files.deleteIfExists(destination); error("Téléchargement impossible : HTTP " + downloadResponse.statusCode()) }
+    Platform.runLater {
+     status.text = if (lang == "en") "Update downloaded." else "Mise à jour téléchargée."
+     message((if (lang == "en") "Version " else "Version ") + remoteVersion + (if (lang == "en") " downloaded to:" else " téléchargée dans :") + "\\n" + destination.toAbsolutePath() + (if (os.contains("win")) "\\n\\nExtract the ZIP, then launch PS PKG Freedom Hub.exe." else ""))
+     try { Desktop.getDesktop().open(downloads.toFile()) } catch (_: Exception) {}
+    }
+   } catch (e: Exception) {
+    Platform.runLater {
+     status.text = if (lang == "en") "Update check failed." else "Échec de la vérification."
+     message(e.message ?: "Erreur pendant la recherche de mise à jour.")
+    }
+   }
+  }.apply { isDaemon = true; name = "desktop-update-check" }.start()
+ }
  private fun chooseTheme(){val labels=arrayOf("🔵 Sombre Classique","⚡ Fortnite Battle Royale","🪓 God of War Ragnarök");val keys=arrayOf("CLASSIC","FORTNITE","GOW");ChoiceDialog(labels[keys.indexOf(theme).coerceAtLeast(0)],*labels).apply{title="Univers gaming";headerText="🌟 CHOISIS TON UNIVERS GAMING"}.showAndWait().ifPresent{theme=keys[labels.indexOf(it)];build()}}
  private fun chooseLanguage(){val labels=arrayOf("Français","English","Español","Português","Deutsch");val keys=arrayOf("fr","en","es","pt","de");ChoiceDialog(labels[keys.indexOf(lang).coerceAtLeast(0)],*labels).apply{title="Langue / Language"}.showAndWait().ifPresent{lang=keys[labels.indexOf(it)];build()}}
  private fun reportBug(){val d=Dialog<ButtonType>();d.title="Signaler un bug";d.dialogPane.buttonTypes.addAll(ButtonType.OK,ButtonType.CANCEL);val text=TextArea().apply{promptText="Décris le problème rencontré…";prefRowCount=5;isWrapText=true};val shot=Label("Aucune capture jointe");val attach=Button("Joindre une capture d’écran").apply{setOnAction{val f=FileChooser().showOpenDialog(stage);if(f!=null)shot.text="Capture à joindre : "+f.absolutePath}};d.dialogPane.content=VBox(8.0,Label("Décris le problème rencontré :"),text,attach,shot).apply{padding=Insets(12.0)};d.showAndWait().ifPresent{if(it==ButtonType.OK&&text.text.isNotBlank()){val body="Version Desktop v2.1.0\nOS: "+System.getProperty("os.name")+"\n\n"+text.text+"\n\n"+shot.text;try{Desktop.getDesktop().mail(URI("mailto:pspkgfreedomhub@gmail.com?subject=Bug%20PS%20PKG%20Freedom%20Hub&body="+java.net.URLEncoder.encode(body,"UTF-8")));message("Le logiciel e-mail va s'ouvrir. Ajoute la capture en pièce jointe si nécessaire.")}catch(e:Exception){message("Impossible d'ouvrir l'e-mail : "+e.message)}}}}

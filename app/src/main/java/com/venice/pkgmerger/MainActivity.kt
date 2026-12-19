@@ -261,6 +261,7 @@ class MainActivity : Activity() {
             "btn_go_merge" to mapOf("fr" to "▶️ LANCER LA FUSION", "en" to "▶️ START MERGE", "es" to "▶️ INICIAR FUSIÓN", "pt" to "▶️ INICIAR FUSÃO", "de" to "▶️ ZUSAMMENFÜHRUNG STARTEN"),
             "btn_go_split" to mapOf("fr" to "▶️ LANCER LE DÉCOUPAGE", "en" to "▶️ START SPLITTING", "es" to "▶️ INICIAR DIVISIÓN", "pt" to "▶️ INICIAR DIVISÃO", "de" to "▶️ TEILUNG STARTEN"),
             "btn_cancel" to mapOf("fr" to "❌ ANNULER", "en" to "❌ CANCEL", "es" to "❌ CANCELAR", "pt" to "❌ CANCELAR", "de" to "❌ ABBRECHEN"),
+            "invalid_pkg_header" to mapOf("fr" to "⚠️ EN-TÊTE PKG INVALIDE", "en" to "⚠️ INVALID PKG HEADER", "es" to "⚠️ CABECERA PKG NO VÁLIDA", "pt" to "⚠️ CABEÇALHO PKG INVÁLIDO", "de" to "⚠️ UNGÜLTIGER PKG-HEADER"),
             "status_ready" to mapOf("fr" to "Prêt.", "en" to "Ready.", "es" to "Listo.", "pt" to "Pronto.", "de" to "Bereit."),
             "status_split_ready" to mapOf("fr" to "Prêt à découper.", "en" to "Ready to split.", "es" to "Listo para dividir.", "pt" to "Pronto para dividir.", "de" to "Bereit zum Teilen."),
             "sec3" to mapOf("fr" to "3. SÉCURITÉ & VÉRIFICATION", "en" to "3. SECURITY & CHECKSUM", "es" to "3. SEGURIDAD Y VERIFICACIÓN", "pt" to "3. SEGURANÇA E VERIFICAÇÃO", "de" to "3. SICHERHEIT & PRÜFUNG"),
@@ -2216,7 +2217,7 @@ class MainActivity : Activity() {
                 append("• REGION: ").append(info.region)
             }
         } else {
-            "⚠️ INVALID PKG HEADER"
+            tr("invalid_pkg_header")
         }
     }
 

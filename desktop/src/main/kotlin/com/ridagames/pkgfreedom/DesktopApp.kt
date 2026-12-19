@@ -90,15 +90,55 @@ class DesktopApp:Application(){
  private fun chooseOutput(){if(files.isEmpty()){message("Choisis d'abord les sources !");return};if(mode=="SPLIT"){val d=DirectoryChooser().showDialog(stage)?:return;output=d.toPath()}else{val ch=FileChooser().apply{initialFileName=suggestName()+".pkg";extensionFilters.add(FileChooser.ExtensionFilter("Package PS (*.pkg)","*.pkg"))};output=ch.showSaveDialog(stage)?.toPath()?:return};outputLabel.text="Sortie : "+output}
  private fun isPkg(n:String):Boolean{val x=n.lowercase(Locale.ROOT);return x.endsWith(".pkg")||Regex("""\.pkg\.\d+$""").containsMatchIn(x)||Regex("""[_-]\d+\.pkg$""").containsMatchIn(x)}
  private fun ordered(): List<Path> { val a = files.sortedWith { p, q -> natural(p.fileName.toString(), q.fileName.toString()) }; return if (reversed) a.reversed() else a }
- private fun refresh(){
-  if(!::fileList.isInitialized)return;fileList.children.clear();val c=skin();val order=ordered()
-  if(order.isEmpty()){fileList.children.add(Label(tr("empty")).apply{style="-fx-text-fill:"+c.dim+";"});info.text="";return}
-  fileList.children.add(Label(order.size.toString() + " partie(s) • " + sizeText(order.sumOf { Files.size(it) }) + " • Order " + (if (reversed) "inversé" else "croissant")).apply { style = "-fx-font-family:monospace;-fx-text-fill:" + c.primary + ";" })
-  order.forEachIndexed{i,p->val pi=analyze(p);val row=HBox(7.0).apply{alignment=Pos.CENTER_LEFT;padding=Insets(6.0);style="-fx-background-color:"+c.bg+";-fx-border-color:"+c.edge+";-fx-background-radius:5px;"}
-   val cover=ImageView(image("pkg_placeholder.png")).apply{fitWidth=42.0;fitHeight=42.0;isPreserveRatio=false}
-   val label = Label("[" + (i + 1) + "] " + p.fileName + "\n↳ " + sizeText(Files.size(p)) + " • " + (if (pi.valid) pi.platform else "PKG non reconnu")).apply { isWrapText = true; style = "-fx-font-family:monospace;-fx-font-size:9px;-fx-text-fill:white;" }; HBox.setHgrow(label, Priority.ALWAYS)
-  val first = analyze(order.first()); info.text = if (first.valid) "► PKG " + first.platform + " DETECTED\n• CID: " + first.cid + "\n• REGION: " + first.region else "⚠️ INVALID PKG HEADER"; info.style = "-fx-font-family:monospace;-fx-font-size:10px;-fx-text-fill:" + (if (first.valid) c.secondary else "#FF5555")
-  val first=analyze(order.first());info.text=if(first.valid)"► PKG "+first.platform+" DETECTED\n• CID: "+first.cid+"\n• REGION: "+first.region else "⚠️ INVALID PKG HEADER";info.style="-fx-font-family:monospace;-fx-font-size:10px;-fx-text-fill:"+if(first.valid)c.secondary else "#FF5555"
+ private fun refresh() {
+  if (!::fileList.isInitialized) return
+  fileList.children.clear()
+  val c = skin()
+  val order = ordered()
+  if (order.isEmpty()) {
+   fileList.children.add(Label(tr("empty")).apply { style = "-fx-text-fill:" + c.dim + ";" })
+   info.text = ""
+   return
+  }
+  val total = order.sumOf { Files.size(it) }
+  fileList.children.add(Label(order.size.toString() + " partie(s) • " + sizeText(total) + " • Order " + (if (reversed) "inversé" else "croissant")).apply {
+   style = "-fx-font-family:monospace;-fx-font-size:10px;-fx-font-weight:bold;-fx-text-fill:" + c.primary + ";"
+  })
+  order.forEachIndexed { index, path ->
+   val pkgInfo = analyze(path)
+   val row = HBox(7.0).apply {
+    alignment = Pos.CENTER_LEFT
+    padding = Insets(6.0)
+    style = "-fx-background-color:" + c.bg + ";-fx-border-color:" + c.edge + ";-fx-background-radius:5px;"
+   }
+   val cover = ImageView(image("pkg_placeholder.png")).apply {
+    fitWidth = 42.0
+    fitHeight = 42.0
+    isPreserveRatio = false
+   }
+   val label = Label("[" + (index + 1) + "] " + path.fileName + "\n↳ " + sizeText(Files.size(path)) + " • " + (if (pkgInfo.valid) pkgInfo.platform else "PKG non reconnu")).apply {
+    isWrapText = true
+    style = "-fx-font-family:monospace;-fx-font-size:9px;-fx-text-fill:white;"
+   }
+   HBox.setHgrow(label, Priority.ALWAYS)
+   val remove = Button("🚫").apply {
+    style = "-fx-background-color:transparent;-fx-text-fill:white;"
+    setOnAction { files.remove(path); refresh() }
+   }
+   row.children.addAll(cover, label, remove)
+   fileList.children.add(row)
+   Thread {
+    val extracted = extractCover(path)
+    if (extracted != null) Platform.runLater { cover.image = extracted }
+   }.apply { isDaemon = true }.start()
+  }
+  val first = analyze(order.first())
+  info.text = if (first.valid) {
+   "► PKG " + first.platform + " DETECTED\n• CID: " + first.cid + "\n• REGION: " + first.region
+  } else {
+   "⚠️ INVALID PKG HEADER"
+  }
+  info.style = "-fx-font-family:monospace;-fx-font-size:10px;-fx-text-fill:" + (if (first.valid) c.secondary else "#FF5555")
  }
  private fun analyze(p:Path):PkgInfo=try{val b=Files.newInputStream(p).use{it.readNBytes(4*1024*1024)};if(b.size<128)PkgInfo("Invalide",false,"","Inconnue")else{
   val magic=b[0]==0x7f.toByte()&&((b[1]=='P'.code.toByte()&&b[2]=='K'.code.toByte()&&b[3]=='G'.code.toByte())||(b[1]=='C'.code.toByte()&&b[2]=='N'.code.toByte()&&b[3]=='T'.code.toByte())||(b[1]=='F'.code.toByte()&&b[2]=='I'.code.toByte()&&b[3]=='H'.code.toByte()))

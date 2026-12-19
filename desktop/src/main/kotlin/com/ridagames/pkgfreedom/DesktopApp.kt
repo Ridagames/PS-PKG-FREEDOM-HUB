@@ -95,9 +95,9 @@ class DesktopApp:Application(){
   if(order.isEmpty()){fileList.children.add(Label(tr("empty")).apply{style="-fx-text-fill:"+c.dim+";"});info.text="";return}
   fileList.children.add(Label(order.size.toString()+" partie(s) • "+sizeText(order.sumOf{Files.size(it)})+" • Order "+if(reversed)"inversé"else"croissant").apply{style="-fx-font-family:monospace;-fx-text-fill:"+c.primary+";"})
   order.forEachIndexed{i,p->val pi=analyze(p);val row=HBox(7.0).apply{alignment=Pos.CENTER_LEFT;padding=Insets(6.0);style="-fx-background-color:"+c.bg+";-fx-border-color:"+c.edge+";-fx-background-radius:5px;"}
-   val cover=ImageView(extractCover(p)?:image("pkg_placeholder.png")).apply{fitWidth=42.0;fitHeight=42.0;isPreserveRatio=false}
+   val cover=ImageView(image("pkg_placeholder.png")).apply{fitWidth=42.0;fitHeight=42.0;isPreserveRatio=false}
    val label=Label("["+(i+1)+"] "+p.fileName+"\n↳ "+sizeText(Files.size(p))+" • "+if(pi.valid)pi.platform else "PKG non reconnu").apply{isWrapText=true;style="-fx-font-family:monospace;-fx-font-size:9px;-fx-text-fill:white;"};HBox.setHgrow(label,Priority.ALWAYS)
-   val rm=Button("🚫").apply{style="-fx-background-color:transparent;-fx-text-fill:white;";setOnAction{files.remove(p);refresh()}};row.children.addAll(cover,label,rm);fileList.children.add(row)}
+   val rm=Button("🚫").apply{style="-fx-background-color:transparent;-fx-text-fill:white;";setOnAction{files.remove(p);refresh()}};row.children.addAll(cover,label,rm);fileList.children.add(row);Thread{val extracted=extractCover(p);if(extracted!=null)Platform.runLater{cover.image=extracted}}.apply{isDaemon=true}.start()}
   val first=analyze(order.first());info.text=if(first.valid)"► PKG "+first.platform+" DETECTED\n• CID: "+first.cid+"\n• REGION: "+first.region else "⚠️ INVALID PKG HEADER";info.style="-fx-font-family:monospace;-fx-font-size:10px;-fx-text-fill:"+if(first.valid)c.secondary else "#FF5555"
  }
  private fun analyze(p:Path):PkgInfo=try{val b=Files.newInputStream(p).use{it.readNBytes(4*1024*1024)};if(b.size<128)PkgInfo("Invalide",false,"","Inconnue")else{
@@ -123,23 +123,24 @@ class DesktopApp:Application(){
   if(mode=="MERGE")try{validateParts(src)}catch(e:Exception){message(e.message?: "Séquence invalide");return}
   val expected=hashField.text.trim();if(verify.isSelected&&expected.isNotEmpty()&&!expected.matches(Regex("[0-9a-fA-F]{64}"))){message("Le SHA-256 attendu doit contenir 64 caractères hexadécimaux.");return}
   processing=true;cancelled.set(false);go.isDisable=true;cancel.isDisable=false;progress.progress=0.0;status.text=if(mode=="SPLIT")"Découpage en cours…"else"Fusion en cours…"
-  Thread{try{val hash=if(mode=="SPLIT")splitFile(src.single(),dest)else mergeFiles(src,dest,expected);Platform.runLater{lastHash=hash;if(hash!=null)hashLabel.text="SHA-256 : "+hash;progress.progress=1.0;status.text=if(mode=="SPLIT")"Découpage réussi — parties de 3,9 Go maximum."else"Fusion terminée avec succès.";finish();if(deleteSources.isSelected&&mode=="MERGE")src.forEach{try{Files.deleteIfExists(it)}catch(_:Exception){}}}}catch(e:Exception){Platform.runLater{status.text=if(cancelled.get())"Traitement annulé."else"Échec : "+(e.message?:e.javaClass.simpleName);finish()}}}.apply{isDaemon=true}.start()
+  val doVerify=verify.isSelected;val deleteAfter=deleteSources.isSelected
+  Thread{try{val hash=if(mode=="SPLIT")splitFile(src.single(),dest,doVerify)else mergeFiles(src,dest,expected,doVerify);Platform.runLater{lastHash=hash;if(hash!=null)hashLabel.text="SHA-256 : "+hash;progress.progress=1.0;status.text=if(mode=="SPLIT")"Découpage réussi — parties de 3,9 Go maximum."else"Fusion terminée avec succès.";finish();if(deleteAfter&&mode=="MERGE")src.forEach{try{Files.deleteIfExists(it)}catch(_:Exception){}}}}catch(e:Exception){Platform.runLater{status.text=if(cancelled.get())"Traitement annulé."else"Échec : "+(e.message?:e.javaClass.simpleName);finish()}}}.apply{isDaemon=true}.start()
  }
  private fun finish(){processing=false;go.isDisable=false;cancel.isDisable=true}
- private fun splitFile(source:Path,folder:Path):String?{
+ private fun splitFile(source:Path,folder:Path,doVerify:Boolean):String?{
   val max=3_900_000_000L;val total=Files.size(source);if(total<=0)error("Fichier source vide ou illisible");val made=mutableListOf<Path>()
   try{FileChannel.open(source,StandardOpenOption.READ).use{input->val base=source.fileName.toString().substringBeforeLast('.',source.fileName.toString()).ifBlank{"package"};var off=0L;var index=0
    while(off<total){if(cancelled.get())throw InterruptedException("Annulé");val start=off;val len=min(max,total-off);val part=folder.resolve(base+"_"+String.format(Locale.US,"%02d",index)+".pkg");Files.newOutputStream(part,StandardOpenOption.CREATE_NEW).close();made.add(part)
     FileChannel.open(part,StandardOpenOption.WRITE).use{out->copyRange(input,out,start,len){done->val pct=100.0*(off+done)/total;Platform.runLater{progress.progress=pct/100;status.text=sizeText(off+done)+" / "+sizeText(total)+" ("+pct.toInt()+"%)"} };out.force(true)}
-    if(Files.size(part)!=len)error("Taille incorrecte pour "+part.fileName);if(verify.isSelected){val a=shaRange(input,start,len);val b=sha(part)?:error("Relecture impossible");if(!a.equals(b,true))error("SHA-256 différent pour "+part.fileName)}
+    if(Files.size(part)!=len)error("Taille incorrecte pour "+part.fileName);if(doVerify){val a=shaRange(input,start,len);val b=sha(part)?:error("Relecture impossible");if(!a.equals(b,true))error("SHA-256 différent pour "+part.fileName)}
     off+=len;index++
    }
-  };return if(verify.isSelected)sha(source)else null}catch(e:Exception){made.forEach{try{Files.deleteIfExists(it)}catch(_:Exception){}};throw e}
+  };return if(doVerify)sha(source)else null}catch(e:Exception){made.forEach{try{Files.deleteIfExists(it)}catch(_:Exception){}};throw e}
  }
- private fun mergeFiles(parts:List<Path>,dest:Path,expected:String):String?{
-  if(parts.any{it.toAbsolutePath().normalize()==dest.toAbsolutePath().normalize()})error("Le fichier de sortie ne peut pas être une source.");val total=parts.sumOf{Files.size(it)};if(total<=0)error("Sources vides");val combined=if(verify.isSelected)shaCombined(parts)else null
+ private fun mergeFiles(parts:List<Path>,dest:Path,expected:String,doVerify:Boolean):String?{
+  if(parts.any{it.toAbsolutePath().normalize()==dest.toAbsolutePath().normalize()})error("Le fichier de sortie ne peut pas être une source.");val total=parts.sumOf{Files.size(it)};if(total<=0)error("Sources vides");val combined=if(doVerify)shaCombined(parts)else null
   try{FileChannel.open(dest,StandardOpenOption.CREATE,StandardOpenOption.TRUNCATE_EXISTING,StandardOpenOption.WRITE).use{out->var done=0L;parts.forEach{p->if(cancelled.get())throw InterruptedException("Annulé");FileChannel.open(p,StandardOpenOption.READ).use{input->var pos=0L;val size=input.size();val b=ByteBuffer.allocateDirect(16*1024*1024);while(pos<size){if(cancelled.get())throw InterruptedException("Annulé");b.clear();b.limit(min(b.capacity().toLong(),size-pos).toInt());val n=input.read(b,pos);if(n<=0)error("Lecture interrompue : "+p.fileName);b.flip();while(b.hasRemaining())out.write(b);pos+=n;done+=n;val pct=100.0*done/total;Platform.runLater{progress.progress=pct/100;status.text=sizeText(done)+" / "+sizeText(total)+" ("+pct.toInt()+"%)"}}}};out.force(true);if(out.size()!=total)error("Taille finale incohérente")}
-   if(verify.isSelected){val actual=sha(dest)?:error("Relecture du résultat impossible");if(!actual.equals(combined,true))error("SHA-256 différent : le résultat ne correspond pas aux sources.");if(expected.isNotEmpty()&&!actual.equals(expected,true))error("Le SHA-256 ne correspond pas à l'empreinte attendue.");return actual};return null
+   if(doVerify){val actual=sha(dest)?:error("Relecture du résultat impossible");if(!actual.equals(combined,true))error("SHA-256 différent : le résultat ne correspond pas aux sources.");if(expected.isNotEmpty()&&!actual.equals(expected,true))error("Le SHA-256 ne correspond pas à l'empreinte attendue.");return actual};return null
   }catch(e:Exception){try{Files.deleteIfExists(dest)}catch(_:Exception){};throw e}
  }
  private fun copyRange(input:FileChannel,out:FileChannel,start:Long,length:Long,update:(Long)->Unit){val b=ByteBuffer.allocateDirect(16*1024*1024);var pos=start;var done=0L;while(done<length){if(cancelled.get())throw InterruptedException("Annulé");b.clear();b.limit(min(b.capacity().toLong(),length-done).toInt());val n=input.read(b,pos);if(n<=0)error("Lecture source interrompue");b.flip();while(b.hasRemaining())out.write(b);pos+=n;done+=n;update(done)}}

@@ -3,13 +3,14 @@ name: Build Desktop (Windows, Linux, macOS)
 on:
   push:
     branches: [ desktop ]
+    tags: [ 'desktop-v*' ]
     paths:
       - 'desktop/**'
       - '.github/workflows/build-desktop.yml'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   package:
@@ -34,12 +35,43 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build native installer
+      - name: Build portable app and native package
         working-directory: desktop
         run: gradle jpackage --stacktrace
-      - name: Upload installer
+      - name: Archive Windows portable app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "desktop/build/jpackage/PS PKG Freedom Hub/*" -DestinationPath "PS-PKG-Freedom-Hub-windows-portable.zip" -Force
+      - name: Archive Linux portable app
+        if: runner.os == 'Linux'
+        run: tar -czf PS-PKG-Freedom-Hub-linux-portable.tar.gz -C "desktop/build/jpackage" "PS PKG Freedom Hub"
+      - name: Archive macOS portable app
+        if: runner.os == 'macOS'
+        run: ditto -c -k --sequesterRsrc --keepParent "desktop/build/jpackage/PS PKG Freedom Hub.app" PS-PKG-Freedom-Hub-macos-portable.zip
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: PS-PKG-Freedom-Hub-${{ matrix.artifact }}
-          path: desktop/build/jpackage/**
+          path: |
+            PS-PKG-Freedom-Hub-${{ matrix.artifact == 'windows' && 'windows-portable.zip' || matrix.artifact == 'linux' && 'linux-portable.tar.gz' || 'macos-portable.zip' }}
+            desktop/build/jpackage/*.deb
+            desktop/build/jpackage/*.dmg
           if-no-files-found: error
+
+  publish:
+    name: Publish desktop release
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download platform packages
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          name: PS PKG Freedom Hub Desktop ${{ github.ref_name }}
+          generate_release_notes: true
+          files: release-assets/**/*

@@ -21,10 +21,13 @@ jobs:
         include:
           - os: windows-latest
             artifact: windows
+            portable: PS-PKG-Freedom-Hub-windows-portable.zip
           - os: ubuntu-latest
             artifact: linux
+            portable: PS-PKG-Freedom-Hub-linux-portable.tar.gz
           - os: macos-latest
             artifact: macos
+            portable: PS-PKG-Freedom-Hub-macos-portable.zip
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +57,7 @@ jobs:
         with:
           name: PS-PKG-Freedom-Hub-${{ matrix.artifact }}
           path: |
-            PS-PKG-Freedom-Hub-${{ matrix.artifact == 'windows' && 'windows-portable.zip' || matrix.artifact == 'linux' && 'linux-portable.tar.gz' || 'macos-portable.zip' }}
+            ${{ matrix.portable }}
             desktop/build/jpackage/*.deb
             desktop/build/jpackage/*.dmg
           if-no-files-found: error

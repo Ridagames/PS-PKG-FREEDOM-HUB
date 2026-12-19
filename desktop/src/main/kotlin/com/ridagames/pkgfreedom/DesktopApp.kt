@@ -224,7 +224,7 @@ class DesktopApp:Application(){
     val assetsEnd = json.indexOf("]", assetsStart)
     if (assetsEnd < 0) error("Liste des téléchargements invalide.")
     val assetsJson = json.substring(assetsStart, assetsEnd + 1)
-    val assetMatcher = Pattern.compile(""""name"\s*:\s*"([^"]+)".*?"browser_download_url"\s*:\s*"([^"]+)"""").matcher(assetsJson)
+    val assetMatcher = Pattern.compile(""""name"\s*:\s*"([^"]+)".*?"browser_download_url"\s*:\s*"([^"]+)"""", Pattern.DOTALL).matcher(assetsJson)
     val assets = mutableMapOf<String, String>()
     while (assetMatcher.find()) assets[assetMatcher.group(1)] = assetMatcher.group(2)
     val os = System.getProperty("os.name").lowercase(Locale.ROOT)

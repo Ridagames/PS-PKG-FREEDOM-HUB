@@ -219,7 +219,7 @@ class DesktopApp:Application(){
      }
      return@Thread
     }
-    val assetsStart = json.indexOf("\\"assets\\"", tagMatcher.end())
+    val assetsStart = json.indexOf("\"assets\"", tagMatcher.end())
     if (assetsStart < 0) error("Liste des téléchargements introuvable.")
     val assetsEnd = json.indexOf("]", assetsStart)
     if (assetsEnd < 0) error("Liste des téléchargements invalide.")
@@ -230,7 +230,7 @@ class DesktopApp:Application(){
     val os = System.getProperty("os.name").lowercase(Locale.ROOT)
     val wanted = when {
      os.contains("win") -> "windows-portable.zip"
-     os.contains("mac") -> "macos.dmg"
+     os.contains("mac") -> "macos-portable.zip"
      os.contains("linux") -> "linux-portable.tar.gz"
      else -> error("Système non pris en charge : " + os)
     }

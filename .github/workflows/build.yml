@@ -59,7 +59,7 @@ jobs:
           needle = '  "app/src-tauri",'
           if needle not in manifest:
               raise SystemExit("Membre workspace Dump Forge introuvable")
-          manifest = manifest.replace(needle, needle + '\\n  "android-bridge",', 1)
+          manifest = manifest.replace(needle, needle + '\n  "android-bridge",', 1)
           workspace.write_text(manifest)
 
           bridge = root / "android-bridge/Cargo.toml"
@@ -76,10 +76,10 @@ jobs:
                '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "freebsd"))]'),
               ('#[cfg(any(target_os = "macos", target_os = "linux"))]',
                '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]'),
-              ('#[cfg(target_os = "linux")\\nmod imp {',
-               '#[cfg(any(target_os = "linux", target_os = "android"))]\\nmod imp {'),
-              ('    target_os = "linux",\\n    windows,',
-               '    target_os = "linux",\\n    target_os = "android",\\n    windows,'),
+              ('#[cfg(target_os = "linux")\nmod imp {',
+               '#[cfg(any(target_os = "linux", target_os = "android"))]\nmod imp {'),
+              ('    target_os = "linux",\n    windows,',
+               '    target_os = "linux",\n    target_os = "android",\n    windows,'),
           ]
           for old, new in replacements:
               if old not in source:
@@ -99,7 +99,7 @@ jobs:
         run: |
           set -e
           mkdir -p android-link-libs
-          printf 'INPUT(-lc)\\n' > android-link-libs/libpthread.so
+          printf 'INPUT(-lc)\n' > android-link-libs/libpthread.so
           NDK_LLVM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
           CXX_RUNTIME="$NDK_LLVM/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
           test -f "$CXX_RUNTIME"

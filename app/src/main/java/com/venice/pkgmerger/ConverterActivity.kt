@@ -636,7 +636,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             var stagedSource: File? = null
             var generatedOutput: File? = null
             try {
-                val workDir = getExternalFilesDir("dump-forge") ?: cacheDir
+                val workDir = getExternalFilesDir("converter-work") ?: cacheDir
                 if (!workDir.exists() && !workDir.mkdirs()) error("Impossible de créer le dossier de travail.")
                 val stamp = System.currentTimeMillis()
                 val extension = sourceName.substringAfterLast('.', "bin").lowercase(Locale.ROOT)

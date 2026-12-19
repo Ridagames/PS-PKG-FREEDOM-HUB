@@ -130,7 +130,7 @@ class ConverterActivity : Activity() {
             setTextColor(theme.primary)
         })
         titles.addView(TextView(this).apply {
-            text = "UNIVERS : CONVERTISSEUR"
+            text = "CONVERTISSEUR"
             textSize = 9f
             typeface = Typeface.MONOSPACE
             setTextColor(theme.secondary)

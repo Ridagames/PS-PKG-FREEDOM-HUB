@@ -33,7 +33,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Écran Dump Forge intégré au style visuel de PS PKG Freedom Hub.
+ * Écran du convertisseur intégré au style visuel de PS PKG Freedom Hub.
  */
 class ConverterActivity : Activity() {
 
@@ -130,7 +130,7 @@ class ConverterActivity : Activity() {
             setTextColor(theme.primary)
         })
         titles.addView(TextView(this).apply {
-            text = "UNIVERS : CONVERTISSEUR DUMP FORGE"
+            text = "UNIVERS : CONVERTISSEUR"
             textSize = 9f
             typeface = Typeface.MONOSPACE
             setTextColor(theme.secondary)
@@ -185,7 +185,7 @@ class ConverterActivity : Activity() {
         actionCard.addView(startButton, lp())
 
         root.addView(TextView(this).apply {
-            text = "Dump Forge 0.7.0 • La source originale n'est jamais modifiée."
+            text = "Version du moteur : 0.7.0 • La source originale n'est jamais modifiée."
             textSize = 10f
             setTextColor(theme.dim)
             setPadding(dp(2), dp(12), dp(2), dp(8))
@@ -655,7 +655,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     } ?: error("Impossible de lire le fichier source.")
                 }
 
-                runOnUiThread { statusLabel.text = "Dump Forge 0.7.0 convertit la source… Vérification complète activée." }
+                runOnUiThread { statusLabel.text = "Le moteur 0.7.0 convertit la source… Vérification complète activée." }
                 val extensionOut = when (targetFormat) {
                     "folder" -> ""
                     "exfat" -> ".exfat"
@@ -680,7 +680,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
                 val valid = if (targetFormat == "folder") generatedOutput!!.isDirectory
                     else generatedOutput!!.isFile && generatedOutput!!.length() > 0L
-                if (!valid) error("Dump Forge n'a pas produit une sortie valide.")
+                if (!valid) error("Le moteur n'a pas produit une sortie valide.")
 
                 runOnUiThread { statusLabel.text = "Conversion terminée. Export du résultat…" }
                 val destinationRoot = DocumentFile.fromTreeUri(this, selectedDestination)

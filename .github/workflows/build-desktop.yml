@@ -54,7 +54,10 @@ jobs:
         run: ditto -c -k --sequesterRsrc --keepParent "desktop/build/jpackage/PS PKG Freedom Hub.app" PS-PKG-Freedom-Hub-macos-portable.zip
       - name: Rename macOS disk image
         if: runner.os == 'macOS'
-        run: mv "desktop/build/jpackage/PS-PKG-Freedom-Hub.dmg" "PS-PKG-Freedom-Hub-macos.dmg"
+        run: |
+          dmg=$(find "desktop/build/jpackage" -maxdepth 1 -type f -name "*.dmg" -print -quit)
+          test -n "$dmg" || { echo "Aucun fichier DMG généré"; ls -la "desktop/build/jpackage"; exit 1; }
+          mv "$dmg" "PS-PKG-Freedom-Hub-macos.dmg"
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:

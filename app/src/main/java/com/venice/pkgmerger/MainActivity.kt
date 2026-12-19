@@ -2193,7 +2193,7 @@ class MainActivity : Activity() {
             }
         } catch (_: Exception) { null }
     }
-    private fun refresh()
+    private fun refresh() {
         if (!::listContainer.isInitialized) return
         listContainer.removeAllViews()
 

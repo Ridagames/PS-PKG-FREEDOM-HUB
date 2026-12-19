@@ -86,7 +86,21 @@ jobs:
           PY
       - name: Build portable app and native package
         working-directory: desktop
-        run: gradle jpackage --stacktrace
+        shell: bash
+        run: |
+          # Maven Central can temporarily answer HTTP 429. Retry the full Gradle
+          # invocation with backoff; Gradle's dependency cache preserves downloads.
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt/3"
+            if gradle jpackage --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "Gradle failed after 3 attempts."
+          exit 1
       - name: Archive Windows portable app
         if: runner.os == 'Windows'
         shell: pwsh

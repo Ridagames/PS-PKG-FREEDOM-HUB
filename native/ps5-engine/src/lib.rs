@@ -11,6 +11,7 @@ fn convert_file(
     output: String,
     target: String,
     inner: String,
+    patch_base: String,
 ) -> Result<String, String> {
     let mut request_json = json!({
         "source": source,
@@ -21,6 +22,9 @@ fn convert_file(
 
     if target == "ffpfsc" {
         request_json["inner"] = json!(inner);
+    }
+    if !patch_base.trim().is_empty() {
+        request_json["patch_base"] = json!(patch_base);
     }
 
     let request: ConvertRequest = serde_json::from_value(request_json)
@@ -39,8 +43,7 @@ fn convert_file(
                     .map(|report| {
                         serde_json::to_string(&report)
                             .unwrap_or_else(|_| "Conversion terminée.".to_string())
-                    })
-                    .map_err(|error| error);
+                    });
             }
             Ok(_) => {}
             Err(error) => {
@@ -65,6 +68,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
     output: JString,
     target: JString,
     inner: JString,
+    patch_base: JString,
 ) -> jstring {
     let source: String = match env.get_string(&source) {
         Ok(value) => value.into(),
@@ -82,9 +86,13 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
         Ok(value) => value.into(),
         Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
+    let patch_base: String = match env.get_string(&patch_base) {
+        Ok(value) => value.into(),
+        Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+    };
 
     let result = catch_unwind(AssertUnwindSafe(|| {
-        convert_file(source, output, target, inner)
+        convert_file(source, output, target, inner, patch_base)
     }));
 
     let message = match result {

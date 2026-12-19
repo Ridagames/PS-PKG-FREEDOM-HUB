@@ -1,4 +1,5 @@
 name: Build Desktop (Windows, Linux, macOS)
+# Rebuild after direct bug-report HTTPS transport fix
 
 on:
   push:

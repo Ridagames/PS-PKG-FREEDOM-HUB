@@ -224,7 +224,7 @@ class DesktopApp:Application(){
   val dialog = Dialog<Unit>()
   dialog.title = "PS PKG Freedom Hub"
   dialog.initOwner(stage)
-  dialog.initModality(Modality.APPLICATION_MODAL)
+  dialog.initModality(Modality.NONE)
   val panel = dialogPanel(if (lang == "en") "⚙️ MENU OPTIONS" else "⚙️ OPTIONS DU MENU")
   fun add(label: String, action: () -> Unit) {
    panel.children.add(dialogButton(label) { dialog.close(); action() })
@@ -276,6 +276,11 @@ class DesktopApp:Application(){
    }
   })
   panel.children.add(screenshotLabel)
+  val sendStatus = Label("").apply {
+   isWrapText = true
+   style = "-fx-text-fill:undefined;-fx-font-size:10px;-fx-font-weight:bold;"
+  }
+  panel.children.add(sendStatus)
   lateinit var send: Button
   send = dialogButton(if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT", true) {
    val report = description.text.trim()
@@ -291,7 +296,7 @@ class DesktopApp:Application(){
    }
    send.isDisable = true
    send.text = if (lang == "en") "SENDING…" else "ENVOI EN COURS…"
-   sendBugReportDirect(report, attachment, dialog, send)
+   sendBugReportDirect(report, attachment, dialog, send, sendStatus)
   }
   panel.children.add(send)
   panel.children.add(dialogButton(if (lang == "en") "CANCEL" else "ANNULER") { dialog.close() })
@@ -299,7 +304,7 @@ class DesktopApp:Application(){
   dialog.dialogPane.style = "-fx-background-color:transparent;"
   dialog.show()
  }
- private fun sendBugReportDirect(description: String, screenshot: Path?, dialog: Dialog<Unit>, sendButton: Button) {
+ private fun sendBugReportDirect(description: String, screenshot: Path?, dialog: Dialog<Unit>, sendButton: Button, sendStatus: Label) {
   Thread {
    try {
     val diagnostics = buildString {
@@ -368,13 +373,15 @@ class DesktopApp:Application(){
     }
     val ok = responseCode == 200 && responseText.trim().equals("OK", true)
     Platform.runLater {
+     sendButton.isDisable = false
+     sendButton.text = if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT"
      if (ok) {
-      dialog.close()
-      message(if (lang == "en") "Your bug report was sent successfully." else "Ton signalement a été envoyé avec succès.")
+      sendStatus.text = if (lang == "en") "✓ Report sent successfully. You can send another one or close this window." else "✓ Signalement envoyé avec succès. Tu peux en envoyer un autre ou fermer cette fenêtre."
+      description.clear()
+      screenshot = null
+      screenshotLabel.text = if (lang == "en") "No screenshot selected" else "Aucune capture sélectionnée"
      } else {
-      sendButton.isDisable = false
-      sendButton.text = if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT"
-      message((if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + (responseText.take(180).ifBlank { "HTTP " + responseCode }))
+      sendStatus.text = (if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + (responseText.take(180).ifBlank { "HTTP " + responseCode })
      }
     }
    } catch (e: Exception) {
@@ -386,7 +393,7 @@ class DesktopApp:Application(){
       .map { cause -> cause.javaClass.simpleName + (cause.message?.let { ": $it" } ?: "") }
       .distinct()
       .joinToString(" → ")
-     message((if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + details.take(260))
+     sendStatus.text = (if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + details.take(260)
     }
    }
   }.apply { isDaemon = true; name = "desktop-bug-report" }.start()

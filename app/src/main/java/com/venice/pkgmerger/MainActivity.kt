@@ -2026,7 +2026,9 @@ class MainActivity : Activity() {
                     "JP", "AP" -> "Japon / Asie"
                     else -> "Inconnue"
                 }
-                if (platform == "Inconnu") PkgInfo(platform, false, cid, region)
+                // La signature PKG valide le conteneur. Le Content ID sert uniquement
+                // à identifier la console : son absence ne doit pas invalider le fichier.
+                if (!pkgMagic) PkgInfo("Invalide", false, cid, region)
                 else PkgInfo(platform, true, cid, region, extractPkgIcon(u))
             }
         } catch (_: Exception) {

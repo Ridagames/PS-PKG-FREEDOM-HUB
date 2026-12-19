@@ -313,7 +313,6 @@ class DesktopApp:Application(){
      appendLine("Java : " + System.getProperty("java.version"))
     }
     fun json(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
-    val client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(20)).followRedirects(HttpClient.Redirect.NORMAL).build()
     val endpoint: String
     val payload: String
     if (screenshot == null) {
@@ -323,7 +322,7 @@ class DesktopApp:Application(){
       "\"template_id\":\"template_bchg944\"," +
       "\"user_id\":\"07lousmtZhhwtJZAG\"," +
       "\"template_params\":{" +
-       "\"subject\":" + json("Bug report - PS PKG Freedom Hub 2.1.0") + "," +
+       "\"subject\":\"Bug report - PS PKG Freedom Hub 2.1.0\"," +
        "\"message\":" + json(description) + "," +
        "\"diagnostics\":" + json(diagnostics) +
       "}}"
@@ -340,19 +339,34 @@ class DesktopApp:Application(){
       "\"token\":" + json("RIDA_PKG_HUB_2026_PRIVATE_TOKEN") + "," +
       "\"description\":" + json(description) + "," +
       "\"diagnostics\":" + json(diagnostics) + "," +
-      "\"fileName\":" + json(screenshot.fileName.toString()) + "," +
+      "\"fileName\":" + json(screenshot.fileName.toString().replace("\\", "_").replace("\"", "").replace("\r", "").replace("\n", "")) + "," +
       "\"mimeType\":" + json(mime) + "," +
       "\"screenshotBase64\":" + json(java.util.Base64.getEncoder().encodeToString(imageBytes)) +
       "}"
      endpoint = "https://script.google.com/macros/s/AKfycbwmqwamqIUSd5eIpIHy8JBKOPk9pWzHgY1HnVl7qzyjU-6UvtpmKkLdlQu2zWYpMgo/exec"
     }
-    val request = HttpRequest.newBuilder(URI(endpoint))
-     .timeout(java.time.Duration.ofSeconds(90))
-     .header("Accept", "text/plain")
-     .header("Content-Type", "application/json; charset=utf-8")
-     .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8)).build()
-    val response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-    val ok = response.statusCode() == 200 && response.body().trim().equals("OK", true)
+    val connection = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+     requestMethod = "POST"
+     connectTimeout = 20000
+     readTimeout = 60000
+     doOutput = true
+     instanceFollowRedirects = true
+     setRequestProperty("Accept", if (screenshot == null) "application/json" else "text/plain")
+     setRequestProperty("Content-Type", "application/json; charset=utf-8")
+    }
+    val responseCode: Int
+    val responseText: String
+    try {
+     connection.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
+     responseCode = connection.responseCode
+     responseText = try {
+      val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+      stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: ""
+     } catch (_: Exception) { "" }
+    } finally {
+     connection.disconnect()
+    }
+    val ok = responseCode == 200 && responseText.trim().equals("OK", true)
     Platform.runLater {
      if (ok) {
       dialog.close()
@@ -360,7 +374,7 @@ class DesktopApp:Application(){
      } else {
       sendButton.isDisable = false
       sendButton.text = if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT"
-      message((if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + (response.body().take(180).ifBlank { "HTTP " + response.statusCode() }))
+      message((if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + (responseText.take(180).ifBlank { "HTTP " + responseCode }))
      }
     }
    } catch (e: Exception) {

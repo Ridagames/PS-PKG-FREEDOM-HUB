@@ -38,7 +38,8 @@ class ConverterActivity : Activity() {
         val primary: Int, val secondary: Int, val dim: Int,
         val press: String, val pick: Pair<String, String>,
         val folder: Pair<String, String>, val output: Pair<String, String>,
-        val action: Pair<String, String>, val cancel: Pair<String, String>
+        val action: Pair<String, String>, val cancel: Pair<String, String>,
+        val menu: Pair<String, String>
     )
 
     private lateinit var theme: ConverterTheme
@@ -75,19 +76,22 @@ class ConverterActivity : Activity() {
                 Color.rgb(12, 8, 38), Color.argb(133, 22, 36, 71), "#00D9FF",
                 Color.rgb(255, 230, 0), Color.rgb(0, 217, 255), Color.rgb(157, 178, 245),
                 "#FFE600", Pair("#1E2D6E", "#00D9FF"), Pair("#1E2D6E", "#00D9FF"),
-                Pair("#0F5E6B", "#00FFF0"), Pair("#198038", "#00FF66"), Pair("#801935", "#FF0055")
+                Pair("#0F5E6B", "#00FFF0"), Pair("#198038", "#00FF66"), Pair("#801935", "#FF0055"),
+                Pair("#4B1E6E", "#B800FF")
             )
             "GOW" -> ConverterTheme(
                 Color.rgb(18, 10, 10), Color.argb(128, 36, 18, 18), "#FF4500",
                 Color.rgb(255, 215, 0), Color.rgb(255, 69, 0), Color.rgb(184, 134, 11),
                 "#FF0000", Pair("#3D1414", "#FF4500"), Pair("#3D1414", "#FF4500"),
-                Pair("#291321", "#FF1493"), Pair("#1C3D14", "#32CD32"), Pair("#5E0F0F", "#FF0000")
+                Pair("#291321", "#FF1493"), Pair("#1C3D14", "#32CD32"), Pair("#5E0F0F", "#FF0000"),
+                Pair("#4A3B12", "#FFD700")
             )
             else -> ConverterTheme(
                 Color.rgb(15, 23, 42), Color.rgb(30, 41, 59), "#334155",
                 Color.WHITE, Color.rgb(56, 189, 248), Color.rgb(148, 163, 184),
                 "#38BDF8", Pair("#0284C7", "#38BDF8"), Pair("#0369A1", "#38BDF8"),
-                Pair("#0D9488", "#14B8A6"), Pair("#16A34A", "#22C55E"), Pair("#DC2626", "#EF4444")
+                Pair("#0D9488", "#14B8A6"), Pair("#16A34A", "#22C55E"), Pair("#DC2626", "#EF4444"),
+                Pair("#334155", "#64748B")
             )
         }
         buildScreen()
@@ -125,8 +129,8 @@ class ConverterActivity : Activity() {
             setPadding(0, dp(2), 0, 0)
         })
         header.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
-        menuButton = customButton("⚙️ MENU", theme.cancel.first, theme.cancel.second) { openMainMenu() }
-        header.addView(menuButton, LinearLayout.LayoutParams(dp(112), -2))
+        menuButton = customButton("⚙️ MENU", theme.menu.first, theme.menu.second) { openMainMenu() }
+        header.addView(menuButton, LinearLayout.LayoutParams(-2, -2))
         root.addView(header)
 
         addSection(root, "1. SOURCE")

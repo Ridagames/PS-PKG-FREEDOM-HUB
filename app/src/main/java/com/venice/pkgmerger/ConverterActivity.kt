@@ -112,7 +112,7 @@ class ConverterActivity : Activity() {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(13), dp(12), dp(13), dp(12))
-                background = android.graphics.drawable.GradientDrawable().apply {
+                this.background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(panel)
                     cornerRadius = dp(11).toFloat()
                     setStroke(dp(1), Color.rgb(55, 75, 100))

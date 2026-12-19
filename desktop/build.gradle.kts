@@ -38,6 +38,12 @@ jlink {
         jvmArgs = listOf("-Dapp.version=$version")
     }
     jpackage {
+        val iconExtension = when {
+            System.getProperty("os.name").lowercase().contains("win") -> "ico"
+            System.getProperty("os.name").lowercase().contains("mac") -> "icns"
+            else -> "png"
+        }
+        imageOptions = listOf("--icon", file("$buildDir/generated/app-icon.$iconExtension").absolutePath)
         imageName = "PS PKG Freedom Hub"
         installerName = "PS-PKG-Freedom-Hub"
         imageOutputDir = file("$buildDir/jpackage")

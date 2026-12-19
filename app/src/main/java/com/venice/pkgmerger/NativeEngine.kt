@@ -12,6 +12,7 @@ internal object NativeEngine {
         sourcePath: String,
         outputPath: String,
         targetFormat: String,
-        innerFormat: String
+        innerFormat: String,
+        patchBasePath: String
     ): String
 }

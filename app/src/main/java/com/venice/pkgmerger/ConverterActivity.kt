@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.media.MediaPlayer
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.Gravity
@@ -48,6 +49,7 @@ class ConverterActivity : Activity() {
     private lateinit var theme: ConverterTheme
     private lateinit var currentTheme: String
     private val worker = Executors.newSingleThreadExecutor()
+    private var clickPlayer: MediaPlayer? = null
     private var sourceUri: Uri? = null
     private var sourceIsDirectory = false
     private var destinationUri: Uri? = null

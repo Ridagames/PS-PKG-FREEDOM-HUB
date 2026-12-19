@@ -660,6 +660,17 @@ class MainActivity : Activity() {
         setupBackgroundMedia()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("open_main_menu", false)) {
+            ui.post {
+                if (::menuBtn.isInitialized) menuBtn.performClick()
+                intent.removeExtra("open_main_menu")
+            }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         bgVideoView?.pause()
@@ -1125,11 +1136,6 @@ class MainActivity : Activity() {
             dialogView.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
         }
 
-        addMenuOption(tr("menu_converter")) {
-            dialog.dismiss()
-            startActivity(Intent(this, ConverterActivity::class.java))
-        }
-
         val toggleModeText = if (appMode == "MERGE") tr("mode_split") else tr("mode_merge")
         addMenuOption(toggleModeText) {
             dialog.dismiss()
@@ -1146,6 +1152,11 @@ class MainActivity : Activity() {
             output = null
             outView.text = tr("out_lbl")
             rebuildButtons()
+        }
+
+        addMenuOption(tr("menu_converter")) {
+            dialog.dismiss()
+            startActivity(Intent(this, ConverterActivity::class.java))
         }
 
         if (BuildConfig.FLAVOR != "lite") {

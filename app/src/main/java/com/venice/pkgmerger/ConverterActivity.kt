@@ -33,17 +33,21 @@ class ConverterActivity : Activity() {
     private var sourceIsDirectory = false
     private var destinationUri: Uri? = null
     private var sourceName = ""
+    private var basePkgUri: Uri? = null
+    private var basePkgName = ""
     private var targetFormat = "ffpfsc"
     private var innerFormat = "exfat"
     private var busy = false
 
     private lateinit var sourceLabel: TextView
+    private lateinit var basePkgLabel: TextView
     private lateinit var destinationLabel: TextView
     private lateinit var formatLabel: TextView
     private lateinit var statusLabel: TextView
     private lateinit var progress: ProgressBar
     private lateinit var startButton: Button
     private lateinit var chooseFileButton: Button
+    private lateinit var chooseBasePkgButton: Button
     private lateinit var chooseFolderButton: Button
     private lateinit var chooseDestinationButton: Button
     private lateinit var chooseFormatButton: Button
@@ -141,6 +145,15 @@ class ConverterActivity : Activity() {
             setPadding(0, dp(8), 0, 0)
         }
         sourceCard.addView(sourceLabel)
+        chooseBasePkgButton = button("🎮  Choisir le jeu PS4 de base (pour une mise à jour)") { pickBasePkg() }
+        sourceCard.addView(chooseBasePkgButton, matchWrap())
+        basePkgLabel = TextView(this).apply {
+            text = "Jeu de base PS4 : non sélectionné"
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, dp(5), 0, 0)
+        }
+        sourceCard.addView(basePkgLabel)
 
         section("2. FORMAT DE SORTIE")
         val formatCard = card()
@@ -185,7 +198,7 @@ class ConverterActivity : Activity() {
         actionCard.addView(startButton, matchWrap())
 
         val note = TextView(this).apply {
-            text = "Les formats disponibles dépendent du moteur et du type de source. La conversion travaille sur une copie temporaire : le fichier source sélectionné n'est jamais modifié."
+            text = "Les formats dépendent de la source. Pour convertir une mise à jour PS4, sélectionne aussi le PKG du jeu de base. La source originale n'est jamais modifiée."
             textSize = 10f
             setTextColor(muted)
             setPadding(dp(2), dp(14), dp(2), dp(8))
@@ -200,6 +213,14 @@ class ConverterActivity : Activity() {
             type = "*/*"
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }, REQUEST_SOURCE_FILE)
+    }
+
+    private fun pickBasePkg() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }, REQUEST_BASE_PKG)
     }
 
     private fun pickSourceFolder() {
@@ -221,7 +242,7 @@ class ConverterActivity : Activity() {
             "FFPKG",
             "FFPFS",
             "FFPFSC",
-            "FPKG / PKG debug PS5"
+            "PKG debug / FPKG (PS4 ou PS5 selon la source)"
         )
         val values = arrayOf("folder", "exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg")
         AlertDialog.Builder(this)
@@ -256,7 +277,7 @@ class ConverterActivity : Activity() {
             "ffpkg" -> "FFPKG"
             "ffpfs" -> "FFPFS"
             "ffpfsc" -> "FFPFSC (interne : $innerFormat)"
-            "pkg" -> "FPKG / PKG debug PS5"
+            "pkg" -> "PKG debug / FPKG (PS4 ou PS5 selon la source)"
             else -> targetFormat
         }
         formatLabel.text = label
@@ -275,6 +296,13 @@ class ConverterActivity : Activity() {
                 sourceName = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Fichier source"
                 sourceLabel.text = "Fichier : $sourceName"
                 statusLabel.text = "Source prête. Détection automatique du format à la conversion."
+            }
+            REQUEST_BASE_PKG -> {
+                basePkgUri = uri
+                runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                basePkgName = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Jeu PS4 de base"
+                basePkgLabel.text = "Jeu de base PS4 : $basePkgName"
+                statusLabel.text = "Jeu de base sélectionné. Il sera utilisé pour fusionner une mise à jour PS4."
             }
             REQUEST_SOURCE_FOLDER -> {
                 sourceUri = uri
@@ -301,6 +329,7 @@ class ConverterActivity : Activity() {
     private fun startConversion() {
         val selectedSource = sourceUri
         val selectedDestination = destinationUri
+        val selectedBasePkg = basePkgUri
         if (selectedSource == null) {
             statusLabel.text = "Sélectionne un fichier ou un dossier source."
             return
@@ -317,6 +346,7 @@ class ConverterActivity : Activity() {
 
         worker.execute {
             var stagedSource: File? = null
+            var stagedBasePkg: File? = null
             var generatedOutput: File? = null
             try {
                 val workDir = getExternalFilesDir("dump-forge") ?: cacheDir
@@ -338,7 +368,16 @@ class ConverterActivity : Activity() {
                     } ?: error("Impossible de lire le fichier source.")
                 }
 
-                runOnUiThread { statusLabel.text = "Dump Forge convertit la source… Vérification complète activée." }
+                if (selectedBasePkg != null) {
+                    val baseExt = basePkgName.substringAfterLast('.', "pkg").lowercase(Locale.ROOT)
+                        .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) } ?: "pkg"
+                    stagedBasePkg = File(workDir, "ps4-base-$stamp.$baseExt")
+                    contentResolver.openInputStream(selectedBasePkg)?.use { input ->
+                        FileOutputStream(stagedBasePkg!!).use { output -> input.copyTo(output) }
+                    } ?: error("Impossible de lire le package PS4 de base.")
+                }
+
+                runOnUiThread { statusLabel.text = "Dump Forge 0.7.0 convertit la source… Vérification complète activée." }
                 val extensionOut = when (targetFormat) {
                     "folder" -> ""
                     "exfat" -> ".exfat"
@@ -357,7 +396,8 @@ class ConverterActivity : Activity() {
                     stagedSource!!.absolutePath,
                     generatedOutput!!.absolutePath,
                     targetFormat,
-                    innerFormat
+                    innerFormat,
+                    stagedBasePkg?.absolutePath ?: ""
                 )
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
                 val valid = if (targetFormat == "folder") generatedOutput!!.isDirectory
@@ -394,6 +434,7 @@ class ConverterActivity : Activity() {
                 }
             } finally {
                 stagedSource?.let { deleteRecursivelyQuietly(it) }
+                stagedBasePkg?.let { deleteRecursivelyQuietly(it) }
                 generatedOutput?.let { deleteRecursivelyQuietly(it) }
                 runOnUiThread {
                     progress.visibility = View.GONE
@@ -460,6 +501,7 @@ class ConverterActivity : Activity() {
 
     private fun setControlsEnabled(enabled: Boolean) {
         chooseFileButton.isEnabled = enabled
+        chooseBasePkgButton.isEnabled = enabled
         chooseFolderButton.isEnabled = enabled
         chooseDestinationButton.isEnabled = enabled
         chooseFormatButton.isEnabled = enabled
@@ -481,5 +523,6 @@ class ConverterActivity : Activity() {
         private const val REQUEST_SOURCE_FILE = 4101
         private const val REQUEST_SOURCE_FOLDER = 4102
         private const val REQUEST_DESTINATION = 4103
+        private const val REQUEST_BASE_PKG = 4104
     }
 }

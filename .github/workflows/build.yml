@@ -47,8 +47,7 @@ jobs:
               for f in "$dir"/*; do
                 if [ -f "$f" ]; then
                   filename=$(basename "$f")
-                  normalized_filename=$(printf '%s' "$filename" | tr -d '\342\200\213\357\273\277')
-                  if echo "$normalized_filename" | grep -qiE '(^fn_|^gow_|^universe|^bus_sound|_fn[.]|_gow[.])'; then
+                  if echo "$filename" | grep -qE '^(fn_|gow_|universe|bus_sound)'; then
                     sub=$(basename "$dir")
                     echo "Basculement de $filename vers Full (exclu de Lite)"
                     mv "$f" "app/src/full/res/$sub/"
@@ -58,7 +57,7 @@ jobs:
             fi
           done
 
-          for dir in app/src/main/res/drawable app/src/main/res/raw app/src/full/res/drawable app/src/full/res/raw; do
+          for dir in app/src/main/res/drawable app/src/main/res/raw; do
             if [ -d "$dir" ]; then
               for f in "$dir"/*; do
                 if [ -f "$f" ]; then
@@ -323,6 +322,7 @@ jobs:
           import android.content.res.ColorStateList
           import android.graphics.Bitmap
           import android.graphics.BitmapFactory
+          import android.graphics.Canvas
           import android.graphics.Color
           import android.graphics.Typeface
           import android.graphics.drawable.GradientDrawable
@@ -394,7 +394,6 @@ jobs:
               }
           }
           
-          
           class MainActivity : Activity() {
           
               private val uris = ArrayList<Uri>()
@@ -409,7 +408,6 @@ jobs:
               private var currentLang = "fr"
           
               private var bgVideoView: AspectRatioVideoView? = null
-              private var universeOverlayView: View? = null
               private var musicPlayer: MediaPlayer? = null
               private var clickPlayer: MediaPlayer? = null
               private var fnBusPlayer: MediaPlayer? = null
@@ -488,35 +486,35 @@ jobs:
                   return when (key) {
                       "FORTNITE" -> ThemeConfig(
                           name = "Fortnite Battle Royale",
-                          bg = Color.parseColor("#12334A"),
-                          card = Color.parseColor("#C01B4664"),
-                          border = "#62DDF5",
-                          primaryText = Color.parseColor("#FFF2A6"),
-                          secondaryText = Color.parseColor("#8CEBFF"),
-                          dim = Color.parseColor("#D4EAF4"),
-                          pressColor = "#F5D34A",
-                          btnPick = Pair("#174B78", "#65DDF7"),
-                          btnDir = Pair("#174B78", "#65DDF7"),
-                          btnRev = Pair("#523B83", "#C39AFF"),
-                          btnOut = Pair("#116B70", "#6CF2D2"),
-                          btnGo = Pair("#287B48", "#8CF2A4"),
-                          btnCancel = Pair("#8B2940", "#FF7892")
+                          bg = Color.parseColor("#0C0826"),
+                          card = Color.parseColor("#85162447"),
+                          border = "#00D9FF",
+                          primaryText = Color.parseColor("#FFE600"),
+                          secondaryText = Color.parseColor("#00D9FF"),
+                          dim = Color.parseColor("#9DB2F5"),
+                          pressColor = "#FFE600",
+                          btnPick = Pair("#1E2D6E", "#00D9FF"),
+                          btnDir = Pair("#1E2D6E", "#00D9FF"),
+                          btnRev = Pair("#4B1E6E", "#B800FF"),
+                          btnOut = Pair("#0F5E6B", "#00FFF0"),
+                          btnGo = Pair("#198038", "#00FF66"),
+                          btnCancel = Pair("#801935", "#FF0055")
                       )
                       "GOW" -> ThemeConfig(
                           name = "God of War Ragnarök",
-                          bg = Color.parseColor("#101D29"),
-                          card = Color.parseColor("#C0182B38"),
-                          border = "#A9C8D2",
-                          primaryText = Color.parseColor("#F2E9D5"),
-                          secondaryText = Color.parseColor("#B8D7E2"),
-                          dim = Color.parseColor("#C0CDD1"),
-                          pressColor = "#8E392C",
-                          btnPick = Pair("#243D4A", "#B8D7E2"),
-                          btnDir = Pair("#243D4A", "#B8D7E2"),
-                          btnRev = Pair("#4A3A2D", "#D4B77B"),
-                          btnOut = Pair("#263E48", "#9FC7D4"),
-                          btnGo = Pair("#315344", "#A9D4B5"),
-                          btnCancel = Pair("#652A2B", "#D97865")
+                          bg = Color.parseColor("#120A0A"),
+                          card = Color.parseColor("#80241212"),
+                          border = "#FF4500",
+                          primaryText = Color.parseColor("#FFD700"),
+                          secondaryText = Color.parseColor("#FF4500"),
+                          dim = Color.parseColor("#B8860B"),
+                          pressColor = "#FF0000",
+                          btnPick = Pair("#3D1414", "#FF4500"),
+                          btnDir = Pair("#3D1414", "#FF4500"),
+                          btnRev = Pair("#4A3B12", "#FFD700"),
+                          btnOut = Pair("#291321", "#FF1493"),
+                          btnGo = Pair("#1C3D14", "#32CD32"),
+                          btnCancel = Pair("#5E0F0F", "#FF0000")
                       )
                       "CLASSIC" -> ThemeConfig(
                           name = "Sombre Classique",
@@ -681,24 +679,47 @@ jobs:
               }
           
               @SuppressLint("ClickableViewAccessibility")
-              private fun createCustomButton(labelText: String, bgHex: String, borderHexStr: String, @Suppress("UNUSED_PARAMETER") treeSide: Int, allowDuringProcessing: Boolean = false, onClickAction: () -> Unit): View {
+              private fun createCustomButton(labelText: String, bgHex: String, borderHexStr: String, treeSide: Int, allowDuringProcessing: Boolean = false, onClickAction: () -> Unit): View {
                   val cfg = getThemeConfig(currentTheme)
+                  val container = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(0, dp(4), 0, dp(4))
+                  }
+          
+                  if (currentTheme == "FORTNITE" && (treeSide == 1 || treeSide == 3)) {
+                      val treeRes = getResId("fn_tree1")
+                      if (treeRes != 0) {
+                          val treeIv = ImageView(this).apply {
+                              setImageResource(treeRes)
+                              scaleType = ImageView.ScaleType.FIT_CENTER
+                          }
+                          val lp = LinearLayout.LayoutParams(dp(54), dp(78)).apply {
+                              rightMargin = dp(8)
+                          }
+                          container.addView(treeIv, lp)
+                      }
+                  }
+          
                   val buttonContent = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
                       gravity = Gravity.CENTER
                       setPadding(dp(16), dp(14), dp(16), dp(14))
                   }
+          
                   val normalBg = GradientDrawable().apply {
                       setColor(Color.parseColor(bgHex))
-                      cornerRadius = dp(9).toFloat()
+                      cornerRadius = dp(6).toFloat()
                       setStroke(dp(2), Color.parseColor(borderHexStr))
                   }
+                  
                   val pressedBg = GradientDrawable().apply {
                       setColor(Color.parseColor(cfg.pressColor))
-                      cornerRadius = dp(9).toFloat()
+                      cornerRadius = dp(6).toFloat()
                       setStroke(dp(3), Color.WHITE)
                   }
                   buttonContent.background = normalBg
+          
                   val tv = TextView(this).apply {
                       text = labelText
                       setTextColor(Color.WHITE)
@@ -707,6 +728,24 @@ jobs:
                       gravity = Gravity.CENTER
                   }
                   buttonContent.addView(tv, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+          
+                  val buttonLp = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+                  container.addView(buttonContent, buttonLp)
+          
+                  if (currentTheme == "FORTNITE" && (treeSide == 2 || treeSide == 3)) {
+                      val treeRes = getResId("fn_tree2")
+                      if (treeRes != 0) {
+                          val treeIv = ImageView(this).apply {
+                              setImageResource(treeRes)
+                              scaleType = ImageView.ScaleType.FIT_CENTER
+                          }
+                          val lp = LinearLayout.LayoutParams(dp(54), dp(78)).apply {
+                              leftMargin = dp(8)
+                          }
+                          container.addView(treeIv, lp)
+                      }
+                  }
+          
                   buttonContent.setOnClickListener {
                       if (processing && !allowDuringProcessing) {
                           toast("⚠️ Traitement en cours, veuillez patienter...")
@@ -714,25 +753,30 @@ jobs:
                       }
                       val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                       vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
-                      if (currentTheme == "GOW") playClickSound("gow_click")
-                      else if (currentTheme == "FORTNITE") playClickSound("fn_click")
+                      if (currentTheme == "GOW") {
+                          playClickSound("gow_click")
+                      } else if (currentTheme == "FORTNITE") {
+                          playClickSound("fn_click")
+                      }
                       onClickAction()
                   }
+          
                   buttonContent.setOnTouchListener { view, event ->
                       if (processing && !allowDuringProcessing) return@setOnTouchListener false
                       when (event.action) {
                           MotionEvent.ACTION_DOWN -> {
-                              view.animate().scaleX(0.98f).scaleY(0.98f).setDuration(70).start()
+                              view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(60).start()
                               view.background = pressedBg
                           }
                           MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                              view.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                              view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(80).start()
                               view.background = normalBg
                           }
                       }
                       false
                   }
-                  return buttonContent
+          
+                  return container
               }
           
               private fun playClickSound(soundName: String) {
@@ -748,63 +792,62 @@ jobs:
               }
           
               private fun setupBackgroundMedia() {
-                  if (BuildConfig.FLAVOR == "lite") currentTheme = "CLASSIC"
                   try {
-                      val isUniverse = BuildConfig.FLAVOR != "lite" &&
-                          (currentTheme == "FORTNITE" || currentTheme == "GOW")
-                      val videoName = when (currentTheme) {
-                          "FORTNITE" -> "fn_bg"
-                          "GOW" -> "gow_bg"
-                          else -> null
-                      }
-                      val videoRes = if (isUniverse && videoName != null)
-                          resources.getIdentifier(videoName, "raw", packageName) else 0
-          
-                      if (videoRes != 0) {
-                          bgVideoView?.visibility = View.VISIBLE
-                          if (bgVideoView?.tag != currentTheme) {
-                              bgVideoView?.tag = currentTheme
-                              bgVideoView?.setVideoURI(Uri.parse("android.resource://$packageName/$videoRes"))
-                              bgVideoView?.setOnPreparedListener { player ->
-                                  player.isLooping = true
-                                  player.setVolume(0f, 0f)
-                                  bgVideoView?.start()
-                              }
-                          } else if (bgVideoView?.isPlaying != true) {
-                              bgVideoView?.start()
+                      if (musicPlayer != null) {
+                          if (!musicPlayer!!.isPlaying) {
+                              musicPlayer?.start()
                           }
-                      } else {
-                          bgVideoView?.stopPlayback()
-                          bgVideoView?.tag = null
-                          bgVideoView?.visibility = View.GONE
-                      }
-          
-                      universeOverlayView?.visibility = if (isUniverse) View.VISIBLE else View.GONE
-                      universeOverlayView?.invalidate()
-                      stopFortniteBusAnimation()
-          
-                      val musicName = when (currentTheme) {
-                          "FORTNITE" -> "fn_music"
-                          "GOW" -> "gow_music"
-                          else -> null
-                      }
-                      if (musicName == null || !isUniverse) {
-                          try { musicPlayer?.stop() } catch (_: Exception) {}
-                          try { musicPlayer?.release() } catch (_: Exception) {}
-                          musicPlayer = null
+                          bgVideoView?.start()
                           return
                       }
-                      if (musicPlayer == null) {
-                          val musicResId = resources.getIdentifier(musicName, "raw", packageName)
+          
+                      bgVideoView?.stopPlayback()
+                      bgVideoView?.visibility = View.GONE
+                      
+                      stopFortniteBusAnimation()
+          
+                      if (currentTheme == "GOW") {
+                          bgVideoView?.visibility = View.VISIBLE
+                          val videoResId = resources.getIdentifier("gow_bg", "raw", packageName)
+                          if (videoResId != 0 && bgVideoView != null) {
+                              val uri = Uri.parse("android.resource://$packageName/$videoResId")
+                              bgVideoView?.setVideoURI(uri)
+                              bgVideoView?.setOnPreparedListener { mp ->
+                                  mp.isLooping = true
+                                  mp.setVolume(0f, 0f)
+                                  bgVideoView?.setVideoSize(mp.videoWidth, mp.videoHeight)
+                                  bgVideoView?.start()
+                              }
+                          }
+          
+                          val musicResId = resources.getIdentifier("gow_music", "raw", packageName)
                           if (musicResId != 0) {
                               musicPlayer = MediaPlayer.create(this, musicResId)
                               musicPlayer?.isLooping = true
                               musicPlayer?.start()
                           }
-                      } else if (musicPlayer?.isPlaying != true) {
-                          musicPlayer?.start()
+                      } else if (currentTheme == "FORTNITE") {
+                          bgVideoView?.visibility = View.VISIBLE
+                          val videoResId = resources.getIdentifier("fn_bg", "raw", packageName)
+                          if (videoResId != 0 && bgVideoView != null) {
+                              val uri = Uri.parse("android.resource://$packageName/$videoResId")
+                              bgVideoView?.setVideoURI(uri)
+                              bgVideoView?.setOnPreparedListener { mp ->
+                                  mp.isLooping = true
+                                  mp.setVolume(0f, 0f)
+                                  bgVideoView?.setVideoSize(mp.videoWidth, mp.videoHeight)
+                                  bgVideoView?.start()
+                              }
+                          }
+          
+                          val fnMusicRes = resources.getIdentifier("fn_music", "raw", packageName)
+                          if (fnMusicRes != 0) {
+                              musicPlayer = MediaPlayer.create(this, fnMusicRes)
+                              musicPlayer?.isLooping = true
+                              musicPlayer?.start()
+                          }
+                          startFortniteBusAnimation()
                       }
-                      if (currentTheme == "FORTNITE") startFortniteBusAnimation()
                   } catch (_: Exception) {}
               }
           
@@ -938,12 +981,9 @@ jobs:
               }
           
               private fun applyTheme() {
-                  if (BuildConfig.FLAVOR == "lite") currentTheme = "CLASSIC"
                   val cfg = getThemeConfig(currentTheme)
           
                   rootFrameLayout.setBackgroundColor(cfg.bg)
-                  universeOverlayView?.visibility = if (BuildConfig.FLAVOR != "lite" && (currentTheme == "FORTNITE" || currentTheme == "GOW")) View.VISIBLE else View.GONE
-                  universeOverlayView?.invalidate()
                   rootLayout.setBackgroundColor(Color.TRANSPARENT)
                   mainCol.setBackgroundColor(Color.TRANSPARENT)
           
@@ -1152,13 +1192,6 @@ jobs:
                       layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER)
                   }
                   rootFrameLayout.addView(bgVideoView)
-          
-                  // The animated universe overlay is compiled into Full only.
-                  universeOverlayView = createUniverseOverlay(this) { currentTheme }
-                  universeOverlayView?.let { overlay ->
-                      overlay.visibility = View.GONE
-                      rootFrameLayout.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-                  }
           
                   rootLayout = ScrollView(this).apply {
                       setBackgroundColor(Color.TRANSPARENT)
@@ -1843,10 +1876,6 @@ jobs:
               }
           
               private fun showThemeDialog() {
-                  if (BuildConfig.FLAVOR == "lite") {
-                      currentTheme = "CLASSIC"
-                      return
-                  }
                   val cfg = getThemeConfig(currentTheme)
                   val themes = arrayOf(
                       "🔵 Sombre Classique",
@@ -2886,20 +2915,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           ALIAS: ${{ secrets.ALIAS }}
         run: |
-          # Build Full with the original universe-enabled MainActivity.
-          gradle clean assembleFullRelease --no-daemon --stacktrace
-
-          # Move the Full source out of main, then generate a Lite-only copy
-          # with all universe code, labels, menus, media and theme palettes stripped.
-          mkdir -p app/src/full/java/com/venice/pkgmerger
-          cp app/src/main/java/com/venice/pkgmerger/MainActivity.kt app/src/full/java/com/venice/pkgmerger/MainActivity.kt
-          python3 scripts/strip_lite_universes.py \
-            app/src/full/java/com/venice/pkgmerger/MainActivity.kt \
-            app/src/main/java/com/venice/pkgmerger/MainActivity.kt
-          rm -f app/src/lite/java/com/venice/pkgmerger/UniverseOverlayFactory.kt
-
-          # Build Lite separately against the stripped Classic-only source.
-          gradle assembleLiteRelease --no-daemon --stacktrace
+          gradle clean assembleFullRelease assembleLiteRelease --no-daemon --stacktrace
 
       - name: Renommer les APKs v2.1.0 (Full & Lite)
         run: |

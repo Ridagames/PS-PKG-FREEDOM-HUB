@@ -1,5 +1,5 @@
 name: Build Desktop (Windows, Linux, macOS)
-# Rebuild after direct bug-report HTTPS transport fix
+# Rebuild after bundled runtime HTTPS crypto provider fix
 
 on:
   push:

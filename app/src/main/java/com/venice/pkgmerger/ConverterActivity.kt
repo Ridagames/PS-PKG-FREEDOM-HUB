@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -25,6 +27,7 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -43,6 +46,7 @@ class ConverterActivity : Activity() {
     )
 
     private lateinit var theme: ConverterTheme
+    private lateinit var currentTheme: String
     private val worker = Executors.newSingleThreadExecutor()
     private var sourceUri: Uri? = null
     private var sourceIsDirectory = false
@@ -54,6 +58,8 @@ class ConverterActivity : Activity() {
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var sourceLabel: TextView
+    private lateinit var sourceCover: ImageView
+    private var selectedSourceIsPkg = false
     private lateinit var destinationLabel: TextView
     private lateinit var formatLabel: TextView
     private lateinit var statusLabel: TextView
@@ -69,7 +75,7 @@ class ConverterActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("pkg_prefs", MODE_PRIVATE)
-        val currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
+        currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
             else prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
         theme = when (currentTheme) {
             "FORTNITE" -> ConverterTheme(
@@ -129,29 +135,33 @@ class ConverterActivity : Activity() {
             setPadding(0, dp(2), 0, 0)
         })
         header.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
-        menuButton = customButton("⚙️ MENU", theme.menu.first, theme.menu.second) { openMainMenu() }
+        menuButton = customButton("⚙️ MENU", theme.menu.first, theme.menu.second, 0) { openMainMenu() }
         header.addView(menuButton, LinearLayout.LayoutParams(-2, -2))
         root.addView(header)
 
         addSection(root, "1. SOURCE")
         val sourceCard = createCard(root)
-        chooseFileButton = customButton("📄  CHOISIR UN FICHIER", theme.pick.first, theme.pick.second) { pickFile() }
+        chooseFileButton = customButton("📄  CHOISIR UN FICHIER", theme.pick.first, theme.pick.second, 1) { pickFile() }
         sourceCard.addView(chooseFileButton, lp())
-        chooseFolderButton = customButton("📁  CHOISIR UN DOSSIER COMPLET", theme.folder.first, theme.folder.second) { pickSourceFolder() }
+        chooseFolderButton = customButton("📁  CHOISIR UN DOSSIER COMPLET", theme.folder.first, theme.folder.second, 2) { pickSourceFolder() }
         sourceCard.addView(chooseFolderButton, lp())
         sourceLabel = bodyText("Aucune source sélectionnée")
         sourceCard.addView(sourceLabel)
+        sourceCover = ImageView(this).apply { visibility = View.GONE; scaleType = ImageView.ScaleType.CENTER_CROP; background = GradientDrawable().apply { setColor(Color.rgb(32, 36, 44)); cornerRadius = dp(8).toFloat() } }
+        sourceCard.addView(sourceCover, LinearLayout.LayoutParams(dp(112), dp(112)).apply { topMargin = dp(8) })
 
         addSection(root, "2. FORMAT DE SORTIE")
         val formatCard = createCard(root)
-        chooseFormatButton = customButton("CHOISIR LE FORMAT", theme.output.first, theme.output.second) { showFormatPicker() }
+        chooseFormatButton = customButton("CHOISIR LE FORMAT", theme.output.first, theme.output.second, 2) { showFormatPicker() }
         formatCard.addView(chooseFormatButton, lp())
         formatLabel = bodyText("FFPFSC (interne : exFAT)")
         formatCard.addView(formatLabel)
 
         addSection(root, "3. DESTINATION")
         val destinationCard = createCard(root)
-        chooseDestinationButton = customButton("📂  CHOISIR LE DOSSIER DE DESTINATION", theme.output.first, theme.output.second) { pickDestination() }
+        chooseDestinationButton = customButton("📂  CHOISIR LE DOSSIER DE DESTINATION", theme.output.first, theme.output.second, 2) { pickDestination() }
+        chooseDestinationButton.isEnabled = false
+        chooseDestinationButton.alpha = 0.45f
         destinationCard.addView(chooseDestinationButton, lp())
         destinationLabel = bodyText("Aucun dossier de destination sélectionné")
         destinationCard.addView(destinationLabel)
@@ -169,7 +179,7 @@ class ConverterActivity : Activity() {
         actionCard.addView(progress, lp())
         statusLabel = bodyText("Le moteur détectera automatiquement le format de la source.")
         actionCard.addView(statusLabel)
-        startButton = customButton("▶  LANCER LA CONVERSION", theme.action.first, theme.action.second) { startConversion() }
+        startButton = customButton("▶  LANCER LA CONVERSION", theme.action.first, theme.action.second, 0) { startConversion() }
         actionCard.addView(startButton, lp())
 
         root.addView(TextView(this).apply {
@@ -223,61 +233,212 @@ class ConverterActivity : Activity() {
         setPadding(0, dp(7), 0, dp(4))
     }
 
-    private fun customButton(label: String, bg: String, border: String, action: () -> Unit): View {
+    private fun customButton(labelText: String, bgHex: String, borderHexStr: String, treeSide: Int = 0, action: () -> Unit): View {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(4), 0, dp(4))
         }
+        if (currentTheme == "FORTNITE" && (treeSide == 1 || treeSide == 3)) {
+            val treeRes = getResId("fn_tree1")
+            if (treeRes != 0) container.addView(ImageView(this).apply {
+                setImageResource(treeRes); scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(dp(54), dp(78)).apply { rightMargin = dp(8) })
+        }
         val content = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor(bg))
-                cornerRadius = dp(6).toFloat()
-                setStroke(dp(2), Color.parseColor(border))
-            }
         }
-        content.addView(TextView(this).apply {
-            text = label
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-        })
-        container.addView(content, LinearLayout.LayoutParams(0, -2, 1f))
-        val normal = content.background
-        val pressed = GradientDrawable().apply {
-            setColor(Color.parseColor(theme.press))
-            cornerRadius = dp(6).toFloat()
+        val normalBg = GradientDrawable().apply {
+            setColor(Color.parseColor(bgHex)); cornerRadius = dp(6).toFloat()
+            setStroke(dp(2), Color.parseColor(borderHexStr))
+        }
+        val pressedBg = GradientDrawable().apply {
+            setColor(Color.parseColor(theme.press)); cornerRadius = dp(6).toFloat()
             setStroke(dp(3), Color.WHITE)
         }
+        content.background = normalBg
+        content.addView(TextView(this).apply {
+            text = labelText; setTextColor(Color.WHITE); textSize = 13f
+            setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-2, -2))
+        container.addView(content, LinearLayout.LayoutParams(0, -2, 1f))
+        if (currentTheme == "FORTNITE" && (treeSide == 2 || treeSide == 3)) {
+            val treeRes = getResId("fn_tree2")
+            if (treeRes != 0) container.addView(ImageView(this).apply {
+                setImageResource(treeRes); scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(dp(54), dp(78)).apply { leftMargin = dp(8) })
+        }
         content.setOnClickListener {
-            if (busy) return@setOnClickListener
-            runCatching {
-                (getSystemService(VIBRATOR_SERVICE) as? Vibrator)?.vibrate(
-                    VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE)
-                )
-            }
+            if (busy) { toast("⚠️ Traitement en cours, veuillez patienter..."); return@setOnClickListener }
+            runCatching { (getSystemService(VIBRATOR_SERVICE) as? Vibrator)?.vibrate(
+                VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE)) }
+            if (currentTheme == "GOW") playClickSound("gow_click")
+            else if (currentTheme == "FORTNITE") playClickSound("fn_click")
             action()
         }
         content.setOnTouchListener { view, event ->
             if (busy) return@setOnTouchListener false
             when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(60).start()
-                    view.background = pressed
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
-                    view.background = normal
-                }
+                MotionEvent.ACTION_DOWN -> { view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(60).start(); view.background = pressedBg }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { view.animate().scaleX(1f).scaleY(1f).setDuration(80).start(); view.background = normalBg }
             }
             false
         }
         return container
     }
 
+
+private fun getResId(name: String): Int {
+        var id = resources.getIdentifier(name, "drawable", packageName)
+        if (id == 0) id = resources.getIdentifier("img_$name", "drawable", packageName)
+        return id
+    }
+
+private fun playClickSound(soundName: String) {
+        try {
+            var resId = resources.getIdentifier(soundName, "raw", packageName)
+            if (resId == 0) resId = resources.getIdentifier("img_$soundName", "raw", packageName)
+            if (resId != 0) {
+                clickPlayer?.release()
+                clickPlayer = MediaPlayer.create(this, resId)
+                clickPlayer?.start()
+            }
+        } catch (_: Exception) {}
+    }
+
+private fun extractPkgIcon(u: Uri): Bitmap? {
+        val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val pngEnd = byteArrayOf(0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82.toByte())
+        val maxImageBytes = 8 * 1024 * 1024
+
+        fun decodeCandidate(bytes: ByteArray): Bitmap? {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 ||
+                bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L
+            ) return null
+
+            val options = BitmapFactory.Options()
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
+            options.inSampleSize = sample
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        }
+
+        return try {
+            contentResolver.openInputStream(u)?.use { input ->
+                val buffer = ByteArray(64 * 1024)
+                val window = ByteArray(12)
+                val tail = ByteArray(12)
+                var windowCount = 0
+                var tailCount = 0
+                var capture: ByteArrayOutputStream? = null
+                var format = ""
+                var expectedLength = -1
+
+                fun hasSuffix(vararg values: Int): Boolean {
+                    if (windowCount < values.size) return false
+                    val offset = windowCount - values.size
+                    for (i in values.indices) {
+                        if ((window[offset + i].toInt() and 0xFF) != values[i]) return false
+                    }
+                    return true
+                }
+
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (n == 0) continue
+
+                    for (i in 0 until n) {
+                        val value = buffer[i]
+                        val activeCapture = capture
+                        if (activeCapture != null) {
+                            activeCapture.write(value.toInt() and 0xFF)
+                            if (tailCount < tail.size) tail[tailCount++] = value
+                            else {
+                                System.arraycopy(tail, 1, tail, 0, tail.size - 1)
+                                tail[tail.size - 1] = value
+                            }
+
+                            val complete = when (format) {
+                                "PNG" -> tailCount == pngEnd.size && tail.contentEquals(pngEnd)
+                                "JPEG" -> tailCount >= 2 &&
+                                    (tail[tailCount - 2].toInt() and 0xFF) == 0xFF &&
+                                    (tail[tailCount - 1].toInt() and 0xFF) == 0xD9
+                                "WEBP" -> expectedLength > 0 && activeCapture.size() >= expectedLength
+                                else -> false
+                            }
+
+                            if (complete) {
+                                decodeCandidate(activeCapture.toByteArray())?.let { return@use it }
+                                capture = null
+                                format = ""
+                                expectedLength = -1
+                                windowCount = 0
+                                tailCount = 0
+                            } else if (activeCapture.size() > maxImageBytes) {
+                                capture = null
+                                format = ""
+                                expectedLength = -1
+                                windowCount = 0
+                                tailCount = 0
+                            }
+                        } else {
+                            if (windowCount < window.size) window[windowCount++] = value
+                            else {
+                                System.arraycopy(window, 1, window, 0, window.size - 1)
+                                window[window.size - 1] = value
+                            }
+
+                            when {
+                                windowCount >= pngSignature.size &&
+                                    hasSuffix(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> {
+                                    capture = ByteArrayOutputStream().apply { write(pngSignature) }
+                                    format = "PNG"
+                                    tailCount = 0
+                                }
+                                hasSuffix(0xFF, 0xD8, 0xFF) -> {
+                                    val header = window.copyOfRange(windowCount - 3, windowCount)
+                                    capture = ByteArrayOutputStream().apply { write(header) }
+                                    format = "JPEG"
+                                    tailCount = 0
+                                }
+                                windowCount >= 12 && hasSuffix(0x52, 0x49, 0x46, 0x46,
+                                    window[windowCount - 8].toInt() and 0xFF,
+                                    window[windowCount - 7].toInt() and 0xFF,
+                                    window[windowCount - 6].toInt() and 0xFF,
+                                    window[windowCount - 5].toInt() and 0xFF,
+                                    0x57, 0x45, 0x42, 0x50) -> {
+                                    val header = window.copyOfRange(windowCount - 12, windowCount)
+                                    val riffSize = (header[4].toLong() and 0xFF) or
+                                        ((header[5].toLong() and 0xFF) shl 8) or
+                                        ((header[6].toLong() and 0xFF) shl 16) or
+                                        ((header[7].toLong() and 0xFF) shl 24)
+                                    val totalLength = riffSize + 8
+                                    if (totalLength in 12..maxImageBytes.toLong()) {
+                                        capture = ByteArrayOutputStream().apply { write(header) }
+                                        format = "WEBP"
+                                        expectedLength = totalLength.toInt()
+                                        tailCount = 0
+                                        if (expectedLength == 12) {
+                                            decodeCandidate(header)?.let { return@use it }
+                                            capture = null
+                                            format = ""
+                                            expectedLength = -1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                null
+            }
+        } catch (_: Exception) { null }
+    }
     private fun showThemedChoice(title: String, labels: List<String>, selected: Int, onChoose: (Int) -> Unit) {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -355,6 +516,7 @@ class ConverterActivity : Activity() {
     }
 
     private fun pickDestination() {
+        if (sourceUri == null) { statusLabel.text = "Sélectionne d’abord une source."; return }
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }, REQUEST_DESTINATION)
@@ -368,18 +530,42 @@ class ConverterActivity : Activity() {
         when (requestCode) {
             REQUEST_SOURCE_FILE -> {
                 sourceUri = uri
+                destinationUri = null
+                destinationLabel.text = "Aucun dossier de destination sélectionné"
                 sourceIsDirectory = false
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 sourceName = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Fichier source"
+                selectedSourceIsPkg = sourceName.endsWith(".pkg", true)
                 sourceLabel.text = "Fichier : $sourceName"
-                statusLabel.text = "Source prête. Détection automatique du format."
+                chooseDestinationButton.isEnabled = true
+                chooseDestinationButton.alpha = 1f
+                sourceCover.setImageDrawable(null)
+                sourceCover.visibility = View.VISIBLE
+                sourceCover.setBackgroundColor(Color.rgb(32, 36, 44))
+                statusLabel.text = "Source prête. Lecture de la jaquette…"
+                if (selectedSourceIsPkg) worker.execute {
+                    val bitmap = extractPkgIcon(uri)
+                    runOnUiThread {
+                        if (sourceUri == uri && bitmap != null) {
+                            sourceCover.setImageBitmap(bitmap)
+                            sourceCover.background = null
+                            statusLabel.text = "PKG sélectionné • jaquette détectée."
+                        } else if (sourceUri == uri) statusLabel.text = "PKG sélectionné • aucune jaquette intégrée détectée."
+                    }
+                } else { sourceCover.visibility = View.GONE; statusLabel.text = "Source prête. Détection automatique du format." }
             }
             REQUEST_SOURCE_FOLDER -> {
                 sourceUri = uri
+                destinationUri = null
+                destinationLabel.text = "Aucun dossier de destination sélectionné"
                 sourceIsDirectory = true
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 sourceName = DocumentFile.fromTreeUri(this, uri)?.name ?: "Dossier source"
+                selectedSourceIsPkg = false
+                sourceCover.visibility = View.GONE
                 sourceLabel.text = "Dossier complet : $sourceName"
+                chooseDestinationButton.isEnabled = true
+                chooseDestinationButton.alpha = 1f
                 statusLabel.text = "Dossier source prêt."
             }
             REQUEST_DESTINATION -> {
@@ -547,12 +733,12 @@ class ConverterActivity : Activity() {
     private fun deleteRecursivelyQuietly(file: File) { runCatching { file.deleteRecursively() } }
 
     private fun setControlsEnabled(enabled: Boolean) {
-        listOf(chooseFileButton, chooseFolderButton, chooseDestinationButton, chooseFormatButton, startButton, menuButton)
+        listOf(chooseFileButton, chooseFolderButton, chooseFormatButton, startButton, menuButton)
             .forEach { it.isEnabled = enabled }
-        listOf(chooseFileButton, chooseFolderButton, chooseDestinationButton, chooseFormatButton, startButton, menuButton)
-            .forEach { view ->
-                if (!enabled) view.alpha = 0.5f else view.alpha = 1f
-            }
+        chooseDestinationButton.isEnabled = enabled && sourceUri != null
+        listOf(chooseFileButton, chooseFolderButton, chooseFormatButton, startButton, menuButton)
+            .forEach { view -> view.alpha = if (enabled) 1f else 0.5f }
+        chooseDestinationButton.alpha = if (enabled && sourceUri != null) 1f else 0.45f
     }
 
     private fun lp() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(3) }

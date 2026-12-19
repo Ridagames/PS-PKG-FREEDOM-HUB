@@ -25,6 +25,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Configurer le SDK Android
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
       - name: Préparer Rust et Android NDK pour Dump Forge
         run: |
           yes | sdkmanager --licenses >/dev/null

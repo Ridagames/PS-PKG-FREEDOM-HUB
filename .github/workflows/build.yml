@@ -46,27 +46,46 @@ jobs:
           set -e
           mkdir -p native
           git clone https://github.com/quer3q/ps5-dump-forge.git native/ps5-dump-forge
-          git -C native/ps5-dump-forge checkout 521a5cc57036174f3bc2d69eebaed48827efe0c0
+          git -C native/ps5-dump-forge checkout 5fd2ce865fcf6d51f1f29f46b57d57fd22a94c70
 
+          # Le pont Android est ajouté au workspace amont pour réutiliser son Cargo.lock.
+          cp -R native/ps5-engine native/ps5-dump-forge/android-bridge
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/finalize.rs")
-          s = p.read_text()
+
+          root = Path("native/ps5-dump-forge")
+          workspace = root / "Cargo.toml"
+          manifest = workspace.read_text()
+          needle = '  "app/src-tauri",'
+          if needle not in manifest:
+              raise SystemExit("Membre workspace Dump Forge introuvable")
+          manifest = manifest.replace(needle, needle + '\\n  "android-bridge",', 1)
+          workspace.write_text(manifest)
+
+          bridge = root / "android-bridge/Cargo.toml"
+          content = bridge.read_text()
+          content = content.replace("../ps5-dump-forge/crates/", "../crates/")
+          content = content.replace("../ps5-dump-forge/vendor/", "../vendor/")
+          bridge.write_text(content)
+
+          # Android utilise l'implémentation Linux de renameat2.
+          path = root / "crates/ps5-dump-forge-core/src/finalize.rs"
+          source = path.read_text()
           replacements = [
               ('#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]',
                '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "freebsd"))]'),
               ('#[cfg(any(target_os = "macos", target_os = "linux"))]',
                '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]'),
-              ("""#[cfg(target_os = "linux")]\nmod imp {""",
-               """#[cfg(any(target_os = "linux", target_os = "android"))]\nmod imp {"""),
-              ("""    target_os = "linux",\n    windows,""",
-               """    target_os = "linux",\n    target_os = "android",\n    windows,"""),
+              ('#[cfg(target_os = "linux")\\nmod imp {',
+               '#[cfg(any(target_os = "linux", target_os = "android"))]\\nmod imp {'),
+              ('    target_os = "linux",\\n    windows,',
+               '    target_os = "linux",\\n    target_os = "android",\\n    windows,'),
           ]
           for old, new in replacements:
-              if old not in s:
-                  raise SystemExit(f"Motif cfg attendu introuvable : {old!r}")
-              s = s.replace(old, new, 1)
-          p.write_text(s)
+              if old not in source:
+                  raise SystemExit(f"Adaptation Android introuvable dans finalize.rs : {old!r}")
+              source = source.replace(old, new, 1)
+          path.write_text(source)
           PY
 
           TREE_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-fpkg/src/tree.rs
@@ -76,7 +95,7 @@ jobs:
           sed -i 's/const MAX_DIR_BYTES: u64 = 64 << 20;/const MAX_DIR_BYTES: u64 = 16 << 20;/' "$TREE_FILE"
 
       - name: Compiler Dump Forge pour Android ARM64
-        working-directory: native/ps5-engine
+        working-directory: native/ps5-dump-forge/android-bridge
         run: |
           set -e
           mkdir -p android-link-libs
@@ -86,16 +105,16 @@ jobs:
           test -f "$CXX_RUNTIME"
           export CXXSTDLIB=c++_shared
           export RUSTFLAGS="${RUSTFLAGS:-} -L native=$PWD/android-link-libs -C link-arg=-Wl,--no-as-needed -C link-arg=-lc++_shared -C link-arg=-Wl,--as-needed"
-          cargo ndk -t arm64-v8a -P 26 -o ../../app/src/main/jniLibs build --release
+          cargo ndk -t arm64-v8a -P 26 -o ../../../app/src/main/jniLibs build -p ps5-engine-android --release
           mkdir -p ../../app/src/main/jniLibs/arm64-v8a
-          cp "$CXX_RUNTIME" ../../app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+          cp "$CXX_RUNTIME" ../../../app/src/main/jniLibs/arm64-v8a/libc++_shared.so
           LLVM_READELF="$NDK_LLVM/bin/llvm-readelf"
           LLVM_NM="$NDK_LLVM/bin/llvm-nm"
-          ENGINE="../../app/src/main/jniLibs/arm64-v8a/libps5engine.so"
+          ENGINE="../../../app/src/main/jniLibs/arm64-v8a/libps5engine.so"
           "$LLVM_NM" -D --defined-only "$CXX_RUNTIME" | grep -F '_ZTVN10__cxxabiv116__enum_type_infoE'
           "$LLVM_READELF" -d "$ENGINE" | grep -F 'libc++_shared.so'
           test -s "$ENGINE"
-          test -s ../../app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+          test -s ../../../app/src/main/jniLibs/arm64-v8a/libc++_shared.so
 
       - name: Gradle
         uses: gradle/actions/setup-gradle@v4

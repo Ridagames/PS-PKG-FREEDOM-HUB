@@ -106,7 +106,7 @@ jobs:
           export CXXSTDLIB=c++_shared
           export RUSTFLAGS="${RUSTFLAGS:-} -L native=$PWD/android-link-libs -C link-arg=-Wl,--no-as-needed -C link-arg=-lc++_shared -C link-arg=-Wl,--as-needed"
           cargo ndk -t arm64-v8a -P 26 -o ../../../app/src/main/jniLibs build -p ps5-engine-android --release
-          mkdir -p ../../app/src/main/jniLibs/arm64-v8a
+          mkdir -p ../../../app/src/main/jniLibs/arm64-v8a
           cp "$CXX_RUNTIME" ../../../app/src/main/jniLibs/arm64-v8a/libc++_shared.so
           LLVM_READELF="$NDK_LLVM/bin/llvm-readelf"
           LLVM_NM="$NDK_LLVM/bin/llvm-nm"

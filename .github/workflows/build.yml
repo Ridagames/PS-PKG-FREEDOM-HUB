@@ -652,6 +652,7 @@ jobs:
                       "menu_universe" to mapOf("fr" to "🎨 Changer d'Univers", "en" to "🎨 Change Universe", "es" to "🎨 Cambiar de Universo", "pt" to "🎨 Mudar de Universo", "de" to "🎨 Universum wechseln"),
                       "menu_lang" to mapOf("fr" to "🌐 Changer la Langue / Language", "en" to "🌐 Change Language", "es" to "🌐 Cambiar Idioma", "pt" to "🌐 Mudar Idioma", "de" to "🌐 Sprache ändern"),
                       "menu_update" to mapOf("fr" to "🔄 Vérifier les mises à jour", "en" to "🔄 Check for Updates", "es" to "🔄 Buscar actualizaciones", "pt" to "🔄 Verificar atualizações", "de" to "🔄 Nach Updates suchen"),
+                      "menu_converter" to mapOf("fr" to "🔄 Convertisseur", "en" to "🔄 Converter", "es" to "🔄 Convertidor", "pt" to "🔄 Conversor", "de" to "🔄 Konverter"),
                       "menu_about" to mapOf("fr" to "ℹ️ À propos (v2.1.0)", "en" to "ℹ️ About (v2.1.0)", "es" to "ℹ️ Acerca de (v2.1.0)", "pt" to "ℹ️ Sobre (v2.1.0)", "de" to "ℹ️ Über (v2.1.0)"),
                       "menu_bug" to mapOf("fr" to "🐞 Signaler un bug", "en" to "🐞 Report a bug", "es" to "🐞 Informar de un error", "pt" to "🐞 Reportar um erro", "de" to "🐞 Fehler melden"),
                       "bug_title" to mapOf("fr" to "Signaler un bug", "en" to "Report a bug", "es" to "Informar de un error", "pt" to "Reportar um erro", "de" to "Fehler melden"),
@@ -1501,7 +1502,7 @@ jobs:
                       dialogView.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
                   }
           
-                  addMenuOption("🔄 Convertisseur") {
+                  addMenuOption(tr("menu_converter")) {
                       dialog.dismiss()
                       startActivity(Intent(this, ConverterActivity::class.java))
                   }

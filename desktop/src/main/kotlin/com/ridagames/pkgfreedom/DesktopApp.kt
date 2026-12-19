@@ -46,7 +46,7 @@ class DesktopApp:Application(){
   val en=mapOf("app" to "⚡ PS PKG FREEDOM HUB","universe" to "UNIVERSE","menu" to "⚙️ MENU","source" to "1. SOURCE FILES (PKG / PARTS)","sourceSplit" to "1. SINGLE SOURCE FILE (.PKG)","pick" to "CHOOSE FILES","folder" to "CHOOSE A FOLDER","reverse" to "REVERSE PARTS ORDER","output" to "2. OUTPUT & PROCESSING","setOutput" to "SET OUTPUT LOCATION","merge" to "▶️ START MERGE","split" to "▶️ START SPLITTING","cancel" to "❌ CANCEL","security" to "3. SECURITY & CHECKSUM","verify" to "Integrity check after write","delete" to "Delete sources after success","hashHint" to "Paste control SHA-256 hash","copy" to "📋 Copy SHA-256","ready" to "Ready.","empty" to "NO FILES SELECTED","none" to "Output: —","modeSplit" to "📂 Switch to Splitter Mode","modeMerge" to "🔗 Switch to Merge Mode","universeMenu" to "🎨 Change Universe","lang" to "🌐 Change Language","update" to "🔄 Check for updates","bug" to "🐞 Report a bug","about" to "ℹ️ About (v2.1.0)")
   return (if(lang=="en")en else fr)[k]?:fr[k]?:k
  }
- override fun start(s:Stage){stage=s;s.title="PS PKG Freedom Hub — v2.1.0";s.icons.add(image("app_icon.png"));s.isResizable=false;s.isMaximized=false;s.isFullScreen=false;s.minWidth=430.0;s.maxWidth=430.0;s.minHeight=820.0;s.maxHeight=820.0;root=StackPane();root.prefWidth=430.0;root.prefHeight=820.0;build();s.scene=Scene(root,430.0,820.0);s.show();s.centerOnScreen()}
+ override fun start(s:Stage){stage=s;s.title="PS PKG Freedom Hub — v2.1.0";s.icons.add(image("app_icon.png"));s.isResizable=false;s.isMaximized=false;s.isFullScreen=false;s.minWidth=430.0;s.maxWidth=430.0;s.minHeight=820.0;s.maxHeight=820.0;s.setOnCloseRequest{cancelled.set(true);stopAll();Platform.exit()};Platform.setImplicitExit(true);root=StackPane();root.prefWidth=430.0;root.prefHeight=820.0;build();s.scene=Scene(root,430.0,820.0);s.show();s.centerOnScreen()}
  private fun asset(n:String)=javaClass.getResource("/assets/"+n)?.toExternalForm()
  private fun image(n:String)=asset(n)?.let{Image(it,true)}?:Image(ByteArrayInputStream(byteArrayOf()))
  private fun build(){
@@ -189,8 +189,8 @@ class DesktopApp:Application(){
  }
  private fun copyRange(input:FileChannel,out:FileChannel,start:Long,length:Long,update:(Long)->Unit){val b=ByteBuffer.allocateDirect(16*1024*1024);var pos=start;var done=0L;while(done<length){if(cancelled.get())throw InterruptedException("Annulé");b.clear();b.limit(min(b.capacity().toLong(),length-done).toInt());val n=input.read(b,pos);if(n<=0)error("Lecture source interrompue");b.flip();while(b.hasRemaining())out.write(b);pos+=n;done+=n;update(done)}}
  private fun validateParts(ps:List<Path>){val names=ps.map{it.fileName.toString()};val patterns=listOf(Regex("""^(.*)_([0-9]+)\.pkg$""",RegexOption.IGNORE_CASE),Regex("""^(.*)\.pkg\.([0-9]+)$""",RegexOption.IGNORE_CASE));for(re in patterns){val ms=names.map{re.matchEntire(it)};if(ms.all{it!=null}){if(ms.map{it!!.groupValues[1].lowercase(Locale.ROOT)}.distinct().size!=1)error("Les parties ne proviennent pas du même fichier.");val ids=ms.map{it!!.groupValues[2].toInt()};if(ids.firstOrNull()!=0)error("La première partie doit être la partie 00.");ids.forEachIndexed{i,v->if(i!=v)error("Partie manquante ou mal ordonnée.")};return}};if(names.any{n->patterns.any{it.matches(n)}})error("Noms de parties incompatibles ou parties manquantes.")}
- private fun sha(p:Path):String?=try{val d=MessageDigest.getInstance("SHA-256");Files.newInputStream(p).use{input->val b=ByteArray(1024*1024);while(true){val n=input.read(b);if(n<0)break;if(n>0)d.update(b,0,n)}};d.digest().joinToString(""){"%02x".format(it)}}catch(_:Exception){null}
- private fun shaCombined(ps:List<Path>):String{val d=MessageDigest.getInstance("SHA-256");val b=ByteArray(1024*1024);ps.forEach{p->Files.newInputStream(p).use{input->while(true){val n=input.read(b);if(n<0)break;if(n>0)d.update(b,0,n)}}};return d.digest().joinToString(""){"%02x".format(it)}}
+ private fun sha(p:Path):String?=try{val d=MessageDigest.getInstance("SHA-256");Files.newInputStream(p).use{input->val b=ByteArray(1024*1024);while(true){if(cancelled.get())throw InterruptedException("Annulé");val n=input.read(b);if(n<0)break;if(n>0)d.update(b,0,n)}};d.digest().joinToString(""){"%02x".format(it)}}catch(e:InterruptedException){throw e}catch(_:Exception){null}
+ private fun shaCombined(ps:List<Path>):String{val d=MessageDigest.getInstance("SHA-256");val b=ByteArray(1024*1024);ps.forEach{p->Files.newInputStream(p).use{input->while(true){if(cancelled.get())throw InterruptedException("Annulé");val n=input.read(b);if(n<0)break;if(n>0)d.update(b,0,n)}}};return d.digest().joinToString(""){"%02x".format(it)}}
  private fun shaRange(ch:FileChannel,start:Long,len:Long):String{val d=MessageDigest.getInstance("SHA-256");val b=ByteBuffer.allocate(1024*1024);var pos=start;var left=len;while(left>0){b.clear();b.limit(min(b.capacity().toLong(),left).toInt());val n=ch.read(b,pos);if(n<=0)error("Lecture source incomplète pendant le SHA-256");d.update(b.array(),0,n);pos+=n;left-=n};return d.digest().joinToString(""){"%02x".format(it)}}
  private fun suggestName(): String { if (files.isEmpty()) return "merged"; val f = ordered().first().fileName.toString(); val m = Regex("""^(.*?)[._\- ]?(?:part)?[._\- ]?(\d+)$""", RegexOption.IGNORE_CASE).find(f); return (m?.groupValues?.get(1)?.trimEnd('.', '_', '-') ?: f).removeSuffix(".pkg") }
  private fun natural(a:String,b:String):Int{val re=Regex("""(\d+|\D+)""");val x=re.findAll(a).map{it.value}.toList();val y=re.findAll(b).map{it.value}.toList();for(i in 0 until min(x.size,y.size)){val p=x[i];val q=y[i];val c=if(p.first().isDigit()&&q.first().isDigit()){val u=p.trimStart('0').ifEmpty{"0"};val v=q.trimStart('0').ifEmpty{"0"};if(u.length!=v.length)u.length-v.length else u.compareTo(v)}else p.compareTo(q,true);if(c!=0)return c};return x.size-y.size}
@@ -225,11 +225,13 @@ class DesktopApp:Application(){
   dialog.title = "PS PKG Freedom Hub"
   dialog.initOwner(stage)
   dialog.initModality(Modality.NONE)
+  dialog.dialogPane.buttonTypes.add(ButtonType.CANCEL)
   val panel = dialogPanel(if (lang == "en") "⚙️ MENU OPTIONS" else "⚙️ OPTIONS DU MENU")
   fun add(label: String, action: () -> Unit) {
-   panel.children.add(dialogButton(label) { dialog.close(); action() })
+   panel.children.add(dialogButton(label) { dialog.hide(); action() })
   }
-  add(if (mode == "MERGE") tr("modeSplit") else tr("modeMerge")) {
+  val switchLabel = if (mode == "SPLIT") tr("modeMerge") else tr("modeSplit")
+  add(switchLabel) {
    mode = if (mode == "MERGE") "SPLIT" else "MERGE"
    output = null
    build()
@@ -241,13 +243,15 @@ class DesktopApp:Application(){
   add(tr("about")) { message("PS PKG Freedom Hub Desktop v2.1.0") }
   dialog.dialogPane.content = panel
   dialog.dialogPane.style = "-fx-background-color:transparent;"
+  dialog.setOnShown { Platform.runLater { dialog.dialogPane.lookupButton(ButtonType.CANCEL)?.let { it.isVisible = false; it.isManaged = false } } }
   dialog.show()
  }
  private fun reportBug() {
   val dialog = Dialog<Unit>()
   dialog.title = tr("bug")
   dialog.initOwner(stage)
-  dialog.initModality(Modality.APPLICATION_MODAL)
+  dialog.initModality(Modality.NONE)
+  dialog.dialogPane.buttonTypes.add(ButtonType.CANCEL)
   val panel = dialogPanel(if (lang == "en") "🐞 REPORT A BUG" else "🐞 SIGNALER UN BUG")
   val c = skin()
   panel.children.add(Label(if (lang == "en") "PROBLEM DESCRIPTION" else "DESCRIPTION DU PROBLÈME").apply {
@@ -303,9 +307,10 @@ class DesktopApp:Application(){
    }
   }
   panel.children.add(send)
-  panel.children.add(dialogButton(if (lang == "en") "CANCEL" else "ANNULER") { dialog.close() })
+  panel.children.add(dialogButton(if (lang == "en") "CANCEL" else "ANNULER") { dialog.hide() })
   dialog.dialogPane.content = panel
   dialog.dialogPane.style = "-fx-background-color:transparent;"
+  dialog.setOnShown { Platform.runLater { dialog.dialogPane.lookupButton(ButtonType.CANCEL)?.let { it.isVisible = false; it.isManaged = false } } }
   dialog.show()
  }
  private fun sendBugReportDirect(description: String, screenshot: Path?, dialog: Dialog<Unit>, sendButton: Button, sendStatus: Label, resetForm: () -> Unit) {

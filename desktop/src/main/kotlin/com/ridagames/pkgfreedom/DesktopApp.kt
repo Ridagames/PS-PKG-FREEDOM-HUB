@@ -196,7 +196,166 @@ class DesktopApp:Application(){
  private fun natural(a:String,b:String):Int{val re=Regex("""(\d+|\D+)""");val x=re.findAll(a).map{it.value}.toList();val y=re.findAll(b).map{it.value}.toList();for(i in 0 until min(x.size,y.size)){val p=x[i];val q=y[i];val c=if(p.first().isDigit()&&q.first().isDigit()){val u=p.trimStart('0').ifEmpty{"0"};val v=q.trimStart('0').ifEmpty{"0"};if(u.length!=v.length)u.length-v.length else u.compareTo(v)}else p.compareTo(q,true);if(c!=0)return c};return x.size-y.size}
  private fun sizeText(n: Long): String { if (n <= 0) return "0 o"; val u = arrayOf("o", "Ko", "Mo", "Go", "To"); var v = n.toDouble(); var i = 0; while (v >= 1024 && i < u.lastIndex) { v /= 1024; i++ }; return if (i == 0) "$n o" else String.format(Locale.US, "%.2f %s", v, u[i]) }
  private fun copyHash(){val h=lastHash?:run{message("Aucun SHA-256 disponible.");return};val c=javafx.scene.input.ClipboardContent();c.putString(h);javafx.scene.input.Clipboard.getSystemClipboard().setContent(c);message("SHA-256 copié.")}
- private fun showMenu() { if (processing) { message("Traitement en cours !"); return }; val m = ContextMenu(); fun add(s: String, f: () -> Unit) { m.items.add(MenuItem(s).apply { setOnAction { f() } }) }; add(if (mode == "MERGE") tr("modeSplit") else tr("modeMerge")) { mode = if (mode == "MERGE") "SPLIT" else "MERGE"; output = null; build() }; add(tr("universeMenu")) { chooseTheme() }; add(tr("lang")) { chooseLanguage() }; add(tr("update")) { checkForUpdates() }; add(tr("bug")) { reportBug() }; add(tr("about")) { message("PS PKG Freedom Hub Desktop v2.1.0") }; m.show(menu, Side.BOTTOM, 0.0, 0.0) }
+ private fun dialogPanel(title: String): VBox {
+  val c = skin()
+  return VBox(10.0).apply {
+   padding = Insets(18.0)
+   prefWidth = 350.0
+   style = "-fx-background-color:\${c.bg};-fx-border-color:\${c.edge};-fx-border-width:2px;-fx-background-radius:10px;-fx-border-radius:10px;"
+   children.add(Label(title).apply {
+    style = "-fx-text-fill:\${c.primary};-fx-font-size:15px;-fx-font-weight:bold;-fx-padding:0 0 8px 0;"
+   })
+  }
+ }
+ private fun dialogButton(label: String, primary: Boolean = false, action: () -> Unit): Button {
+  val c = skin()
+  return Button(label).apply {
+   maxWidth = Double.MAX_VALUE
+   prefHeight = 42.0
+   style = if (primary)
+    "-fx-background-color:\${c.go.first};-fx-border-color:\${c.go.second};-fx-border-width:1.5px;-fx-background-radius:7px;-fx-border-radius:7px;-fx-text-fill:white;-fx-font-size:12px;-fx-font-weight:bold;"
+   else
+    "-fx-background-color:transparent;-fx-border-color:\${c.edge};-fx-border-width:1px;-fx-background-radius:7px;-fx-border-radius:7px;-fx-text-fill:white;-fx-font-size:12px;-fx-font-weight:bold;-fx-alignment:center-left;"
+   setOnAction { action() }
+  }
+ }
+ private fun showMenu() {
+  if (processing) { message("Traitement en cours !"); return }
+  val dialog = Dialog<Unit>()
+  dialog.title = "PS PKG Freedom Hub"
+  dialog.initOwner(stage)
+  dialog.initModality(Modality.APPLICATION_MODAL)
+  val panel = dialogPanel(if (lang == "en") "⚙️ MENU OPTIONS" else "⚙️ OPTIONS DU MENU")
+  fun add(label: String, action: () -> Unit) {
+   panel.children.add(dialogButton(label) { dialog.close(); action() })
+  }
+  add(if (mode == "MERGE") tr("modeSplit") else tr("modeMerge")) {
+   mode = if (mode == "MERGE") "SPLIT" else "MERGE"
+   output = null
+   build()
+  }
+  add(tr("universeMenu")) { chooseTheme() }
+  add(tr("lang")) { chooseLanguage() }
+  add(tr("update")) { checkForUpdates() }
+  add(tr("bug")) { reportBug() }
+  add(tr("about")) { message("PS PKG Freedom Hub Desktop v2.1.0") }
+  dialog.dialogPane.content = panel
+  dialog.dialogPane.style = "-fx-background-color:transparent;"
+  dialog.show()
+ }
+ private fun reportBug() {
+  val dialog = Dialog<Unit>()
+  dialog.title = tr("bug")
+  dialog.initOwner(stage)
+  dialog.initModality(Modality.APPLICATION_MODAL)
+  val panel = dialogPanel(if (lang == "en") "🐞 REPORT A BUG" else "🐞 SIGNALER UN BUG")
+  val c = skin()
+  panel.children.add(Label(if (lang == "en") "PROBLEM DESCRIPTION" else "DESCRIPTION DU PROBLÈME").apply {
+   style = "-fx-text-fill:\${c.secondary};-fx-font-family:monospace;-fx-font-size:10px;-fx-font-weight:bold;"
+  })
+  val description = TextArea().apply {
+   promptText = if (lang == "en") "Describe the problem…" else "Décris le problème rencontré…"
+   prefRowCount = 5
+   isWrapText = true
+   style = "-fx-control-inner-background:\${c.bg};-fx-text-fill:white;-fx-prompt-text-fill:\${c.dim};-fx-background-color:\${c.bg};-fx-border-color:\${c.edge};-fx-border-radius:6px;"
+  }
+  panel.children.add(description)
+  var screenshot: Path? = null
+  val screenshotLabel = Label(if (lang == "en") "No screenshot selected" else "Aucune capture sélectionnée").apply {
+   style = "-fx-text-fill:\${c.dim};-fx-font-size:10px;"
+   isWrapText = true
+  }
+  panel.children.add(dialogButton(if (lang == "en") "📎 Attach a screenshot" else "📎 Joindre une capture d’écran") {
+   val file = FileChooser().apply {
+    title = if (lang == "en") "Choose a screenshot" else "Choisir une capture d’écran"
+    extensionFilters.add(FileChooser.ExtensionFilter("Images", "*.png", "*.jpg", "*.jpeg", "*.webp"))
+   }.showOpenDialog(stage)
+   if (file != null) {
+    screenshot = file.toPath()
+    screenshotLabel.text = file.name
+   }
+  })
+  panel.children.add(screenshotLabel)
+  val send = dialogButton(if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT", true) {
+   val report = description.text.trim()
+   if (report.isBlank()) {
+    description.promptText = if (lang == "en") "Please describe the problem first." else "Décris d’abord le problème."
+    description.requestFocus()
+    return@dialogButton
+   }
+   val attachment = screenshot
+   if (attachment != null && Files.size(attachment) > 5L * 1024L * 1024L) {
+    message(if (lang == "en") "The screenshot must be 5 MB or smaller." else "La capture doit faire 5 Mo maximum.")
+    return@dialogButton
+   }
+   isDisable = true
+   text = if (lang == "en") "SENDING…" else "ENVOI EN COURS…"
+   sendBugReportDirect(report, attachment, dialog, this)
+  }
+  panel.children.add(send)
+  panel.children.add(dialogButton(if (lang == "en") "CANCEL" else "ANNULER") { dialog.close() })
+  dialog.dialogPane.content = panel
+  dialog.dialogPane.style = "-fx-background-color:transparent;"
+  dialog.show()
+ }
+ private fun sendBugReportDirect(description: String, screenshot: Path?, dialog: Dialog<Unit>, sendButton: Button) {
+  Thread {
+   try {
+    val diagnostics = buildString {
+     appendLine("Application : PS PKG Freedom Hub Desktop")
+     appendLine("Version : 2.1.0")
+     appendLine("Système : " + System.getProperty("os.name") + " " + System.getProperty("os.version"))
+     appendLine("Architecture : " + System.getProperty("os.arch"))
+     appendLine("Mode : " + mode)
+     appendLine("Univers : " + theme)
+     appendLine("Langue : " + lang)
+     appendLine("Java : " + System.getProperty("java.version"))
+    }
+    val imageBytes = screenshot?.let { Files.readAllBytes(it) } ?: ByteArray(0)
+    val mime = screenshot?.let {
+     when (it.fileName.toString().substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+      "png" -> "image/png"
+      "webp" -> "image/webp"
+      else -> "image/jpeg"
+     }
+    } ?: ""
+    val fileName = screenshot?.fileName?.toString() ?: ""
+    fun json(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
+    val payload = "{" +
+     "\"token\":" + json("RIDA_PKG_HUB_2026_PRIVATE_TOKEN") + "," +
+     "\"description\":" + json(description) + "," +
+     "\"diagnostics\":" + json(diagnostics) + "," +
+     "\"fileName\":" + json(fileName) + "," +
+     "\"mimeType\":" + json(mime) + "," +
+     "\"screenshotBase64\":" + json(java.util.Base64.getEncoder().encodeToString(imageBytes)) +
+     "}"
+    val client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(20)).followRedirects(HttpClient.Redirect.NORMAL).build()
+    val request = HttpRequest.newBuilder(URI("https://script.google.com/macros/s/AKfycbwmqwamqIUSd5eIpIHy8JBKOPk9pWzHgY1HnVl7qzyjU-6UvtpmKkLdlQu2zWYpMgo/exec"))
+     .timeout(java.time.Duration.ofSeconds(90))
+     .header("Accept", "text/plain")
+     .header("Content-Type", "application/json; charset=utf-8")
+     .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8)).build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+    val ok = response.statusCode() in 200..299 && response.body().trim().equals("OK", true)
+    Platform.runLater {
+     if (ok) {
+      dialog.close()
+      message(if (lang == "en") "Your bug report was sent successfully." else "Ton signalement a été envoyé avec succès.")
+     } else {
+      sendButton.isDisable = false
+      sendButton.text = if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT"
+      message((if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + (response.body().take(180).ifBlank { "HTTP " + response.statusCode() }))
+     }
+    }
+   } catch (e: Exception) {
+    Platform.runLater {
+     sendButton.isDisable = false
+     sendButton.text = if (lang == "en") "SEND REPORT" else "ENVOYER LE SIGNALEMENT"
+     message((if (lang == "en") "Sending failed: " else "Échec de l’envoi : ") + (e.message ?: e.javaClass.simpleName))
+    }
+   }
+  }.apply { isDaemon = true; name = "desktop-bug-report" }.start()
+ }
  private fun checkForUpdates() {
   if (processing) { message("Traitement en cours !"); return }
   status.text = if (lang == "en") "Checking for updates…" else "Recherche des mises à jour…"

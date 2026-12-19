@@ -2056,7 +2056,7 @@ class MainActivity : Activity() {
         }
     }
 
-        private fun extractPkgIcon(u: Uri): Bitmap? {
+    private fun extractPkgIcon(u: Uri): Bitmap? {
         val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
         val pngEnd = byteArrayOf(0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82.toByte())
         val maxImageBytes = 8 * 1024 * 1024
@@ -2187,7 +2187,7 @@ class MainActivity : Activity() {
             }
         } catch (_: Exception) { null }
     }
-private fun refresh() {
+    private fun refresh()
         if (!::listContainer.isInitialized) return
         listContainer.removeAllViews()
 

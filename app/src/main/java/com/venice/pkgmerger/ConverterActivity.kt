@@ -193,6 +193,10 @@ class ConverterActivity : Activity() {
         setContentView(rootFrame)
     }
 
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
     private fun openMainMenu() {
         if (busy) {
             toast("⚠️ Conversion en cours, veuillez patienter...")

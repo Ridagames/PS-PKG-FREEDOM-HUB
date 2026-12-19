@@ -16,7 +16,6 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.time.Duration
 import java.util.regex.Pattern
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -203,21 +202,29 @@ class DesktopApp:Application(){
   status.text = if (lang == "en") "Checking for updates…" else "Recherche des mises à jour…"
   Thread {
    try {
-    val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NORMAL).build()
+    val client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NORMAL).build()
     val api = URI("https://api.github.com/repos/Ridagames/PS-PKG-FREEDOM-HUB/releases")
-    val request = HttpRequest.newBuilder(api).timeout(Duration.ofSeconds(25)).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28").GET().build()
+    val request = HttpRequest.newBuilder(api).timeout(java.time.Duration.ofSeconds(25)).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28").GET().build()
     val response = client.send(request, HttpResponse.BodyHandlers.ofString())
     if (response.statusCode() !in 200..299) error("GitHub a répondu HTTP " + response.statusCode())
     val json = response.body()
-    val tagMatcher = Pattern.compile("\\"tag_name\\"\\s*:\\s*\\"desktop-v([^\\"]+)\\"").matcher(json)
+    val tagMatcher = Pattern.compile("""\"tag_name\"\\s*:\\s*\"desktop-v([^\"]+)\"""").matcher(json)
     if (!tagMatcher.find()) error(if (lang == "en") "No desktop release has been published yet." else "Aucune version Desktop n'a encore été publiée.")
     val remoteVersion = tagMatcher.group(1)
+    val currentVersion = System.getProperty("app.version", "2.1.0")
+    if (compareVersions(remoteVersion, currentVersion) <= 0) {
+     Platform.runLater {
+      status.text = if (lang == "en") "Application is up to date." else "Application à jour."
+      message(if (lang == "en") "You already have the latest desktop version ($currentVersion)." else "Tu possèdes déjà la dernière version Desktop ($currentVersion).")
+     }
+     return@Thread
+    }
     val assetsStart = json.indexOf("\\"assets\\"", tagMatcher.end())
     if (assetsStart < 0) error("Liste des téléchargements introuvable.")
     val assetsEnd = json.indexOf("]", assetsStart)
     if (assetsEnd < 0) error("Liste des téléchargements invalide.")
     val assetsJson = json.substring(assetsStart, assetsEnd + 1)
-    val assetMatcher = Pattern.compile("(?s)\\"name\\"\\s*:\\s*\\"([^\\"]+)\\".*?\\"browser_download_url\\"\\s*:\\s*\\"([^\\"]+)\\"").matcher(assetsJson)
+    val assetMatcher = Pattern.compile("""\"name\"\\s*:\\s*\"([^\"]+)\".*?\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"""").matcher(assetsJson)
     val assets = mutableMapOf<String, String>()
     while (assetMatcher.find()) assets[assetMatcher.group(1)] = assetMatcher.group(2)
     val os = System.getProperty("os.name").lowercase(Locale.ROOT)
@@ -232,7 +239,7 @@ class DesktopApp:Application(){
     val downloads = Paths.get(System.getProperty("user.home"), "Downloads")
     Files.createDirectories(downloads)
     val destination = downloads.resolve(selected.key)
-    val downloadRequest = HttpRequest.newBuilder(URI(selected.value)).timeout(Duration.ofMinutes(10)).header("User-Agent", "PS-PKG-Freedom-Hub").GET().build()
+    val downloadRequest = HttpRequest.newBuilder(URI(selected.value)).timeout(java.time.Duration.ofMinutes(10)).header("User-Agent", "PS-PKG-Freedom-Hub").GET().build()
     val downloadResponse = client.send(downloadRequest, HttpResponse.BodyHandlers.ofFile(destination))
     if (downloadResponse.statusCode() !in 200..299) { Files.deleteIfExists(destination); error("Téléchargement impossible : HTTP " + downloadResponse.statusCode()) }
     Platform.runLater {
@@ -247,6 +254,16 @@ class DesktopApp:Application(){
     }
    }
   }.apply { isDaemon = true; name = "desktop-update-check" }.start()
+ }
+ private fun compareVersions(a: String, b: String): Int {
+  val left = a.split(".", "-", "+").map { it.toLongOrNull() ?: 0L }
+  val right = b.split(".", "-", "+").map { it.toLongOrNull() ?: 0L }
+  for (i in 0 until maxOf(left.size, right.size)) {
+   val x = left.getOrElse(i) { 0L }
+   val y = right.getOrElse(i) { 0L }
+   if (x != y) return x.compareTo(y)
+  }
+  return 0
  }
  private fun chooseTheme(){val labels=arrayOf("🔵 Sombre Classique","⚡ Fortnite Battle Royale","🪓 God of War Ragnarök");val keys=arrayOf("CLASSIC","FORTNITE","GOW");ChoiceDialog(labels[keys.indexOf(theme).coerceAtLeast(0)],*labels).apply{title="Univers gaming";headerText="🌟 CHOISIS TON UNIVERS GAMING"}.showAndWait().ifPresent{theme=keys[labels.indexOf(it)];build()}}
  private fun chooseLanguage(){val labels=arrayOf("Français","English","Español","Português","Deutsch");val keys=arrayOf("fr","en","es","pt","de");ChoiceDialog(labels[keys.indexOf(lang).coerceAtLeast(0)],*labels).apply{title="Langue / Language"}.showAndWait().ifPresent{lang=keys[labels.indexOf(it)];build()}}

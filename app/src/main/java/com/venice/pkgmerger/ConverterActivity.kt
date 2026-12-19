@@ -143,7 +143,7 @@ class ConverterActivity : Activity() {
 
         addSection(root, "1. SOURCE")
         val sourceCard = createCard(root)
-        chooseFileButton = customButton("📄  CHOISIR UN FICHIER", theme.pick.first, theme.pick.second, 1) { pickFile() }
+        chooseFileButton = customButton("CHOISIR LES FICHIERS", theme.pick.first, theme.pick.second, 1) { pickFile() }
         sourceCard.addView(chooseFileButton, lp())
         chooseFolderButton = customButton("📁  CHOISIR UN DOSSIER COMPLET", theme.folder.first, theme.folder.second, 2) { pickSourceFolder() }
         sourceCard.addView(chooseFolderButton, lp())
@@ -749,6 +749,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
     override fun onDestroy() {
         worker.shutdownNow()
+        runCatching { clickPlayer?.release() }
+        clickPlayer = null
         super.onDestroy()
     }
 

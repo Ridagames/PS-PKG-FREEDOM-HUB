@@ -2056,18 +2056,44 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun extractPkgIcon(u: Uri): Bitmap? {
-        val signature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
-        val endMarker = byteArrayOf(0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82.toByte())
+        private fun extractPkgIcon(u: Uri): Bitmap? {
+        val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val pngEnd = byteArrayOf(0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82.toByte())
+        val maxImageBytes = 8 * 1024 * 1024
+
+        fun decodeCandidate(bytes: ByteArray): Bitmap? {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 ||
+                bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L
+            ) return null
+
+            val options = BitmapFactory.Options()
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
+            options.inSampleSize = sample
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        }
+
         return try {
             contentResolver.openInputStream(u)?.use { input ->
                 val buffer = ByteArray(64 * 1024)
-                val rolling = ByteArray(signature.size)
-                val tail = ByteArray(endMarker.size)
-                var rollingCount = 0
+                val window = ByteArray(12)
+                val tail = ByteArray(12)
+                var windowCount = 0
                 var tailCount = 0
-                var png: ByteArrayOutputStream? = null
-                val maxPngBytes = 8 * 1024 * 1024
+                var capture: ByteArrayOutputStream? = null
+                var format = ""
+                var expectedLength = -1
+
+                fun hasSuffix(vararg values: Int): Boolean {
+                    if (windowCount < values.size) return false
+                    val offset = windowCount - values.size
+                    for (i in values.indices) {
+                        if ((window[offset + i].toInt() and 0xFF) != values[i]) return false
+                    }
+                    return true
+                }
 
                 while (true) {
                     val n = input.read(buffer)
@@ -2075,48 +2101,84 @@ class MainActivity : Activity() {
                     if (n == 0) continue
 
                     for (i in 0 until n) {
-                        val b = buffer[i]
-                        val capture = png
-                        if (capture == null) {
-                            if (rollingCount < signature.size) rolling[rollingCount++] = b
+                        val value = buffer[i]
+                        val activeCapture = capture
+                        if (activeCapture != null) {
+                            activeCapture.write(value.toInt() and 0xFF)
+                            if (tailCount < tail.size) tail[tailCount++] = value
                             else {
-                                System.arraycopy(rolling, 1, rolling, 0, signature.size - 1)
-                                rolling[signature.size - 1] = b
+                                System.arraycopy(tail, 1, tail, 0, tail.size - 1)
+                                tail[tail.size - 1] = value
                             }
-                            if (rollingCount == signature.size && rolling.contentEquals(signature)) {
-                                png = ByteArrayOutputStream()
-                                png.write(signature)
+
+                            val complete = when (format) {
+                                "PNG" -> tailCount == pngEnd.size && tail.contentEquals(pngEnd)
+                                "JPEG" -> tailCount >= 2 &&
+                                    (tail[tailCount - 2].toInt() and 0xFF) == 0xFF &&
+                                    (tail[tailCount - 1].toInt() and 0xFF) == 0xD9
+                                "WEBP" -> expectedLength > 0 && activeCapture.size() >= expectedLength
+                                else -> false
+                            }
+
+                            if (complete) {
+                                decodeCandidate(activeCapture.toByteArray())?.let { return@use it }
+                                capture = null
+                                format = ""
+                                expectedLength = -1
+                                windowCount = 0
+                                tailCount = 0
+                            } else if (activeCapture.size() > maxImageBytes) {
+                                capture = null
+                                format = ""
+                                expectedLength = -1
+                                windowCount = 0
                                 tailCount = 0
                             }
                         } else {
-                            capture.write(b.toInt() and 0xFF)
-                            if (tailCount < endMarker.size) tail[tailCount++] = b
+                            if (windowCount < window.size) window[windowCount++] = value
                             else {
-                                System.arraycopy(tail, 1, tail, 0, endMarker.size - 1)
-                                tail[endMarker.size - 1] = b
+                                System.arraycopy(window, 1, window, 0, window.size - 1)
+                                window[window.size - 1] = value
                             }
 
-                            if (tailCount == endMarker.size && tail.contentEquals(endMarker)) {
-                                val bytes = capture.toByteArray()
-                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                                if (bounds.outWidth in 48..8192 && bounds.outHeight in 48..8192 &&
-                                    bounds.outWidth.toLong() * bounds.outHeight.toLong() <= 16_000_000L
-                                ) {
-                                    val options = BitmapFactory.Options()
-                                    var sample = 1
-                                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
-                                    options.inSampleSize = sample
-                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let { return@use it }
+                            when {
+                                windowCount >= pngSignature.size &&
+                                    hasSuffix(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> {
+                                    capture = ByteArrayOutputStream().apply { write(pngSignature) }
+                                    format = "PNG"
+                                    tailCount = 0
                                 }
-                                png = null
-                                rollingCount = 0
-                                tailCount = 0
-                            } else if (capture.size() > maxPngBytes) {
-                                // Ignore oversized/corrupt PNG candidates and keep scanning the package.
-                                png = null
-                                rollingCount = 0
-                                tailCount = 0
+                                hasSuffix(0xFF, 0xD8, 0xFF) -> {
+                                    val header = window.copyOfRange(windowCount - 3, windowCount)
+                                    capture = ByteArrayOutputStream().apply { write(header) }
+                                    format = "JPEG"
+                                    tailCount = 0
+                                }
+                                windowCount >= 12 && hasSuffix(0x52, 0x49, 0x46, 0x46,
+                                    window[windowCount - 8].toInt() and 0xFF,
+                                    window[windowCount - 7].toInt() and 0xFF,
+                                    window[windowCount - 6].toInt() and 0xFF,
+                                    window[windowCount - 5].toInt() and 0xFF,
+                                    0x57, 0x45, 0x42, 0x50) -> {
+                                    val header = window.copyOfRange(windowCount - 12, windowCount)
+                                    val riffSize = (header[4].toLong() and 0xFF) or
+                                        ((header[5].toLong() and 0xFF) shl 8) or
+                                        ((header[6].toLong() and 0xFF) shl 16) or
+                                        ((header[7].toLong() and 0xFF) shl 24)
+                                    val totalLength = riffSize + 8
+                                    if (totalLength in 12..maxImageBytes.toLong()) {
+                                        capture = ByteArrayOutputStream().apply { write(header) }
+                                        format = "WEBP"
+                                        expectedLength = totalLength.toInt()
+                                        tailCount = 0
+                                        if (expectedLength == 12) {
+                                            decodeCandidate(header)?.let { return@use it }
+                                            capture = null
+                                            format = ""
+                                            expectedLength = -1
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2125,7 +2187,7 @@ class MainActivity : Activity() {
             }
         } catch (_: Exception) { null }
     }
-    private fun refresh() {
+private fun refresh() {
         if (!::listContainer.isInitialized) return
         listContainer.removeAllViews()
 

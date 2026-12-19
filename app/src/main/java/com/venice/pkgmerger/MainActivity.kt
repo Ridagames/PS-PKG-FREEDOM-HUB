@@ -2299,6 +2299,7 @@ class MainActivity : Activity() {
             toast("En-tête PKG PS3/PS4/PS5 non reconnu.")
             return
         }
+        val verify = verify
         processing = true
         cancelled = false
         goBtnLayout.isEnabled = false
@@ -2366,7 +2367,7 @@ class MainActivity : Activity() {
                             }
                             if (cancelled) throw InterruptedException("Découpage annulé")
                             if (partWritten != targetSize) throw IllegalStateException("Taille incorrecte pour $partName")
-                            if (verifyBox.isChecked) {
+                            if (verify) {
                                 val expected = computeChannelRangeSha256(channel, partStart, partWritten)
                                 val actual = computeSha256(part.uri)
                                     ?: throw IllegalStateException("Relecture impossible pour $partName")
@@ -2382,7 +2383,7 @@ class MainActivity : Activity() {
                         if (written != total) throw IllegalStateException("Découpage incomplet : $written / $total octets")
                     }
                 }
-                if (verifyBox.isChecked) sourceHash = computeSha256(sourceUri)
+                if (verify) sourceHash = computeSha256(sourceUri)
                     ?: throw IllegalStateException("Calcul du SHA-256 source impossible")
                 success = true
             } catch (e: Exception) {
@@ -2407,10 +2408,43 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun validateNumberedParts(list: List<Uri>) {
+        val namesInOrder = list.map { getFileName(it) }
+        val patterns = listOf(
+            Regex("""^(.*)_([0-9]+)\.pkg$""", RegexOption.IGNORE_CASE),
+            Regex("""^(.*)\.pkg\.([0-9]+)$""", RegexOption.IGNORE_CASE)
+        )
+        for (pattern in patterns) {
+            val matches = namesInOrder.map { pattern.matchEntire(it) }
+            if (matches.all { it != null }) {
+                val prefixes = matches.map { it!!.groupValues[1].lowercase(Locale.ROOT) }.distinct()
+                if (prefixes.size != 1) throw IllegalStateException("Les parties sélectionnées ne proviennent pas du même fichier.")
+                val indices = matches.map { it!!.groupValues[2].toLongOrNull()
+                    ?: throw IllegalStateException("Numérotation de partie invalide.") }
+                if (indices.firstOrNull() != 0L) throw IllegalStateException("La première partie doit être la partie 00.")
+                for (i in indices.indices) {
+                    if (indices[i] != i.toLong()) {
+                        throw IllegalStateException("Partie manquante ou mal ordonnée : ${namesInOrder.getOrNull(i) ?: "?"}. Sélectionne toutes les parties dans l'ordre.")
+                    }
+                }
+                return
+            }
+        }
+        if (namesInOrder.any { name -> patterns.any { it.matches(name) } }) {
+            throw IllegalStateException("Les noms des parties sont incompatibles ou certaines parties manquent.")
+        }
+    }
+
     private fun mergePkg() {
         val out = output ?: return
         val list = order().map { uris[it] }
         if (list.isEmpty()) return
+        try {
+            validateNumberedParts(list)
+        } catch (e: Exception) {
+            toast(e.message ?: "Séquence de parties invalide.")
+            return
+        }
         if (list.any { it == out }) { toast("Le fichier de sortie ne peut pas être une source."); return }
         if (!analyzePkg(list.first()).valid) {
             toast("La première partie ne possède pas un en-tête PKG PS3/PS4/PS5 reconnu.")
@@ -2443,7 +2477,7 @@ class MainActivity : Activity() {
                     ui.post { statusView.text = "Calcul du SHA-256 des sources…" }
                     computeCombinedSha256(list)
                 } else null
-                val outPfd = contentResolver.openFileDescriptor(out, "w")
+                val outPfd = contentResolver.openFileDescriptor(out, "rwt")
                     ?: throw IllegalStateException("Ouverture de la sortie impossible")
                 outPfd.use { pfdOut ->
                     FileOutputStream(pfdOut.fileDescriptor).use { outputStream ->
@@ -2503,7 +2537,9 @@ class MainActivity : Activity() {
                 success = true
             } catch (e: Exception) {
                 failure = e.message ?: e.javaClass.simpleName
-                try { contentResolver.openFileDescriptor(out, "w")?.close() } catch (_: Exception) {}
+                try { DocumentsContract.deleteDocument(contentResolver, out) } catch (_: Exception) {
+                    try { DocumentFile.fromSingleUri(this, out)?.delete() } catch (_: Exception) {}
+                }
             }
             ui.post {
                 processing = false

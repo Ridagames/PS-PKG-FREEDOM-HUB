@@ -51,6 +51,11 @@ jobs:
           git clone https://github.com/quer3q/ps5-dump-forge.git native/ps5-dump-forge
           git -C native/ps5-dump-forge checkout 5fd2ce865fcf6d51f1f29f46b57d57fd22a94c70
 
+          # Android SAF works with bounded buffers: avoid the desktop 64 MiB staging windows.
+          REMOTE_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-core/src/remote.rs
+          sed -i 's/const WINDOW_MAX: usize = 64 << 20;/const WINDOW_MAX: usize = 4 << 20;/' "$REMOTE_FILE"
+          sed -i 's/const WRITE_CHUNK: usize = 64 << 20;/const WRITE_CHUNK: usize = 4 << 20;/' "$REMOTE_FILE"
+
           # Le pont Android est ajouté au workspace amont pour réutiliser son Cargo.lock.
           cp -R native/ps5-engine native/ps5-dump-forge/android-bridge
           python3 - <<'PY'

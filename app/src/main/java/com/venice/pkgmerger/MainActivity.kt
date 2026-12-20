@@ -704,6 +704,12 @@ class MainActivity : Activity() {
                 intent.removeExtra("open_main_menu")
             }
         }
+        if (intent.getBooleanExtra("open_bug_report", false)) {
+            ui.post { showBugReportDialog(); intent.removeExtra("open_bug_report") }
+        }
+        if (intent.getBooleanExtra("open_update_check", false)) {
+            ui.post { checkForUpdates(); intent.removeExtra("open_update_check") }
+        }
     }
 
     override fun onPause() {

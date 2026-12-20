@@ -1623,7 +1623,14 @@ class MainActivity : Activity() {
 
     private fun showThemeDialog() {
         val cfg = getThemeConfig(currentTheme)
-        HubSharedMenu.showUniversePicker(this, cfg.card, cfg.border, cfg.primaryText, currentTheme) { selected ->
+        HubSharedMenu.showUniversePicker(
+            activity = this,
+            cardColor = cfg.card,
+            borderColor = cfg.border,
+            primaryColor = cfg.primaryText,
+            currentTheme = currentTheme,
+            currentLanguage = currentLang
+        ) { selected ->
             if (selected != currentTheme) {
                 try { musicPlayer?.stop(); musicPlayer?.release() } catch (_: Exception) {}
                 musicPlayer = null

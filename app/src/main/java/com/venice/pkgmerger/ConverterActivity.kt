@@ -725,8 +725,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         return try {
             contentResolver.openInputStream(u)?.use { input ->
                 val buffer = ByteArray(64 * 1024)
-                val maxScanBytes = 128L * 1024L * 1024L
-                var scannedBytes = 0L
                 val window = ByteArray(12)
                 val tail = ByteArray(12)
                 var windowCount = 0
@@ -744,12 +742,11 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     return true
                 }
 
-                while (scannedBytes < maxScanBytes) {
-                    val requestSize = minOf(buffer.size.toLong(), maxScanBytes - scannedBytes).toInt()
-                    val n = input.read(buffer, 0, requestSize)
+                // Parcourt le PKG entier, sans limite de taille ni troncature.
+                while (true) {
+                    val n = input.read(buffer)
                     if (n < 0) break
                     if (n == 0) continue
-                    scannedBytes += n
 
                     for (i in 0 until n) {
                         val value = buffer[i]

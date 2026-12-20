@@ -1579,7 +1579,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     override fun onDestroy() {
         // Le traitement reste actif si l'écran disparaît, comme Fusion et Splitter.
         converterScreenVisible = false
-        getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
+        // Le cycle de redémarrage peut déjà avoir réactivé le convertisseur
+        // dans la nouvelle instance : ne pas écraser cet état ici.
         universeHandler.removeCallbacksAndMessages(null)
         universeVideo?.stopPlayback()
         universeBus?.animate()?.cancel()

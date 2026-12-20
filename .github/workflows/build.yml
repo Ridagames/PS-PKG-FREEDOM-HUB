@@ -149,6 +149,201 @@ jobs:
           path.write_text(source)
           PY
 
+      # PS4 writer: sortie SAF distante et vérification sans copie locale.
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("native/ps5-dump-forge")
+
+          writer = root / "vendor/ps5upload-fpkg/src/ps4_pkg_write.rs"
+          s = writer.read_text()
+          def rep(old, new, label):
+              global s
+              if old not in s:
+                  raise SystemExit("Patch PS4 writer introuvable : " + label)
+              s = s.replace(old, new, 1)
+          rep("fn write_at(out: &mut File, at: u64, data: &[u8]) -> Result<()> {",
+              "fn write_at(out: &mut dyn crate::PkgOut, at: u64, data: &[u8]) -> Result<()> {", "write_at")
+          rep("fn read_at(out: &mut File, at: u64, buf: &mut [u8]) -> Result<()> {",
+              "fn read_at(out: &mut dyn crate::PkgOut, at: u64, buf: &mut [u8]) -> Result<()> {", "read_at")
+          rep("    out: &mut File,\n    options: &Options,",
+              "    out: &mut dyn crate::PkgOut,\n    options: &Options,", "writer signature")
+          rep("    out.set_len(header.package_size)?;",
+              "    if header.package_size == 0 { return format_err(\"empty PS4 package size\"); }\n    out.seek(SeekFrom::Start(header.package_size - 1))?;\n    out.write_all(&[0])?;", "remote length")
+          rep("    out.sync_all()?;", "    out.sync_out()?;", "remote sync")
+          rep("    out: &mut File,\n    offset: u64,",
+              "    out: &mut dyn crate::PkgOut,\n    offset: u64,", "outer writer")
+
+          old = '''pub fn read_back(
+              path: &std::path::Path,
+              written: &Written,
+              progress: &mut dyn FnMut(u64, u64),
+              cancel: &AtomicBool,
+          ) -> Result<()> {
+              let file = File::open(path)?;
+              let len = file.metadata()?.len();
+              let mut p = crate::ps4_pkg::Ps4Package::open(
+                  Box::new(file),
+                  len,
+                  DEFAULT_PASSCODE,
+                  path.display().to_string(),
+              )
+              .map_err(|e| Error::Format(format!("the package could not be read back: {e}")))?;'''
+          new = '''pub fn read_back(
+              path: &std::path::Path,
+              written: &Written,
+              progress: &mut dyn FnMut(u64, u64),
+              cancel: &AtomicBool,
+          ) -> Result<()> {
+              let file = File::open(path)?;
+              let len = file.metadata()?.len();
+              read_back_reader(Box::new(file), len, path.display().to_string(), written, progress, cancel)
+          }
+
+          pub fn read_back_reader(
+              reader: Box<dyn crate::ReadSeek>,
+              len: u64,
+              label: String,
+              written: &Written,
+              progress: &mut dyn FnMut(u64, u64),
+              cancel: &AtomicBool,
+          ) -> Result<()> {
+              let mut p = crate::ps4_pkg::Ps4Package::open(
+                  reader, len, DEFAULT_PASSCODE, label,
+              )
+              .map_err(|e| Error::Format(format!("the package could not be read back: {e}")))?;'''
+          rep(old, new, "reader-based readback")
+          writer.write_text(s)
+
+          ps4 = root / "crates/ps5-dump-forge-core/src/ps4.rs"
+          s = ps4.read_text()
+          marker = 'pub(crate) const OPTIONS: &str = "a PS4 game takes no LZ4 or zstd pack, backport, AMPR runtime, metadata, DLC package or DLC strip option";'
+          if marker not in s:
+              raise SystemExit("PS4 adapter insertion point not found")
+          adapters = r'''
+
+          enum Ps4Part {
+              Local(crate::finalize::Part),
+              Peer(crate::remote::RemotePart),
+          }
+          impl Ps4Part {
+              fn path(&self) -> &Path {
+                  match self { Self::Local(p) => p.path(), Self::Peer(p) => p.path() }
+              }
+              fn publish(self, output: &Path) -> anyhow::Result<()> {
+                  match self { Self::Local(p) => p.publish(output), Self::Peer(p) => p.publish(output) }
+              }
+          }
+          enum Ps4Handle {
+              Local(std::fs::File),
+              Peer(crate::remote::RemotePkgOut),
+          }
+          impl Ps4Handle {
+              fn pkg(&mut self) -> &mut dyn ps5upload_fpkg::PkgOut {
+                  match self { Self::Local(f) => f, Self::Peer(p) => p }
+              }
+              fn len(&self) -> anyhow::Result<u64> {
+                  use ps5upload_fpkg::PkgOut;
+                  Ok(match self { Self::Local(f) => f.metadata()?.len(), Self::Peer(p) => p.out_len()? })
+              }
+              fn reader(&self) -> anyhow::Result<Box<dyn ps5upload_fpkg::ReadSeek>> {
+                  use ps5upload_fpkg::PkgOut;
+                  Ok(match self { Self::Local(f) => Box::new(f.try_clone()?), Self::Peer(p) => Box::new(p.try_clone_out()?) })
+              }
+              fn finish(self) -> anyhow::Result<()> {
+                  if let Self::Peer(p) = self { p.finish().context("syncing remote PS4 package")?; }
+                  Ok(())
+              }
+          }
+          '''
+          s = s.replace(marker, marker + adapters, 1)
+
+          old = '''    if crate::remote::is_remote(out) {
+              return Err(preflight_failed(vec![
+                  "a PS4 package is written on this device".into(),
+              ]));
+          }
+          ctx.progress("preflight", 1, 1);'''
+          new = '''    let remote_out = crate::remote::is_remote(out);
+          ctx.progress("preflight", 1, 1);'''
+          if old not in s: raise SystemExit("PS4 local-only refusal not found")
+          s = s.replace(old, new, 1)
+
+          old = "    let checked = preflight::destination(dir, room, size, ctx.cancel);"
+          new = '''    let checked = if remote_out {
+              crate::remote::destination(dir, room)
+          } else {
+              preflight::destination(dir, room, size, ctx.cancel)
+          };'''
+          if old not in s: raise SystemExit("PS4 destination preflight not found")
+          s = s.replace(old, new, 1)
+
+          start = s.index("    // No shadowing:")
+          end_marker = '    .map_err(|e| anyhow::anyhow!("reading the PS4 package back: {e}"))?;'
+          end = s.index(end_marker, start) + len(end_marker)
+          replacement = r'''    let part_path = crate::finalize::part_path(out, ctx.job);
+              let (mut part, mut file) = if remote_out {
+                  let (part, pkg) = crate::remote::RemotePkgOut::create(&part_path)?;
+                  (Ps4Part::Peer(part), Ps4Handle::Peer(pkg))
+              } else {
+                  let (part, file) = crate::finalize::Part::create_file(&part_path)?;
+                  (Ps4Part::Local(part), Ps4Handle::Local(file))
+              };
+              #[cfg(target_os = "freebsd")]
+              if let (Ps4Part::Local(part), Some(dest)) = (&mut part, &checked.dest) {
+                  part.set_dest(dest);
+              }
+              let image = std::cell::Cell::new(0u64);
+              let written = write::write(
+                  tree.as_mut(),
+                  file.pkg(),
+                  &write::Options::default(),
+                  &mut |step, done, of| match step {
+                      write::Step::Write => { image.set(of); ctx.progress("compress", done, of); }
+                      write::Step::Hash => ctx.progress("write", done, of),
+                  },
+                  ctx.cancel,
+              ).map_err(|e| anyhow::anyhow!("writing the PS4 package: {e}"))?;
+              ctx.log(format!("PS4 package: {}", written.content_id));
+              let len = file.len()?;
+              let reader = file.reader()?;
+              file.finish()?;
+              ctx.check()?;
+              write::read_back_reader(
+                  reader, len, part.path().display().to_string(), &written,
+                  &mut |done, of| ctx.progress("verify", done, of), ctx.cancel,
+              ).map_err(|e| anyhow::anyhow!("reading the PS4 package back: {e}"))?;'''
+          s = s[:start] + replacement + s[end:]
+
+          old = '''        if let Some(backup) = part.replace(out)? {
+                  ctx.log(format!(
+                      "in place: the original package is still at {}; delete it once the new one works",
+                      backup.display()
+                  ));
+              }
+              checks.push(format!("replaced {} with the verified copy", out.display()));
+          } else {
+              part.publish(out)?;
+              checks.push(format!("published {}", out.display()));
+          }'''
+          new = '''        let Ps4Part::Local(part) = part else {
+                  anyhow::bail!("a remote PS4 package cannot be replaced in place");
+              };
+              if let Some(backup) = part.replace(out)? {
+                  ctx.log(format!(
+                      "in place: the original package is still at {}; delete it once the new one works",
+                      backup.display()
+                  ));
+              }
+              checks.push(format!("replaced {} with the verified copy", out.display()));
+          } else {
+              part.publish(out)?;
+              checks.push(format!("published {}", out.display()));
+          }'''
+          if old not in s: raise SystemExit("PS4 publish block not found")
+          s = s.replace(old, new, 1)
+          ps4.write_text(s)
+          PY
+
       - name: Compiler Dump Forge pour Android ARM64
         working-directory: native/ps5-dump-forge/android-bridge
         run: |

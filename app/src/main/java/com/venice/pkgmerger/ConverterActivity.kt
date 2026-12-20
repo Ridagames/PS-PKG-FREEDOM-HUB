@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.StatFs
 import android.media.MediaPlayer
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -59,7 +60,8 @@ open class ConverterActivity : Activity() {
     private var sourceName = ""
     private var targetFormat = "ffpfsc"
     private var innerFormat = "exfat"
-    private var busy = false
+    @Volatile private var busy = false
+    @Volatile private var cancelRequested = false
     private var lastConverterNotifTime = 0L
     private var converterScreenVisible = false
 
@@ -81,6 +83,7 @@ open class ConverterActivity : Activity() {
     private lateinit var statusLabel: TextView
     private lateinit var progress: ProgressBar
     private lateinit var startButton: View
+    private lateinit var cancelConversionButton: View
     private lateinit var chooseFileButton: View
     private lateinit var chooseFolderButton: View
     private lateinit var chooseDestinationButton: View
@@ -394,6 +397,22 @@ open class ConverterActivity : Activity() {
         actionCard.addView(statusLabel)
         startButton = customButton(tr("start_conversion"), theme.action.first, theme.action.second, 0) { startConversion() }
         actionCard.addView(startButton, lp())
+        cancelConversionButton = TextView(this).apply {
+            text = "✖  ${tr("cancel")}"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(theme.cancel.first))
+                cornerRadius = dp(7).toFloat()
+                setStroke(dp(2), Color.parseColor(theme.cancel.second))
+            }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            visibility = View.GONE
+            setOnClickListener { cancelConversion() }
+        }
+        actionCard.addView(cancelConversionButton, lp())
 
         root.addView(TextView(this).apply {
             text = tr("version")

@@ -96,9 +96,11 @@ open class ConverterActivity : Activity() {
         theme = resolveTheme(currentTheme)
         converterScreenVisible = true
         prefs.edit().putBoolean("converter_active", true).apply()
-        buildScreen()
+        if (sourceUri != null) rebuildForUniverseChange() else {
+            buildScreen()
+            scheduleUniverseBus()
+        }
         (this as? MainActivity)?.setConverterScreenMediaVisible(true)
-        scheduleUniverseBus()
     }
 
     protected fun isConverterScreenVisible(): Boolean = converterScreenVisible
@@ -108,9 +110,14 @@ open class ConverterActivity : Activity() {
         converterScreenVisible = false
         getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
         universeHandler.removeCallbacksAndMessages(null)
-        universeVideo?.pause()
+        runCatching { universeVideo?.stopPlayback() }
+        universeVideo = null
         universeBus?.animate()?.cancel()
+        universeBus?.clearAnimation()
         universeBus?.visibility = View.GONE
+        universeBus = null
+        runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
+        universeBusPlayer = null
         coverGlowAnimator?.cancel()
         coverGlowAnimator = null
         (this as? MainActivity)?.returnFromConverterScreen()

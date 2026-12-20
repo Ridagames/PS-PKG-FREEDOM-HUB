@@ -97,7 +97,7 @@ open class ConverterActivity : Activity() {
         converterScreenVisible = true
         prefs.edit().putBoolean("converter_active", true).apply()
         buildScreen()
-        MainActivity.setConverterMediaVisible(true)
+        (this as? MainActivity)?.setConverterScreenMediaVisible(true)
         scheduleUniverseBus()
     }
 
@@ -517,7 +517,7 @@ open class ConverterActivity : Activity() {
         super.onStart()
         if (converterScreenVisible) {
             getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", true).apply()
-            MainActivity.setConverterMediaVisible(true)
+            (this as? MainActivity)?.setConverterScreenMediaVisible(true)
             scheduleUniverseBus()
         }
     }
@@ -623,7 +623,7 @@ open class ConverterActivity : Activity() {
             if (selected != currentTheme) {
                 currentTheme = selected
                 getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("theme", selected).apply()
-                MainActivity.applyThemeFromConverter(selected)
+                (this as? MainActivity)?.applyThemeFromConverterInSameActivity(selected)
                 theme = resolveTheme(selected)
                 rebuildForUniverseChange()
                 toast(tr("universe_changed") + selected)

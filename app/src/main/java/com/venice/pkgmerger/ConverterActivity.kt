@@ -634,11 +634,25 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 sourceName = DocumentFile.fromTreeUri(this, uri)?.name ?: "Dossier source"
                 selectedSourceIsPkg = false
-                sourceCover.visibility = View.GONE
+                sourceCover.visibility = View.VISIBLE
+                sourceCover.setImageDrawable(null)
                 sourceLabel.text = "Dossier complet : $sourceName"
                 chooseDestinationButton.isEnabled = true
                 chooseDestinationButton.alpha = 1f
-                statusLabel.text = "Dossier source prêt."
+                statusLabel.text = "Recherche de la jaquette du dump…"
+                worker.execute {
+                    val bitmap = findFolderCover(uri)
+                    runOnUiThread {
+                        if (sourceUri == uri && bitmap != null) {
+                            sourceCover.setImageBitmap(bitmap)
+                            sourceCover.background = null
+                            statusLabel.text = "Jaquette du dump détectée."
+                        } else if (sourceUri == uri) {
+                            sourceCover.visibility = View.GONE
+                            statusLabel.text = "Dossier source prêt. Aucune jaquette trouvée."
+                        }
+                    }
+                }
             }
             REQUEST_DESTINATION -> {
                 destinationUri = uri
@@ -778,6 +792,21 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 FileOutputStream(output).use { stream -> input.copyTo(stream) }
             } ?: error("Lecture impossible : $name")
         }
+    }
+
+    private fun findFolderCover(treeUri: Uri): Bitmap? {
+        fun scan(folder: DocumentFile): Bitmap? {
+            for (child in folder.listFiles()) {
+                if (child.isDirectory) {
+                    val found = scan(child)
+                    if (found != null) return found
+                } else if (child.name.equals("icon0.png", ignoreCase = true)) {
+                    contentResolver.openInputStream(child.uri)?.use { return BitmapFactory.decodeStream(it) }
+                }
+            }
+            return null
+        }
+        return runCatching { DocumentFile.fromTreeUri(this, treeUri)?.let { scan(it) } }.getOrNull()
     }
 
     private fun copyLocalTreeToDocument(source: File, target: DocumentFile) {

@@ -75,6 +75,7 @@ open class ConverterActivity : Activity() {
     private var coverGlowAnimator: ValueAnimator? = null
     private var sourceCoverBitmap: Bitmap? = null
     private var universeVideo: AspectRatioVideoView? = null
+    private var converterVideoResumePositionMs = 0
     private var universeBus: ImageView? = null
     private val universeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val universeRandom = java.util.Random()
@@ -101,6 +102,7 @@ open class ConverterActivity : Activity() {
             else prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
         currentLang = prefs.getString("lang", "fr") ?: "fr"
         theme = resolveTheme(currentTheme)
+        converterVideoResumePositionMs = (this as? MainActivity)?.consumeThemeVideoPositionForConverter() ?: 0
         converterScreenVisible = true
         prefs.edit().putBoolean("converter_active", true).apply()
         if (sourceUri != null) rebuildForUniverseChange() else {
@@ -127,6 +129,9 @@ open class ConverterActivity : Activity() {
         // Ne pas effacer converter_active ici : lors d'un redémarrage,
         // le nouveau MainActivity peut déjà avoir réactivé l'écran convertisseur.
         universeHandler.removeCallbacksAndMessages(null)
+        // Transférer la position au lecteur de Fusion/Splitter avant fermeture.
+        val videoPosition = runCatching { universeVideo?.currentPosition ?: 0 }.getOrDefault(0)
+        (this as? MainActivity)?.setThemeVideoPositionFromConverter(videoPosition)
         runCatching { universeVideo?.stopPlayback() }
         universeVideo = null
         universeBus?.animate()?.cancel()
@@ -454,6 +459,9 @@ open class ConverterActivity : Activity() {
 
 
     private fun rebuildForUniverseChange() {
+        // Conserver la position lors d'une reconstruction du même univers (ex. langue).
+        val currentVideoPosition = runCatching { universeVideo?.currentPosition ?: 0 }.getOrDefault(0)
+        if (currentVideoPosition > 0) converterVideoResumePositionMs = currentVideoPosition
         // Détruire complètement les médias et animations de l'ancien univers.
         universeHandler.removeCallbacksAndMessages(null)
         coverGlowAnimator?.cancel()
@@ -504,6 +512,9 @@ open class ConverterActivity : Activity() {
                         player.isLooping = true
                         player.setVolume(0f, 0f)
                         setVideoSize(player.videoWidth, player.videoHeight)
+                        val resumePosition = converterVideoResumePositionMs
+                        if (resumePosition > 0) seekTo(resumePosition)
+                        converterVideoResumePositionMs = 0
                         start()
                     }
                 }
@@ -731,6 +742,7 @@ open class ConverterActivity : Activity() {
         ) { selected ->
             if (selected != currentTheme) {
                 currentTheme = selected
+                converterVideoResumePositionMs = 0
                 getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("theme", selected).apply()
                 (this as? MainActivity)?.applyThemeFromConverterInSameActivity(selected)
                 theme = resolveTheme(selected)

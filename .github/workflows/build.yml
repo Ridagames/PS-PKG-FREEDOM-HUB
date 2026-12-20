@@ -172,6 +172,53 @@ jobs:
           path.write_text(source)
           PY
 
+          # Autorise la lecture distante des PKG PS4/PS5 par fenêtres SAF, sans copie locale.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/remote.rs")
+          source = path.read_text()
+          old = '''        // ponytail: a `.pkg` or an archive isn't read (their readers take a local path).
+                  Kind::Pkg | Kind::Archive(_) => bail!(
+                      "{shown}: a .pkg or archive on another device can't be read yet: copy it to this \\
+                       device first"
+                  ),'''
+          new = '''        Kind::Pkg => {
+                      // Le PKG est lu à la demande via RemoteReader : jamais de copie locale géante.
+                      let mut r = reader()?;
+                      let len = r.len();
+                      let mut magic = [0u8; 4];
+                      r.read_exact(&mut magic)?;
+                      r.seek(SeekFrom::Start(0))?;
+                      if ps5upload_fpkg::ps4_pkg::is_ps4_magic(&magic) {
+                          Box::new(
+                              ps5upload_fpkg::ps4_pkg::Ps4Package::open(
+                                  Box::new(r),
+                                  len,
+                                  ps5upload_fpkg::crypto::DEFAULT_PASSCODE,
+                                  format!("pkg {shown}"),
+                              )?
+                          )
+                      } else {
+                          Box::new(
+                              ps5_dump_forge_fpkg::FpkgSource::from_reader(
+                                  Box::new(r),
+                                  len,
+                                  shown.clone(),
+                                  None,
+                              ).map_err(with_path)?
+                          )
+                      }
+                  }
+                  Kind::Archive(_) => bail!(
+                      "{shown}: an archive on another device can't be read yet"
+                  ),'''
+          if old not in source:
+              raise SystemExit("Bloc PKG distant Dump Forge introuvable")
+          source = source.replace(old, new, 1)
+          path.write_text(source)
+          PY
+
       - name: Compiler Dump Forge pour Android ARM64
         working-directory: native/ps5-dump-forge/android-bridge
         run: |

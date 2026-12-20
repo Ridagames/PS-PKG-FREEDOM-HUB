@@ -942,6 +942,16 @@ class MainActivity : ConverterActivity() {
         } catch (_: Exception) {}
     }
 
+    internal fun updateConverterProgressNotification(stage: String, percent: Int) {
+        updateProgressNotif("Convertisseur : $stage", percent.coerceIn(0, 100))
+    }
+
+    internal fun showConverterResultNotification(success: Boolean, message: String) {
+        showResultNotif(
+            if (success) "PS PKG Freedom Hub — Conversion terminée" else "PS PKG Freedom Hub — Échec conversion",
+            message
+        )
+    }
     @SuppressLint("ClickableViewAccessibility")
     private fun triggerSuccessReward() {
         if (currentTheme == "FORTNITE") {

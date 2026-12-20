@@ -2651,5 +2651,19 @@ class MainActivity : Activity() {
                 activity.runOnUiThread { activity.applySharedThemeFromConverter(selected) }
             }
         }
+
+        fun setConverterMediaVisible(visible: Boolean) {
+            activeInstance?.get()?.let { activity ->
+                activity.runOnUiThread {
+                    if (visible) {
+                        activity.setupBackgroundMedia()
+                    } else {
+                        activity.bgVideoView?.pause()
+                        try { activity.musicPlayer?.pause() } catch (_: Exception) {}
+                        activity.stopFortniteBusAnimation()
+                    }
+                }
+            }
+        }
     }
 }

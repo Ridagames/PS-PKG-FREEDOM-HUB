@@ -105,6 +105,7 @@ class MainActivity : ConverterActivity() {
 
     private var bgVideoView: AspectRatioVideoView? = null
     private var themeVideoResumePositionMs = 0
+    private var themeMusicResumePositionMs = 0
     private var musicPlayer: MediaPlayer? = null
     private var clickPlayer: MediaPlayer? = null
     private var fnBusPlayer: MediaPlayer? = null
@@ -522,10 +523,39 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
         try {
             if (musicPlayer != null) {
-                if (!musicPlayer!!.isPlaying) {
-                    musicPlayer?.start()
+                val player = musicPlayer!!
+                val musicResume = themeMusicResumePositionMs
+                if (musicResume > 0) {
+                    player.setOnSeekCompleteListener {
+                        themeMusicResumePositionMs = 0
+                        if (!prefs.getBoolean("converter_active", false)) runCatching { player.start() }
+                    }
+                    player.seekTo(musicResume)
+                } else if (!player.isPlaying) {
+                    player.start()
                 }
-                bgVideoView?.start()
+
+                // Recharger la vidéo seulement si l'autre écran nous a transmis
+                // une nouvelle position, puis démarrer après la fin du seek.
+                if (resumePositionMs > 0 && bgVideoView != null) {
+                    val videoName = if (currentTheme == "FORTNITE") "fn_bg" else "gow_bg"
+                    val videoId = resources.getIdentifier(videoName, "raw", packageName)
+                    if (videoId != 0) {
+                        bgVideoView?.setOnPreparedListener { mp ->
+                            mp.isLooping = true
+                            mp.setVolume(0f, 0f)
+                            bgVideoView?.setVideoSize(mp.videoWidth, mp.videoHeight)
+                            mp.setOnSeekCompleteListener {
+                                themeVideoResumePositionMs = 0
+                                if (!prefs.getBoolean("converter_active", false)) bgVideoView?.start()
+                            }
+                            bgVideoView?.seekTo(resumePositionMs)
+                        }
+                        bgVideoView?.setVideoURI(Uri.parse("android.resource://$packageName/$videoId"))
+                    }
+                } else {
+                    bgVideoView?.start()
+                }
                 if (currentTheme == "FORTNITE") startFortniteBusAnimation()
                 return
             }
@@ -561,9 +591,17 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
                 val musicResId = resources.getIdentifier("gow_music", "raw", packageName)
                 if (musicResId != 0) {
-                    musicPlayer = MediaPlayer.create(this, musicResId)
-                    musicPlayer?.isLooping = true
-                    musicPlayer?.start()
+                    musicPlayer = MediaPlayer.create(this, musicResId)?.apply {
+                        isLooping = true
+                        val resumeMusic = themeMusicResumePositionMs
+                        if (resumeMusic > 0) {
+                            setOnSeekCompleteListener {
+                                themeMusicResumePositionMs = 0
+                                if (!prefs.getBoolean("converter_active", false)) runCatching { start() }
+                            }
+                            seekTo(resumeMusic)
+                        } else start()
+                    }
                 }
             } else if (currentTheme == "FORTNITE") {
                 bgVideoView?.visibility = View.VISIBLE
@@ -591,9 +629,17 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
                 val fnMusicRes = resources.getIdentifier("fn_music", "raw", packageName)
                 if (fnMusicRes != 0) {
-                    musicPlayer = MediaPlayer.create(this, fnMusicRes)
-                    musicPlayer?.isLooping = true
-                    musicPlayer?.start()
+                    musicPlayer = MediaPlayer.create(this, fnMusicRes)?.apply {
+                        isLooping = true
+                        val resumeMusic = themeMusicResumePositionMs
+                        if (resumeMusic > 0) {
+                            setOnSeekCompleteListener {
+                                themeMusicResumePositionMs = 0
+                                if (!prefs.getBoolean("converter_active", false)) runCatching { start() }
+                            }
+                            seekTo(resumeMusic)
+                        } else start()
+                    }
                 }
                 startFortniteBusAnimation()
             }
@@ -803,6 +849,16 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         themeVideoResumePositionMs = positionMs.coerceAtLeast(0)
     }
 
+    internal fun consumeThemeMusicPositionForConverter(): Int {
+        val position = themeMusicResumePositionMs
+        themeMusicResumePositionMs = 0
+        return position
+    }
+
+    internal fun setThemeMusicPositionFromConverter(positionMs: Int) {
+        themeMusicResumePositionMs = positionMs.coerceAtLeast(0)
+    }
+
     internal fun setConverterScreenMediaVisible(visible: Boolean) {
         if (visible) stopMainMediaForConverter() else setupBackgroundMedia()
     }
@@ -820,18 +876,19 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         rewardChestView?.visibility = View.GONE
         applyTheme()
         if (prefs.getBoolean("converter_active", false)) stopMainMediaForConverter()
-        // Un univers différent doit démarrer sa propre vidéo depuis le début.
+        // Un univers différent doit démarrer ses propres médias depuis le début.
         themeVideoResumePositionMs = 0
+        themeMusicResumePositionMs = 0
     }
 
     private fun stopMainMediaForConverter() {
         stopFortniteBusAnimation()
-        // Mémoriser la position avant de mettre en pause le lecteur principal.
+        // Mémoriser les positions avant de mettre en pause les lecteurs principaux.
         runCatching { bgVideoView?.currentPosition?.let { if (it > 0) themeVideoResumePositionMs = it } }
+        runCatching { musicPlayer?.currentPosition?.let { if (it > 0) themeMusicResumePositionMs = it } }
         bgVideoView?.pause()
-        // Garder le même MediaPlayer en pause : le retour au menu reprend
-        // exactement la piste en cours, sans la recréer depuis le début.
-        try { if (musicPlayer?.isPlaying == true) musicPlayer?.pause() } catch (_: Exception) {}
+        // Garder le même MediaPlayer en pause : le retour reprend la même piste.
+        try { musicPlayer?.pause() } catch (_: Exception) {}
         try { fnBusPlayer?.stop(); fnBusPlayer?.release() } catch (_: Exception) {}
         fnBusPlayer = null
     }

@@ -1442,6 +1442,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
     override fun onDestroy() {
         worker.shutdownNow()
+        converterScreenVisible = false
         getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
         universeHandler.removeCallbacksAndMessages(null)
         universeVideo?.stopPlayback()

@@ -64,6 +64,11 @@ class ConverterActivity : Activity() {
     private lateinit var sourceCover: ImageView
     private lateinit var sourceCoverFrame: FrameLayout
     private var coverGlowAnimator: ValueAnimator? = null
+    private var sourceCoverBitmap: Bitmap? = null
+    private var universeVideo: AspectRatioVideoView? = null
+    private var universeBus: ImageView? = null
+    private val universeHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val universeRandom = java.util.Random()
     private var selectedSourceIsPkg = false
     private lateinit var destinationLabel: TextView
     private lateinit var formatLabel: TextView
@@ -112,6 +117,7 @@ class ConverterActivity : Activity() {
     }
 
     private fun buildScreen() {
+        cards.clear()
         rootFrame = FrameLayout(this)
         val scroll = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT) }
         val root = LinearLayout(this).apply {
@@ -121,6 +127,7 @@ class ConverterActivity : Activity() {
         }
         scroll.addView(root)
         rootFrame.setBackgroundColor(theme.bg)
+        setupUniverseBackground()
         rootFrame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
 
         val header = LinearLayout(this).apply {
@@ -219,6 +226,83 @@ class ConverterActivity : Activity() {
         setContentView(rootFrame)
     }
 
+
+    private fun rebuildForUniverseChange() {
+        buildScreen()
+        sourceLabel.text = when {
+            sourceUri == null -> "Aucune source sélectionnée"
+            sourceIsDirectory -> "Dossier complet : " + sourceName
+            else -> "Fichier : " + sourceName
+        }
+        destinationLabel.text = if (destinationUri == null) "Aucun dossier de destination sélectionné"
+            else "Destination : " + (DocumentFile.fromTreeUri(this, destinationUri!!)?.name ?: "Dossier sélectionné")
+        chooseDestinationButton.isEnabled = sourceUri != null
+        chooseDestinationButton.alpha = if (sourceUri != null) 1f else 0.45f
+        updateFormatLabel()
+        sourceCoverBitmap?.let {
+            sourceCover.setImageBitmap(it)
+            sourceCoverFrame.visibility = View.VISIBLE
+        }
+        setContentView(rootFrame)
+    }
+
+    private fun setupUniverseBackground() {
+        val videoName = when (currentTheme) {
+            "FORTNITE" -> "fn_bg"
+            "GOW" -> "gow_bg"
+            else -> null
+        }
+        if (videoName != null) {
+            val videoId = resources.getIdentifier(videoName, "raw", packageName)
+            if (videoId != 0) {
+                val video = AspectRatioVideoView(this).apply {
+                    setVideoURI(Uri.parse("android.resource://" + packageName + "/" + videoId))
+                    setOnPreparedListener { player ->
+                        player.isLooping = true
+                        player.setVolume(0f, 0f)
+                        setVideoSize(player.videoWidth, player.videoHeight)
+                        start()
+                    }
+                }
+                universeVideo = video
+                rootFrame.addView(video, FrameLayout.LayoutParams(-1, -1))
+            }
+        }
+        if (currentTheme == "FORTNITE") {
+            val busRes = listOf("fn_bus", "img_fn_bus", "bus").firstNotNullOfOrNull { name ->
+                resources.getIdentifier(name, "drawable", packageName).takeIf { it != 0 }
+            }
+            if (busRes != null) {
+                val bus = ImageView(this).apply {
+                    setImageResource(busRes)
+                    visibility = View.GONE
+                }
+                universeBus = bus
+                rootFrame.addView(bus, FrameLayout.LayoutParams(dp(170), dp(105), Gravity.TOP or Gravity.START))
+                scheduleUniverseBus()
+            }
+        }
+    }
+
+    private fun scheduleUniverseBus() {
+        if (currentTheme != "FORTNITE" || universeBus == null) return
+        universeHandler.postDelayed({
+            val bus = universeBus ?: return@postDelayed
+            val width = rootFrame.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            val height = rootFrame.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+            val right = universeRandom.nextBoolean()
+            bus.translationX = if (right) -dp(190).toFloat() else width.toFloat()
+            bus.translationY = dp(25) + universeRandom.nextFloat() * (height * 0.4f)
+            bus.scaleX = if (right) 1.2f else -1.2f
+            bus.visibility = View.VISIBLE
+            bus.animate().translationX(if (right) width + dp(190).toFloat() else -dp(190).toFloat())
+                .setDuration(5500L).withEndAction {
+                    bus.visibility = View.GONE
+                    scheduleUniverseBus()
+                }.start()
+        }, 800L)
+    }
+
     private fun startCoverGlow() {
         val base = Color.parseColor(theme.border)
         val bright = Color.WHITE
@@ -281,6 +365,7 @@ class ConverterActivity : Activity() {
                 currentTheme = selected
                 getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("theme", selected).apply()
                 theme = resolveTheme(selected)
+                rebuildForUniverseChange()
                 cards.forEach { card ->
                     card.background = GradientDrawable().apply {
                         setColor(theme.card)
@@ -650,6 +735,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 sourceLabel.text = "Fichier : $sourceName"
                 chooseDestinationButton.isEnabled = true
                 chooseDestinationButton.alpha = 1f
+                sourceCoverBitmap = null
                 sourceCover.setImageDrawable(null)
                 sourceCoverFrame.visibility = View.VISIBLE
                 statusLabel.text = "Source prête. Lecture de la jaquette…"
@@ -657,6 +743,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     val bitmap = extractPkgIcon(uri)
                     runOnUiThread {
                         if (sourceUri == uri && bitmap != null) {
+                            sourceCoverBitmap = bitmap
                             sourceCover.setImageBitmap(bitmap)
                             statusLabel.text = "PKG sélectionné • jaquette détectée."
                         } else if (sourceUri == uri) statusLabel.text = "PKG sélectionné • aucune jaquette intégrée détectée."
@@ -672,6 +759,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 sourceName = DocumentFile.fromTreeUri(this, uri)?.name ?: "Dossier source"
                 selectedSourceIsPkg = false
                 sourceCoverFrame.visibility = View.VISIBLE
+                sourceCoverBitmap = null
                 sourceCover.setImageDrawable(null)
                 sourceLabel.text = "Dossier complet : $sourceName"
                 chooseDestinationButton.isEnabled = true
@@ -681,6 +769,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     val bitmap = findFolderCover(uri)
                     runOnUiThread {
                         if (sourceUri == uri && bitmap != null) {
+                            sourceCoverBitmap = bitmap
                             sourceCover.setImageBitmap(bitmap)
                             statusLabel.text = "Jaquette du dump détectée."
                         } else if (sourceUri == uri) {
@@ -959,6 +1048,10 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
     override fun onDestroy() {
         worker.shutdownNow()
+        getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
+        universeHandler.removeCallbacksAndMessages(null)
+        universeVideo?.stopPlayback()
+        universeBus?.animate()?.cancel()
         coverGlowAnimator?.cancel()
         coverGlowAnimator = null
         runCatching { clickPlayer?.release() }

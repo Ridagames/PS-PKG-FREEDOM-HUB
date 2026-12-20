@@ -100,6 +100,7 @@ class MainActivity : Activity() {
     private var appMode = "MERGE"
     private var currentTheme = "CLASSIC"
     private var currentLang = "fr"
+    private var returnToConverterAfterAction = false
 
     private var bgVideoView: AspectRatioVideoView? = null
     private var musicPlayer: MediaPlayer? = null
@@ -699,6 +700,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        returnToConverterAfterAction = intent.getBooleanExtra("return_to_converter", false)
         if (intent.getBooleanExtra("open_main_menu", false)) {
             ui.post {
                 if (::menuBtn.isInitialized) menuBtn.performClick()
@@ -1310,6 +1312,9 @@ class MainActivity : Activity() {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        if (returnToConverterAfterAction) {
+            dialog.setOnDismissListener { finishAndReturnToConverter() }
+        }
     }
 
     private fun sendBugReport(description: String, screenshot: Uri?, sendButton: Button, dialog: AlertDialog) {
@@ -1446,16 +1451,17 @@ class MainActivity : Activity() {
                                 showUpdateDialog(latestTag)
                             } else {
                                 toast(tr("toast_already_up_to_date"))
+                                finishAndReturnToConverter()
                             }
                         }
                     } else {
-                        ui.post { toast(tr("toast_no_apk_found")) }
+                        ui.post { toast(tr("toast_no_apk_found")); finishAndReturnToConverter() }
                     }
                 } else {
-                    ui.post { toast("${tr("toast_server_error")} (${conn.responseCode}).") }
+                    ui.post { toast("${tr("toast_server_error")} (${conn.responseCode})."); finishAndReturnToConverter() }
                 }
             } catch (e: Exception) {
-                ui.post { toast("${tr("toast_check_failed")} : ${e.message}") }
+                ui.post { toast("${tr("toast_check_failed")} : ${e.message}"); finishAndReturnToConverter() }
             }
         }.start()
     }
@@ -1542,6 +1548,15 @@ class MainActivity : Activity() {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         btnLater.setOnClickListener { dialog.dismiss() }
         dialog.show()
+        if (returnToConverterAfterAction) {
+            dialog.setOnDismissListener { finishAndReturnToConverter() }
+        }
+    }
+
+    private fun finishAndReturnToConverter() {
+        if (!returnToConverterAfterAction) return
+        returnToConverterAfterAction = false
+        finish()
     }
 
     private fun downloadAndInstallApk(apkUrl: String) {

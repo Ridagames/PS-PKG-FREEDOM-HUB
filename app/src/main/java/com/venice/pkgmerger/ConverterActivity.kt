@@ -14,7 +14,6 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.StatFs
-import android.os.ParcelFileDescriptor
 import android.media.MediaPlayer
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -1291,12 +1290,9 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         (this as? MainActivity)?.updateConverterProgressNotification(tr("prepare_source"), 0)
 
         worker.execute {
-            var stagedSource: File? = null
             var outputAdapterForCleanup: SafOutputAdapter? = null
             var cleanupOutputName: String? = null
             var conversionSucceeded = false
-            var directSourcePfd: ParcelFileDescriptor? = null
-            val directTreePfds = ArrayList<ParcelFileDescriptor>()
             try {
                 checkConversionCancelled()
                 val stamp = System.currentTimeMillis()
@@ -1316,38 +1312,19 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     ?: error(tr("err_open_destination"))
                 if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error(tr("err_destination_write"))
 
-                // La source est lue directement depuis SAF avec des descripteurs repositionnables.
-                // Dump Forge écrit le .part directement dans le dossier SAF choisi, puis le renomme après validation.
-                // Aucun fichier de sortie intermédiaire n'est stocké dans la mémoire privée du téléphone.
-                val sourcePath: String
-                val outputPath: String
+                // La source ET la destination passent par SAF/Remote : aucun lien /proc,
+                // aucune copie locale et aucune réservation d'espace proportionnelle au PKG.
                 val finalOutputName = uniqueName(destinationRoot, outputName)
-                val safOutput = SafOutputAdapter(this@ConverterActivity, selectedDestination)
+                val safOutput = SafOutputAdapter(
+                    this@ConverterActivity,
+                    selectedDestination,
+                    selectedSource,
+                    sourceIsDirectory
+                )
                 outputAdapterForCleanup = safOutput
                 cleanupOutputName = finalOutputName
-                if (sourceIsDirectory) {
-                    val workRoot = File(cacheDir, "converter-links-$stamp")
-                    if (!workRoot.mkdirs()) error(tr("err_work_dir"))
-                    stagedSource = workRoot
-                    val tree = DocumentFile.fromTreeUri(this, selectedSource)
-                        ?: error(tr("err_open_source_folder"))
-                    createDescriptorTree(tree, workRoot, directTreePfds)
-                    if (workRoot.listFiles().isNullOrEmpty()) error(tr("err_empty_source"))
-                    sourcePath = workRoot.absolutePath
-                } else {
-                    directSourcePfd = contentResolver.openFileDescriptor(selectedSource, "r")
-                        ?: error(tr("err_read_source"))
-                    ensureSeekableDescriptor(directSourcePfd!!, sourceName)
-                    val sourceLinkRoot = File(cacheDir, "converter-links-$stamp")
-                    if (!sourceLinkRoot.mkdirs()) error(tr("err_work_dir"))
-                    stagedSource = sourceLinkRoot
-                    val sourceExtension = sourceName.substringAfterLast('.', "bin").lowercase(Locale.ROOT)
-                        .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) } ?: "bin"
-                    val sourceLink = File(sourceLinkRoot, "source.$sourceExtension")
-                    android.system.Os.symlink("/proc/self/fd/${directSourcePfd!!.fd}", sourceLink.absolutePath)
-                    sourcePath = sourceLink.absolutePath
-                }
-                outputPath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/$finalOutputName"
+                val sourcePath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__"
+                val outputPath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/$finalOutputName"
                 runOnUiThread {
                     statusLabel.text = tr("converting")
                     (this as? MainActivity)?.updateConverterProgressNotification(tr("converting"), 0)
@@ -1395,9 +1372,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     if (!cancelled) Toast.makeText(this, tr("failed_toast"), Toast.LENGTH_LONG).show()
                 }
             } finally {
-                runCatching { directSourcePfd?.close() }
-                directTreePfds.forEach { runCatching { it.close() } }
-                stagedSource?.let { deleteRecursivelyQuietly(it) }
                 if (!conversionSucceeded) {
                     val adapter = outputAdapterForCleanup
                     val name = cleanupOutputName
@@ -1414,57 +1388,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         }
     }
 
-    /**
-     * Construit une arborescence légère de liens vers les descripteurs SAF.
-     * Aucun contenu de fichier n'est recopié dans le stockage privé.
-     */
-    private fun createDescriptorTree(
-        source: DocumentFile,
-        target: File,
-        openDescriptors: MutableList<ParcelFileDescriptor>
-    ) {
-        checkConversionCancelled()
-        if (!source.isDirectory) error(tr("err_not_folder"))
-        if (!target.mkdirs() && !target.isDirectory) error(tr("err_temp_folder"))
-        for (child in source.listFiles()) {
-            checkConversionCancelled()
-            val rawName = child.name ?: continue
-            val safeName = File(rawName).name
-            if (safeName.isBlank() || safeName == "." || safeName == "..") continue
-            val output = File(target, safeName)
-            if (child.isDirectory) {
-                createDescriptorTree(child, output, openDescriptors)
-            } else {
-                if (openDescriptors.size >= 384) {
-                    error(tr("err_too_many_files"))
-                }
-                val descriptor = contentResolver.openFileDescriptor(child.uri, "r")
-                    ?: error(tr("err_read_named_file") + rawName)
-                try {
-                    ensureSeekableDescriptor(descriptor, rawName)
-                    val fdPath = "/proc/self/fd/${descriptor.fd}"
-                    android.system.Os.symlink(fdPath, output.absolutePath)
-                    openDescriptors.add(descriptor)
-                } catch (error: Exception) {
-                    runCatching { descriptor.close() }
-                    throw error
-                }
-            }
-        }
-    }
-
-    /** Vérifie avant conversion que le fournisseur SAF expose un vrai fichier repositionnable. */
-    private fun ensureSeekableDescriptor(descriptor: ParcelFileDescriptor, label: String) {
-        try {
-            val stat = android.system.Os.fstat(descriptor.fileDescriptor)
-            if (!android.system.OsConstants.S_ISREG(stat.st_mode)) {
-                error(tr("err_not_regular_file") + label)
-            }
-            android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET)
-        } catch (error: Exception) {
-            throw IllegalStateException(tr("err_direct_read_prefix") + label + tr("err_direct_read_suffix"), error)
-        }
-    }
     private fun copyCancellable(input: java.io.InputStream, output: java.io.OutputStream) {
         val buffer = ByteArray(1024 * 1024)
         while (true) {

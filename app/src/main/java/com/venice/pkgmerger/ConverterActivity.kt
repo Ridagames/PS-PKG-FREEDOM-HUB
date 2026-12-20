@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.StatFs
+import android.os.ParcelFileDescriptor
 import android.media.MediaPlayer
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -1218,46 +1219,13 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         worker.execute {
             var stagedSource: File? = null
             var generatedOutput: File? = null
+            var directSourcePfd: ParcelFileDescriptor? = null
+            var directOutputPfd: ParcelFileDescriptor? = null
+            var directTargetFile: DocumentFile? = null
+            var directTargetPath: String? = null
             try {
-                val sourceBytes = estimateSourceBytes(selectedSource, sourceIsDirectory)
-                val required = if (sourceBytes > 0L) {
-                    sourceBytes.coerceAtMost((Long.MAX_VALUE - 512L * 1024L * 1024L) / 3L) * 3L + 512L * 1024L * 1024L
-                } else 0L
-                val workDirs = getExternalFilesDirs("converter-work").filterNotNull()
-                val removable = workDirs.drop(1).maxByOrNull { runCatching { StatFs(it.absolutePath).availableBytes }.getOrDefault(0L) }
-                val primary = workDirs.firstOrNull()
-                // Préfère la carte SD si elle dispose de la place nécessaire, pour ne pas saturer le stockage interne.
-                val candidates = listOfNotNull(removable, primary)
-                val workDir = candidates.firstOrNull { required == 0L || runCatching { StatFs(it.absolutePath).availableBytes >= required }.getOrDefault(false) }
-                    ?: candidates.maxByOrNull { runCatching { StatFs(it.absolutePath).availableBytes }.getOrDefault(0L) }
-                    ?: File(cacheDir, "converter-work")
-                val available = runCatching { StatFs(workDir.absolutePath).availableBytes }.getOrDefault(0L)
-                if (required > 0L && available < required) {
-                    error("Espace insuffisant : environ ${fmt(required)} libres nécessaires, ${fmt(available)} disponibles. Libère de l'espace ou insère une carte SD.")
-                }
-                if (!workDir.exists() && !workDir.mkdirs()) error(tr("err_work_dir"))
                 checkConversionCancelled()
                 val stamp = System.currentTimeMillis()
-                val extension = sourceName.substringAfterLast('.', "bin").lowercase(Locale.ROOT)
-                    .takeIf { !sourceIsDirectory && it.matches(Regex("[a-z0-9]{1,8}")) } ?: "bin"
-                stagedSource = if (sourceIsDirectory) File(workDir, "source-$stamp")
-                    else File(workDir, "source-$stamp.$extension")
-
-                if (sourceIsDirectory) {
-                    val tree = DocumentFile.fromTreeUri(this, selectedSource)
-                        ?: error(tr("err_open_source_folder"))
-                    copyDocumentTree(tree, stagedSource!!)
-                    if (stagedSource!!.listFiles().isNullOrEmpty()) error(tr("err_empty_source"))
-                } else {
-                    contentResolver.openInputStream(selectedSource)?.use { input ->
-                        FileOutputStream(stagedSource!!).buffered(1024 * 1024).use { output -> copyCancellable(input, output) }
-                    } ?: error(tr("err_read_source"))
-                }
-
-                runOnUiThread {
-                    statusLabel.text = tr("converting")
-                    (this as? MainActivity)?.updateConverterProgressNotification(tr("converting"), 0)
-                }
                 val extensionOut = when (targetFormat) {
                     "folder" -> ""
                     "exfat" -> ".exfat"
@@ -1269,13 +1237,64 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 }
                 val baseName = (if (sourceIsDirectory) sourceName else sourceName.substringBeforeLast('.', sourceName))
                     .ifBlank { "dump-converti" }.replace(Regex("[^A-Za-z0-9._ -]"), "_")
-                generatedOutput = if (targetFormat == "folder") File(workDir, "output-$stamp")
-                    else File(workDir, "output-$stamp$extensionOut")
+                val outputName = if (targetFormat == "folder") baseName else baseName + extensionOut
+                val destinationRoot = DocumentFile.fromTreeUri(this, selectedDestination)
+                    ?: error(tr("err_open_destination"))
+                if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error(tr("err_destination_write"))
 
+                // Pour les conversions fichier -> fichier, le moteur travaille directement
+                // sur les descripteurs SAF : aucune copie complète source ou résultat.
+                val directFileMode = !sourceIsDirectory && targetFormat != "folder"
+                val sourcePath: String
+                val outputPath: String
+                if (directFileMode) {
+                    directSourcePfd = contentResolver.openFileDescriptor(selectedSource, "r")
+                        ?: error(tr("err_read_source"))
+                    sourcePath = "/proc/self/fd/${directSourcePfd!!.fd}"
+                    directTargetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
+                        ?: error(tr("err_create_output_file"))
+                    directOutputPfd = contentResolver.openFileDescriptor(directTargetFile!!.uri, "rw")
+                        ?: error(tr("err_write_output"))
+                    directTargetPath = "/proc/self/fd/${directOutputPfd!!.fd}"
+                    outputPath = directTargetPath!!
+                } else {
+                    val sourceBytes = estimateSourceBytes(selectedSource, sourceIsDirectory)
+                    val required = if (sourceBytes > 0L) sourceBytes.coerceAtMost((Long.MAX_VALUE - 512L * 1024L * 1024L) / 3L) * 3L + 512L * 1024L * 1024L else 0L
+                    val workDirs = getExternalFilesDirs("converter-work").filterNotNull()
+                    val removable = workDirs.drop(1).maxByOrNull { runCatching { StatFs(it.absolutePath).availableBytes }.getOrDefault(0L) }
+                    val primary = workDirs.firstOrNull()
+                    val candidates = listOfNotNull(removable, primary)
+                    val workDir = candidates.firstOrNull { required == 0L || runCatching { StatFs(it.absolutePath).availableBytes >= required }.getOrDefault(false) }
+                        ?: candidates.maxByOrNull { runCatching { StatFs(it.absolutePath).availableBytes }.getOrDefault(0L) }
+                        ?: File(cacheDir, "converter-work")
+                    val available = runCatching { StatFs(workDir.absolutePath).availableBytes }.getOrDefault(0L)
+                    if (required > 0L && available < required) error("Espace insuffisant : environ ${fmt(required)} libres nécessaires, ${fmt(available)} disponibles.")
+                    if (!workDir.exists() && !workDir.mkdirs()) error(tr("err_work_dir"))
+                    val extension = sourceName.substringAfterLast('.', "bin").lowercase(Locale.ROOT)
+                        .takeIf { !sourceIsDirectory && it.matches(Regex("[a-z0-9]{1,8}")) } ?: "bin"
+                    stagedSource = if (sourceIsDirectory) File(workDir, "source-$stamp") else File(workDir, "source-$stamp.$extension")
+                    if (sourceIsDirectory) {
+                        val tree = DocumentFile.fromTreeUri(this, selectedSource) ?: error(tr("err_open_source_folder"))
+                        copyDocumentTree(tree, stagedSource!!)
+                        if (stagedSource!!.listFiles().isNullOrEmpty()) error(tr("err_empty_source"))
+                    } else {
+                        contentResolver.openInputStream(selectedSource)?.use { input ->
+                            FileOutputStream(stagedSource!!).buffered(1024 * 1024).use { output -> copyCancellable(input, output) }
+                        } ?: error(tr("err_read_source"))
+                    }
+                    generatedOutput = if (targetFormat == "folder") File(workDir, "output-$stamp") else File(workDir, "output-$stamp$extensionOut")
+                    sourcePath = stagedSource!!.absolutePath
+                    outputPath = generatedOutput!!.absolutePath
+                }
+
+                runOnUiThread {
+                    statusLabel.text = tr("converting")
+                    (this as? MainActivity)?.updateConverterProgressNotification(tr("converting"), 0)
+                }
                 checkConversionCancelled()
                 val result = NativeEngine.convert(
-                    stagedSource!!.absolutePath,
-                    generatedOutput!!.absolutePath,
+                    sourcePath,
+                    outputPath,
                     targetFormat,
                     innerFormat,
                     "",
@@ -1298,7 +1317,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 )
                 if (cancelRequested || result.contains("cancelled", ignoreCase = true)) throw InterruptedException("Conversion annulée")
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
-                val valid = if (targetFormat == "folder") generatedOutput!!.isDirectory
+                val valid = if (directFileMode) (directTargetFile?.length() ?: 0L) > 0L
+                    else if (targetFormat == "folder") generatedOutput!!.isDirectory
                     else generatedOutput!!.isFile && generatedOutput!!.length() > 0L
                 if (!valid) error(tr("err_invalid_output"))
 
@@ -1306,29 +1326,20 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     statusLabel.text = tr("exporting")
                     (this@ConverterActivity as? MainActivity)?.updateConverterProgressNotification(tr("exporting"), 99)
                 }
-                val destinationRoot = DocumentFile.fromTreeUri(this, selectedDestination)
-                    ?: error(tr("err_open_destination"))
-                if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error(tr("err_destination_write"))
-                val outputName = if (targetFormat == "folder") baseName else baseName + extensionOut
-                if (targetFormat == "folder") {
-                    val targetFolder = destinationRoot.createDirectory(uniqueName(destinationRoot, outputName))
-                        ?: error(tr("err_create_output_folder"))
-                    try {
-                        copyLocalTreeToDocument(generatedOutput!!, targetFolder)
-                    } catch (error: Exception) {
-                        runCatching { targetFolder.delete() }
-                        throw error
-                    }
-                } else {
-                    val targetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
-                        ?: error(tr("err_create_output_file"))
-                    try {
-                        contentResolver.openOutputStream(targetFile.uri, "w")?.use { output ->
-                            FileInputStream(generatedOutput!!).use { input -> copyCancellable(input, output) }
-                        } ?: error(tr("err_write_output"))
-                    } catch (error: Exception) {
-                        runCatching { targetFile.delete() }
-                        throw error
+                if (!directFileMode) {
+                    if (targetFormat == "folder") {
+                        val targetFolder = destinationRoot.createDirectory(uniqueName(destinationRoot, outputName))
+                            ?: error(tr("err_create_output_folder"))
+                        try { copyLocalTreeToDocument(generatedOutput!!, targetFolder) }
+                        catch (error: Exception) { runCatching { targetFolder.delete() }; throw error }
+                    } else {
+                        val targetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
+                            ?: error(tr("err_create_output_file"))
+                        try {
+                            contentResolver.openOutputStream(targetFile.uri, "w")?.use { output ->
+                                FileInputStream(generatedOutput!!).use { input -> copyCancellable(input, output) }
+                            } ?: error(tr("err_write_output"))
+                        } catch (error: Exception) { runCatching { targetFile.delete() }; throw error }
                     }
                 }
 
@@ -1346,6 +1357,9 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     if (!cancelled) Toast.makeText(this, tr("failed_toast"), Toast.LENGTH_LONG).show()
                 }
             } finally {
+                runCatching { directSourcePfd?.close() }
+                runCatching { directOutputPfd?.close() }
+                if (cancelRequested) runCatching { directTargetFile?.delete() }
                 stagedSource?.let { deleteRecursivelyQuietly(it) }
                 generatedOutput?.let { deleteRecursivelyQuietly(it) }
                 runOnUiThread {

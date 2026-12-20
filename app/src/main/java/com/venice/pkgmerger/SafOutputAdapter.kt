@@ -21,12 +21,22 @@ import android.os.StatFs
  * Bridges Dump Forge's remote-file interface to the user-selected SAF folder.
  * Only small bounded buffers cross JNI; the converted image is never staged locally.
  */
-internal class SafOutputAdapter(context: Context, treeUri: Uri) {
+internal class SafOutputAdapter(
+    context: Context,
+    treeUri: Uri,
+    sourceUri: Uri,
+    sourceIsDirectory: Boolean
+) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
     private val rootUri = treeUri
     private val root = DocumentFile.fromTreeUri(app, treeUri)
-        ?: throw IOException("Dossier SAF inaccessible")
+        ?: throw IOException("Dossier SAF de destination inaccessible")
+    private val sourceRoot = if (sourceIsDirectory) {
+        DocumentFile.fromTreeUri(app, sourceUri)
+    } else {
+        DocumentFile.fromSingleUri(app, sourceUri)
+    } ?: throw IOException("Source SAF inaccessible")
     private data class Handle(val uri: Uri, var pfd: ParcelFileDescriptor?)
     private val handles = ConcurrentHashMap<Long, Handle>()
     private val nextHandle = AtomicLong(1)
@@ -56,10 +66,20 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
         }
     }
 
+    private fun isSourcePath(path: String): Boolean =
+        path == "__source__" || path.startsWith("__source__/")
+
+    private fun outputPath(path: String) {
+        if (isSourcePath(path)) throw IOException("Écriture interdite dans la source SAF")
+    }
+
     private fun document(path: String): DocumentFile {
-        var current = root
-        if (path.isEmpty()) return current
-        for (part in path.split('/')) {
+        val sourcePath = isSourcePath(path)
+        val relative = if (path == "__source__") "" else if (sourcePath) path.removePrefix("__source__/") else path
+        var current = if (sourcePath) sourceRoot else root
+        if (relative.isEmpty()) return current
+        if (!current.isDirectory) throw IOException("La source SAF n'est pas un dossier")
+        for (part in relative.split('/')) {
             if (part.isEmpty() || part == "." || part == ".." || part.contains('/'))
                 throw IOException("Chemin SAF invalide")
             current = current.findFile(part) ?: throw java.io.FileNotFoundException(path)
@@ -67,12 +87,20 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
         return current
     }
 
+    private fun documentSize(file: DocumentFile): Long {
+        if (file.isDirectory) return 0L
+        val descriptorSize = try {
+            resolver.openFileDescriptor(file.uri, "r")?.use { Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L) } ?: 0L
+        } catch (_: Exception) { 0L }
+        return if (descriptorSize > 0L) descriptorSize else file.length().coerceAtLeast(0L)
+    }
+
     fun stat(path: String): String {
         val d = try { document(path) } catch (_: java.io.FileNotFoundException) {
             return JSONObject().put("exists", false).toString()
         }
         return JSONObject().put("exists", true).put("dir", d.isDirectory)
-            .put("size", if (d.isDirectory) 0L else d.length().coerceAtLeast(0L))
+            .put("size", documentSize(d))
             .put("mtime", d.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
             .put("link", false).toString()
     }
@@ -84,7 +112,7 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
         for (child in d.listFiles()) {
             val name = child.name ?: continue
             result.put(JSONObject().put("name", name).put("dir", child.isDirectory)
-                .put("size", if (child.isDirectory) 0L else child.length().coerceAtLeast(0L))
+                .put("size", documentSize(child))
                 .put("mtime", child.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
                 .put("link", false).put("special", false).put("bad_name", false))
         }
@@ -108,6 +136,7 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
     }
 
     fun mkdir(path: String) {
+        outputPath(path)
         val parentPath = path.substringBeforeLast('/', "")
         val name = path.substringAfterLast('/')
         val parent = document(parentPath)
@@ -116,6 +145,7 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
     }
 
     fun create(path: String): Long {
+        outputPath(path)
         val parentPath = path.substringBeforeLast('/', "")
         val name = path.substringAfterLast('/')
         val parent = document(parentPath)
@@ -165,6 +195,8 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
     }
 
     private fun rename(from: String, to: String, replace: Boolean) {
+        outputPath(from)
+        outputPath(to)
         val fromParentPath = from.substringBeforeLast('/', "")
         val toParentPath = to.substringBeforeLast('/', "")
         if (fromParentPath != toParentPath) throw IOException("Renommage SAF hors dossier interdit")
@@ -189,6 +221,7 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
     fun renameReplace(from: String, to: String) = rename(from, to, true)
 
     fun remove(path: String) {
+        outputPath(path)
         val d = document(path)
         val uri = d.uri
         if (!d.delete()) throw IOException("Suppression SAF impossible : $path")

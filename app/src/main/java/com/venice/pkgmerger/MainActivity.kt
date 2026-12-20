@@ -104,6 +104,7 @@ class MainActivity : ConverterActivity() {
     private var returnToConverterAfterAction = false
 
     private var bgVideoView: AspectRatioVideoView? = null
+    private var themeVideoResumePositionMs = 0
     private var musicPlayer: MediaPlayer? = null
     private var clickPlayer: MediaPlayer? = null
     private var fnBusPlayer: MediaPlayer? = null
@@ -510,6 +511,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     }
 
     private fun setupBackgroundMedia() {
+        // Reprendre la vidéo à sa position précédente après un changement d'écran.
+        val resumePositionMs = themeVideoResumePositionMs
         // Le convertisseur possède son propre fond : ne jamais lancer en parallèle
         // les vidéos, musiques ou animations de l'écran principal.
         if (prefs.getBoolean("converter_active", false)) {
@@ -541,6 +544,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                         mp.isLooping = true
                         mp.setVolume(0f, 0f)
                         bgVideoView?.setVideoSize(mp.videoWidth, mp.videoHeight)
+                        if (resumePositionMs > 0) bgVideoView?.seekTo(resumePositionMs)
+                        themeVideoResumePositionMs = 0
                         bgVideoView?.start()
                     }
                 }
@@ -561,6 +566,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                         mp.isLooping = true
                         mp.setVolume(0f, 0f)
                         bgVideoView?.setVideoSize(mp.videoWidth, mp.videoHeight)
+                        if (resumePositionMs > 0) bgVideoView?.seekTo(resumePositionMs)
+                        themeVideoResumePositionMs = 0
                         bgVideoView?.start()
                     }
                 }
@@ -769,6 +776,16 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         stopFortniteBusAnimation()
     }
 
+    internal fun consumeThemeVideoPositionForConverter(): Int {
+        val position = themeVideoResumePositionMs
+        themeVideoResumePositionMs = 0
+        return position
+    }
+
+    internal fun setThemeVideoPositionFromConverter(positionMs: Int) {
+        themeVideoResumePositionMs = positionMs.coerceAtLeast(0)
+    }
+
     internal fun setConverterScreenMediaVisible(visible: Boolean) {
         if (visible) stopMainMediaForConverter() else setupBackgroundMedia()
     }
@@ -786,10 +803,14 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         rewardChestView?.visibility = View.GONE
         applyTheme()
         if (prefs.getBoolean("converter_active", false)) stopMainMediaForConverter()
+        // Un univers différent doit démarrer sa propre vidéo depuis le début.
+        themeVideoResumePositionMs = 0
     }
 
     private fun stopMainMediaForConverter() {
         stopFortniteBusAnimation()
+        // Mémoriser la position avant de mettre en pause le lecteur principal.
+        runCatching { bgVideoView?.currentPosition?.let { if (it > 0) themeVideoResumePositionMs = it } }
         bgVideoView?.pause()
         try { musicPlayer?.stop(); musicPlayer?.release() } catch (_: Exception) {}
         musicPlayer = null

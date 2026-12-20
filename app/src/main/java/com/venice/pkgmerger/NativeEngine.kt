@@ -19,6 +19,7 @@ internal object NativeEngine {
         targetFormat: String,
         innerFormat: String,
         patchBasePath: String,
-        callback: NativeProgressCallback
+        callback: NativeProgressCallback,
+        adapter: SafOutputAdapter
     ): String
 }

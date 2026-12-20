@@ -7,7 +7,6 @@ import android.os.storage.StorageManager
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.system.Os
-import android.util.AtomicFile
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,6 +30,28 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
     private val handles = ConcurrentHashMap<Long, Handle>()
     private val nextHandle = AtomicLong(1)
 
+    init {
+        // Validate random-access writes and same-folder rename before a long conversion begins.
+        val probeName = ".pspkg-saf-probe-" + System.nanoTime() + ".tmp"
+        val probe = root.createFile("application/octet-stream", probeName)
+            ?: throw IOException("Le dossier SAF ne permet pas de créer un fichier de test")
+        try {
+            val pfd = resolver.openFileDescriptor(probe.uri, "rw")
+                ?: throw IOException("Le dossier SAF ne permet pas l'écriture aléatoire")
+            pfd.use {
+                Os.pwrite(it.fileDescriptor, byteArrayOf(0x5a), 0, 1, 0)
+                Os.fsync(it.fileDescriptor)
+            }
+            val renamed = DocumentsContract.renameDocument(resolver, probe.uri, "$probeName.renamed")
+                ?: throw IOException("Le fournisseur SAF ne permet pas le renommage requis")
+            if (!DocumentsContract.deleteDocument(resolver, renamed))
+                throw IOException("Nettoyage du test SAF impossible")
+        } catch (error: Exception) {
+            runCatching { probe.delete() }
+            throw IOException("Ce dossier Android ne prend pas en charge l'écriture directe requise : " + error.message, error)
+        }
+    }
+
     private fun document(path: String): DocumentFile {
         var current = root
         if (path.isEmpty()) return current
@@ -43,8 +64,10 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
     }
 
     fun stat(path: String): String {
-        val d = document(path)
-        return JSONObject().put("dir", d.isDirectory)
+        val d = try { document(path) } catch (_: java.io.FileNotFoundException) {
+            return JSONObject().put("exists", false).toString()
+        }
+        return JSONObject().put("exists", true).put("dir", d.isDirectory)
             .put("size", if (d.isDirectory) 0L else d.length().coerceAtLeast(0L))
             .put("mtime", d.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
             .put("link", false).toString()

@@ -208,6 +208,7 @@ fn convert_file(
     patch_base: String,
     env: &mut JNIEnv,
     callback: &JObject,
+    adapter: &JObject,
 ) -> Result<String, String> {
     // Utilise la vérification rapide échantillonnée du moteur : elle contrôle des zones réparties
     // dans le résultat et les coutures UFS2 sans relire intégralement des dizaines de Go.

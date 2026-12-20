@@ -20,7 +20,7 @@ internal object PkgInspector {
     )
 
     private val idPattern = Regex(
-        """(?:(EP|BP|UP|HP|JP|AP|AS|KO|HK|TW|CN)\d{4}-)?((?:CUSA|CUSX|PPSA|PPSH|PPSM|PPSL|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5})""",
+        """(?:(EP|BP|UP|HP|JP|AP|AS|KP|KO|HK|TW|CN)\d{4}-)?((?:CUSA|CUSX|PPSA|PPSH|PPSM|PPSL|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5})""",
         RegexOption.IGNORE_CASE
     )
 
@@ -100,7 +100,7 @@ internal object PkgInspector {
                     regionPrefix == "HP" -> "Asie"
                     regionPrefix == "JP" -> "Japon"
                     regionPrefix in setOf("AP", "AS", "HK", "TW") -> "Asie"
-                    regionPrefix == "KO" -> "Corée"
+                    regionPrefix in setOf("KP", "KO") -> "Corée"
                     else -> "Inconnue"
                 }
                 Info(true, platform, contentId, region, totalSize)

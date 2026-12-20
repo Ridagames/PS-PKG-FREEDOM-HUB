@@ -30,7 +30,6 @@ import android.widget.Toast
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -1240,13 +1239,9 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     ?: error(tr("err_open_destination"))
                 if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error(tr("err_destination_write"))
 
-                // Toutes les sources sont lues directement depuis SAF : aucun dump complet
-                // n'est recopié dans le stockage privé. La sortie dossier reste temporaire
-                // jusqu'à ce que le moteur sache écrire un arbre directement via SAF.
-                // Source SAF directe dans tous les cas : aucun dump complet n'est copié.
-                // Dump Forge publie ses fichiers par renommage atomique d'un .part ; une
-                // sortie SAF ouverte comme simple descripteur ne peut donc pas servir de cible.
-                // On génère la sortie sur le volume disposant du plus d'espace, puis on l'exporte.
+                // La source est lue directement depuis SAF avec des descripteurs repositionnables.
+                // Dump Forge publie ses résultats via un fichier .part et un renommage atomique :
+                // la sortie est donc générée localement, validée, puis exportée vers le dossier choisi.
                 val sourcePath: String
                 val outputPath: String
                 val workDirs = getExternalFilesDirs("converter-work").filterNotNull()
@@ -1412,21 +1407,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             throw IllegalStateException("Lecture directe impossible pour $label : le fournisseur Android ne permet pas l'accès aléatoire requis par le moteur.", error)
         }
     }
-    private fun copyDocumentTree(source: DocumentFile, target: File) {
-        checkConversionCancelled()
-        if (!source.isDirectory) error(tr("err_not_folder"))
-        if (!target.mkdirs() && !target.isDirectory) error(tr("err_temp_folder"))
-        for (child in source.listFiles()) {
-            checkConversionCancelled()
-            val name = child.name ?: continue
-            val output = File(target, File(name).name)
-            if (child.isDirectory) copyDocumentTree(child, output)
-            else contentResolver.openInputStream(child.uri)?.use { input ->
-                FileOutputStream(output).buffered(1024 * 1024).use { stream -> copyCancellable(input, stream) }
-            } ?: error(tr("err_read_named_file") + name)
-        }
-    }
-
     private fun copyCancellable(input: java.io.InputStream, output: java.io.OutputStream) {
         val buffer = ByteArray(1024 * 1024)
         while (true) {
@@ -1441,17 +1421,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     private fun checkConversionCancelled() {
         if (cancelRequested || Thread.currentThread().isInterrupted) throw InterruptedException("Conversion annulée")
     }
-
-    private fun estimateSourceBytes(uri: Uri, directory: Boolean): Long = runCatching {
-        if (!directory) DocumentFile.fromSingleUri(this, uri)?.length()?.coerceAtLeast(0L) ?: 0L
-        else {
-            fun sum(node: DocumentFile): Long {
-                if (!node.isDirectory) return node.length().coerceAtLeast(0L)
-                return node.listFiles().sumOf { sum(it) }
-            }
-            sum(DocumentFile.fromTreeUri(this, uri) ?: return@runCatching 0L)
-        }
-    }.getOrDefault(0L)
 
     private fun cancelConversion() {
         if (!busy || cancelRequested) return

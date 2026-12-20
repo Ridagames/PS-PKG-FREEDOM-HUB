@@ -1,6 +1,7 @@
 package com.venice.pkgmerger
 
 import android.app.Activity
+import android.annotation.SuppressLint
 import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Intent
@@ -54,6 +55,7 @@ open class ConverterActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private var clickPlayer: MediaPlayer? = null
     private var universeBusPlayer: MediaPlayer? = null
+    private var universeMusicPlayer: MediaPlayer? = null
     private var sourceUri: Uri? = null
     private var sourceIsDirectory = false
     private var destinationUri: Uri? = null
@@ -123,6 +125,10 @@ open class ConverterActivity : Activity() {
         universeBus = null
         runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
         universeBusPlayer = null
+        runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
+        universeMusicPlayer = null
+        runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
+        universeMusicPlayer = null
         coverGlowAnimator?.cancel()
         coverGlowAnimator = null
         (this as? MainActivity)?.returnFromConverterScreen()
@@ -221,7 +227,8 @@ open class ConverterActivity : Activity() {
             "err_create_named_folder" to listOf("Création impossible : ", "Could not create: ", "No se pudo crear: ", "Não foi possível criar: ", "Erstellen fehlgeschlagen: "),
             "err_create_named_file" to listOf("Création impossible : ", "Could not create: ", "No se pudo crear: ", "Não foi possível criar: ", "Erstellen fehlgeschlagen: "),
             "err_write_named_file" to listOf("Écriture impossible : ", "Could not write: ", "No se pudo escribir: ", "Não foi possível gravar: ", "Schreiben fehlgeschlagen: "),
-            "universe_changed" to listOf("Univers modifié : ", "Universe changed: ", "Universo cambiado: ", "Universo alterado: ", "Universum geändert: ")
+            "universe_changed" to listOf("Univers modifié : ", "Universe changed: ", "Universo cambiado: ", "Universo alterado: ", "Universum geändert: "),
+            "canceling" to listOf("Annulation en cours…", "Cancellation in progress…", "Cancelación en curso…", "Cancelamento em andamento…", "Abbruch läuft…")
         )
         val index = when (currentLang) { "en" -> 1; "es" -> 2; "pt" -> 3; "de" -> 4; else -> 0 }
         return translations[key]?.get(index) ?: translations[key]?.firstOrNull() ?: key
@@ -481,6 +488,20 @@ open class ConverterActivity : Activity() {
                 rootFrame.addView(video, FrameLayout.LayoutParams(-1, -1))
             }
         }
+        val musicName = when (currentTheme) {
+            "FORTNITE" -> "fn_music"
+            "GOW" -> "gow_music"
+            else -> null
+        }
+        if (musicName != null) {
+            val musicId = resources.getIdentifier(musicName, "raw", packageName)
+            if (musicId != 0) {
+                universeMusicPlayer = MediaPlayer.create(this, musicId)?.apply {
+                    isLooping = true
+                    start()
+                }
+            }
+        }
         if (currentTheme == "FORTNITE") {
             val busRes = listOf("fn_bus", "img_fn_bus", "bus").firstNotNullOfOrNull { name ->
                 resources.getIdentifier(name, "drawable", packageName).takeIf { it != 0 }
@@ -491,37 +512,73 @@ open class ConverterActivity : Activity() {
                     visibility = View.GONE
                 }
                 universeBus = bus
-                rootFrame.addView(bus, FrameLayout.LayoutParams(dp(170), dp(105), Gravity.TOP or Gravity.START))
+                rootFrame.addView(bus, FrameLayout.LayoutParams(dp(180), dp(110), Gravity.TOP or Gravity.START))
             }
         }
     }
 
     private fun scheduleUniverseBus() {
-        if (currentTheme != "FORTNITE" || universeBus == null) return
-        universeHandler.postDelayed({
-            val bus = universeBus ?: return@postDelayed
-            val width = rootFrame.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-            val height = rootFrame.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-            val right = universeRandom.nextBoolean()
-            bus.translationX = if (right) -dp(190).toFloat() else width.toFloat()
-            bus.translationY = dp(25) + universeRandom.nextFloat() * (height * 0.4f)
-            bus.scaleX = if (right) 1.2f else -1.2f
-            bus.visibility = View.VISIBLE
-            if (BuildConfig.FLAVOR != "lite") {
-                runCatching {
-                    universeBusPlayer?.release()
-                    val soundId = resources.getIdentifier("bus_sound", "raw", packageName)
-                    if (soundId != 0) {
-                        universeBusPlayer = MediaPlayer.create(this, soundId)?.apply { start() }
-                    }
-                }
+        if (currentTheme != "FORTNITE" || universeBus == null || !converterScreenVisible) return
+        universeHandler.removeCallbacksAndMessages(null)
+        universeHandler.postDelayed({ runFortniteBus() }, 800L)
+    }
+
+    private fun scheduleNextUniverseBus() {
+        if (currentTheme != "FORTNITE" || !converterScreenVisible) return
+        val delay = (5000 + universeRandom.nextInt(3500)).toLong()
+        universeHandler.postDelayed({ runFortniteBus() }, delay)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun runFortniteBus() {
+        if (currentTheme != "FORTNITE" || !converterScreenVisible) return
+        val bus = universeBus ?: return
+        val parentWidth = rootFrame.width
+        val screenWidth = if (parentWidth > 0) parentWidth.toFloat() else resources.displayMetrics.widthPixels.toFloat()
+        val rawHeight = rootFrame.height.toFloat()
+        val screenHeight = if (rawHeight > 0f) rawHeight else resources.displayMetrics.heightPixels.toFloat()
+
+        val goRight = universeRandom.nextBoolean()
+        val startX = if (goRight) -dp(240).toFloat() else screenWidth + dp(240).toFloat()
+        val endX = if (goRight) screenWidth + dp(240).toFloat() else -dp(240).toFloat()
+        val randomY = dp(30) + universeRandom.nextFloat() * (screenHeight * 0.45f)
+
+        bus.translationY = randomY
+        bus.translationX = startX
+        bus.scaleX = if (goRight) 1.25f else -1.25f
+        bus.scaleY = 1.25f
+        bus.visibility = View.VISIBLE
+        bus.bringToFront()
+
+        bus.setOnClickListener {
+            val vibrator = getSystemService(VIBRATOR_SERVICE) as? Vibrator
+            vibrator?.vibrate(VibrationEffect.createOneShot(100, VibrationEffect.DEFAULT_AMPLITUDE))
+            bus.animate().scaleX(if (goRight) 1.4f else -1.4f).scaleY(1.4f).setDuration(80).withEndAction {
+                bus.animate().scaleX(if (goRight) 1.25f else -1.25f).scaleY(1.25f).setDuration(80).start()
+            }.start()
+            (this as? MainActivity)?.showInteractivePopup(tr("bus_pop"))
+        }
+
+        try {
+            var busSoundRes = resources.getIdentifier("bus_sound", "raw", packageName)
+            if (busSoundRes == 0) busSoundRes = resources.getIdentifier("fn_bus", "raw", packageName)
+            if (busSoundRes == 0) busSoundRes = resources.getIdentifier("img_bus_sound", "raw", packageName)
+            if (busSoundRes == 0) busSoundRes = resources.getIdentifier("img_fn_bus", "raw", packageName)
+            if (BuildConfig.FLAVOR != "lite" && busSoundRes != 0) {
+                universeBusPlayer?.release()
+                universeBusPlayer = MediaPlayer.create(this, busSoundRes)
+                universeBusPlayer?.start()
             }
-            bus.animate().translationX(if (right) width + dp(190).toFloat() else -dp(190).toFloat())
-                .setDuration(5500L).withEndAction {
-                    bus.visibility = View.GONE
-                    scheduleUniverseBus()
-                }.start()
-        }, 800L)
+        } catch (_: Exception) {}
+
+        bus.animate()
+            .translationX(endX)
+            .setDuration(5500)
+            .withEndAction {
+                bus.visibility = View.GONE
+                scheduleNextUniverseBus()
+            }
+            .start()
     }
 
     private fun startCoverGlow() {
@@ -561,6 +618,8 @@ open class ConverterActivity : Activity() {
             universeBus?.visibility = View.GONE
             runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
             universeBusPlayer = null
+            runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
+            universeMusicPlayer = null
         }
         super.onStop()
     }
@@ -568,11 +627,15 @@ open class ConverterActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (converterScreenVisible && universeVideo != null) universeVideo?.start()
+        if (converterScreenVisible) runCatching { if (universeMusicPlayer?.isPlaying == false) universeMusicPlayer?.start() }
         if (converterScreenVisible && ::sourceCoverFrame.isInitialized && sourceCoverFrame.visibility == View.VISIBLE) startCoverGlow()
     }
 
     override fun onPause() {
-        if (converterScreenVisible) universeVideo?.pause()
+        if (converterScreenVisible) {
+            universeVideo?.pause()
+            runCatching { universeMusicPlayer?.pause() }
+        }
         super.onPause()
     }
 
@@ -669,10 +732,17 @@ open class ConverterActivity : Activity() {
             primaryColor = theme.primary,
             currentLanguage = currentLanguage
         ) { selected ->
-            prefs.edit().putString("lang", selected).apply()
-            currentLang = selected
-            rebuildForUniverseChange()
-            toast(tr("language_saved"))
+            if (selected != currentLang) {
+                prefs.edit().putString("lang", selected).apply()
+                currentLang = selected
+                val host = this as? MainActivity
+                if (host != null) {
+                    host.syncLanguageFromConverter(selected)
+                    host.showRestartPrompt { rebuildForUniverseChange() }
+                } else {
+                    rebuildForUniverseChange()
+                }
+            }
         }
     }
 
@@ -1410,7 +1480,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         cancelRequested = true
         cancelConversionButton.isEnabled = false
         cancelConversionButton.alpha = 0.55f
-        statusLabel.text = "Annulation en cours…"
+        statusLabel.text = tr("canceling")
         (this as? MainActivity)?.updateConverterProgressNotification("Annulation en cours…", 0)
         runCatching { NativeEngine.cancel() }
     }

@@ -1126,7 +1126,12 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 sourceCoverBitmap = null
                 sourceCover.setImageDrawable(null)
                 sourceCoverFrame.visibility = View.GONE
-                if (selectedSourceIsPkg) {
+                val sourceExtension = sourceName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                // Les formats non compressés sont parcourus en lecture seule et en flux :
+                // aucune extraction ni copie temporaire du fichier source.
+                // FFPFSC est volontairement exclu car son contenu est compressé.
+                val supportsEmbeddedCover = sourceExtension in setOf("pkg", "exfat", "ffpkg", "ffpfs")
+                if (supportsEmbeddedCover) {
                     statusLabel.text = tr("source_ready_cover")
                     worker.execute {
                         val bitmap = extractPkgIcon(uri)

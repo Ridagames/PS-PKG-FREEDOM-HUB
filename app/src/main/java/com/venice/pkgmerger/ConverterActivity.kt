@@ -1273,7 +1273,14 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 } else {
                     directSourcePfd = contentResolver.openFileDescriptor(selectedSource, "r")
                         ?: error(tr("err_read_source"))
-                    sourcePath = "/proc/self/fd/${directSourcePfd!!.fd}"
+                    val sourceLinkRoot = File(cacheDir, "converter-links-$stamp")
+                    if (!sourceLinkRoot.mkdirs()) error(tr("err_work_dir"))
+                    stagedSource = sourceLinkRoot
+                    val sourceExtension = sourceName.substringAfterLast('.', "bin").lowercase(Locale.ROOT)
+                        .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) } ?: "bin"
+                    val sourceLink = File(sourceLinkRoot, "source.$sourceExtension")
+                    android.system.Os.symlink("/proc/self/fd/${directSourcePfd!!.fd}", sourceLink.absolutePath)
+                    sourcePath = sourceLink.absolutePath
                 }
                 if (directOutputMode) {
                     directTargetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))

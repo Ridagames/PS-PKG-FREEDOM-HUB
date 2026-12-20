@@ -320,6 +320,8 @@ class ConverterActivity : Activity() {
         universeBus?.animate()?.cancel()
         universeBus?.clearAnimation()
         universeBus?.visibility = View.GONE
+        runCatching { universeVideo?.stopPlayback() }
+        universeVideo = null
         runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
         universeBusPlayer = null
         universeBus = null
@@ -440,8 +442,6 @@ class ConverterActivity : Activity() {
         universeBus?.animate()?.cancel()
         universeBus?.clearAnimation()
         universeBus?.visibility = View.GONE
-        runCatching { universeVideo?.stopPlayback() }
-        universeVideo = null
         runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
         universeBusPlayer = null
         // MainActivity reprendra ses médias dans onResume ; ne pas les relancer

@@ -102,9 +102,6 @@ jobs:
           sed -i 's/const MAX_PATH_BYTES: usize = 256 << 20;/const MAX_PATH_BYTES: usize = 32 << 20;/' "$TREE_FILE"
           sed -i 's/const MAX_DIR_BYTES: u64 = 64 << 20;/const MAX_DIR_BYTES: u64 = 16 << 20;/' "$TREE_FILE"
 
-          path.write_text(source)
-          PY
-
           # Autorise la lecture distante des PKG PS4/PS5 par fenêtres SAF, sans copie locale.
           python3 - <<'PY'
           from pathlib import Path

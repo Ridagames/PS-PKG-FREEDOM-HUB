@@ -1221,10 +1221,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             var generatedOutput: File? = null
             var directSourcePfd: ParcelFileDescriptor? = null
             val directTreePfds = ArrayList<ParcelFileDescriptor>()
-            var directOutputPfd: ParcelFileDescriptor? = null
-            var directTargetFile: DocumentFile? = null
-            var directTargetPath: String? = null
-            var directOutputCommitted = false
             try {
                 checkConversionCancelled()
                 val stamp = System.currentTimeMillis()
@@ -1251,7 +1247,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 // Dump Forge publie ses fichiers par renommage atomique d'un .part ; une
                 // sortie SAF ouverte comme simple descripteur ne peut donc pas servir de cible.
                 // On génère la sortie sur le volume disposant du plus d'espace, puis on l'exporte.
-                val directOutputMode = false
                 val sourcePath: String
                 val outputPath: String
                 val workDirs = getExternalFilesDirs("converter-work").filterNotNull()
@@ -1314,18 +1309,15 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 )
                 if (cancelRequested || result.contains("cancelled", ignoreCase = true)) throw InterruptedException("Conversion annulée")
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
-                val valid = if (directOutputMode) (directTargetFile?.length() ?: 0L) > 0L
-                    else if (targetFormat == "folder") generatedOutput!!.isDirectory
+                val valid = if (targetFormat == "folder") generatedOutput!!.isDirectory
                     else generatedOutput!!.isFile && generatedOutput!!.length() > 0L
                 if (!valid) error(tr("err_invalid_output"))
-                if (directOutputMode) directOutputCommitted = true
 
                 runOnUiThread {
                     statusLabel.text = tr("exporting")
                     (this@ConverterActivity as? MainActivity)?.updateConverterProgressNotification(tr("exporting"), 99)
                 }
-                if (!directOutputMode) {
-                    if (targetFormat == "folder") {
+                if (targetFormat == "folder") {
                         val targetFolder = destinationRoot.createDirectory(uniqueName(destinationRoot, outputName))
                             ?: error(tr("err_create_output_folder"))
                         try { copyLocalTreeToDocument(generatedOutput!!, targetFolder) }
@@ -1338,7 +1330,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                                 FileInputStream(generatedOutput!!).use { input -> copyCancellable(input, output) }
                             } ?: error(tr("err_write_output"))
                         } catch (error: Exception) { runCatching { targetFile.delete() }; throw error }
-                    }
                 }
 
                 checkConversionCancelled()
@@ -1357,8 +1348,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             } finally {
                 runCatching { directSourcePfd?.close() }
                 directTreePfds.forEach { runCatching { it.close() } }
-                runCatching { directOutputPfd?.close() }
-                if (directOutputMode && !directOutputCommitted) runCatching { directTargetFile?.delete() }
                 stagedSource?.let { deleteRecursivelyQuietly(it) }
                 generatedOutput?.let { deleteRecursivelyQuietly(it) }
                 runOnUiThread {

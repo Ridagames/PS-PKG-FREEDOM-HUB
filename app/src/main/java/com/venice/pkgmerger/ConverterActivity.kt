@@ -102,6 +102,7 @@ class ConverterActivity : Activity() {
             "inner_exfat" to listOf("FFPFSC (interne : exFAT)", "FFPFSC (inner: exFAT)", "FFPFSC (interno: exFAT)", "FFPFSC (interno: exFAT)", "FFPFSC (intern: exFAT)"),
             "about_toast" to listOf("PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0"),
             "source_file" to listOf("Fichier source", "Source file", "Archivo de origen", "Arquivo de origem", "Quelldatei"),
+            "source_file_ready" to listOf("Fichier source prêt. Choisis le format de sortie.", "Source file ready. Choose an output format.", "Archivo de origen listo. Elige el formato de salida.", "Arquivo de origem pronto. Escolha o formato de saída.", "Quelldatei bereit. Ausgabeformat auswählen."),
             "source_folder" to listOf("Dossier source", "Source folder", "Carpeta de origen", "Pasta de origem", "Quellordner"),
             "err_work_dir" to listOf("Impossible de créer le dossier de travail.", "Could not create the work folder.", "No se pudo crear la carpeta de trabajo.", "Não foi possível criar a pasta de trabalho.", "Arbeitsordner konnte nicht erstellt werden."),
             "err_open_source_folder" to listOf("Android n'a pas pu ouvrir le dossier source.", "Android could not open the source folder.", "Android no pudo abrir la carpeta de origen.", "O Android não conseguiu abrir a pasta de origem.", "Android konnte den Quellordner nicht öffnen."),
@@ -684,6 +685,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         return try {
             contentResolver.openInputStream(u)?.use { input ->
                 val buffer = ByteArray(64 * 1024)
+                val maxScanBytes = 128L * 1024L * 1024L
+                var scannedBytes = 0L
                 val window = ByteArray(12)
                 val tail = ByteArray(12)
                 var windowCount = 0
@@ -701,10 +704,12 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     return true
                 }
 
-                while (true) {
-                    val n = input.read(buffer)
+                while (scannedBytes < maxScanBytes) {
+                    val requestSize = minOf(buffer.size.toLong(), maxScanBytes - scannedBytes).toInt()
+                    val n = input.read(buffer, 0, requestSize)
                     if (n < 0) break
                     if (n == 0) continue
+                    scannedBytes += n
 
                     for (i in 0 until n) {
                         val value = buffer[i]
@@ -899,21 +904,25 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 sourceCoverBitmap = null
                 sourceCover.setImageDrawable(null)
                 sourceCoverFrame.visibility = View.GONE
-                statusLabel.text = tr("source_ready_cover")
-                worker.execute {
-                    val bitmap = extractPkgIcon(uri)
-                    runOnUiThread {
-                        if (sourceUri == uri && bitmap != null) {
-                            sourceCoverBitmap = bitmap
-                            sourceCover.setImageBitmap(bitmap)
-                            sourceCoverFrame.visibility = View.VISIBLE
-                            startCoverGlow()
-                            statusLabel.text = tr("pkg_cover_found")
-                        } else if (sourceUri == uri) {
-                            sourceCoverFrame.visibility = View.GONE
-                            statusLabel.text = tr("pkg_cover_missing")
+                if (selectedSourceIsPkg) {
+                    statusLabel.text = tr("source_ready_cover")
+                    worker.execute {
+                        val bitmap = extractPkgIcon(uri)
+                        runOnUiThread {
+                            if (sourceUri == uri && bitmap != null) {
+                                sourceCoverBitmap = bitmap
+                                sourceCover.setImageBitmap(bitmap)
+                                sourceCoverFrame.visibility = View.VISIBLE
+                                startCoverGlow()
+                                statusLabel.text = tr("pkg_cover_found")
+                            } else if (sourceUri == uri) {
+                                sourceCoverFrame.visibility = View.GONE
+                                statusLabel.text = tr("pkg_cover_missing")
+                            }
                         }
                     }
+                } else {
+                    statusLabel.text = tr("source_file_ready")
                 }
             }
             REQUEST_SOURCE_FOLDER -> {

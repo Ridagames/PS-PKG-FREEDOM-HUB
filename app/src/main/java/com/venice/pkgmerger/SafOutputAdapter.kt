@@ -121,8 +121,13 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
         if (!parent.isDirectory || parent.findFile(name) != null) throw IOException("Fichier déjà présent : $path")
         val created = parent.createFile("application/octet-stream", name)
             ?: throw IOException("Création du fichier impossible : $path")
-        val pfd = resolver.openFileDescriptor(created.uri, "rw")
-            ?: throw IOException("Ouverture du fichier de sortie impossible")
+        val pfd = try {
+            resolver.openFileDescriptor(created.uri, "rw")
+                ?: throw IOException("Ouverture du fichier de sortie impossible")
+        } catch (error: Exception) {
+            runCatching { created.delete() }
+            throw error
+        }
         val id = nextHandle.getAndIncrement()
         handles[id] = Handle(created.uri, pfd)
         return id
@@ -171,8 +176,12 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
             if (!replace || target.isDirectory || !target.delete())
                 throw IOException("La destination existe déjà : $to")
         }
-        val renamed = DocumentsContract.renameDocument(resolver, source.uri, targetName)
-        if (renamed == null) throw IOException("Le fournisseur SAF refuse le renommage final")
+        val sourceUri = source.uri
+        val renamed = DocumentsContract.renameDocument(resolver, sourceUri, targetName)
+            ?: throw IOException("Le fournisseur SAF refuse le renommage final")
+        handles.entries.removeIf { entry ->
+            if (entry.value.uri == sourceUri && entry.value.pfd == null) true else false
+        }
     }
 
     fun renameNoReplace(from: String, to: String) = rename(from, to, false)
@@ -180,7 +189,14 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
 
     fun remove(path: String) {
         val d = document(path)
+        val uri = d.uri
         if (!d.delete()) throw IOException("Suppression SAF impossible : $path")
+        handles.entries.removeIf { entry ->
+            if (entry.value.uri == uri) {
+                runCatching { entry.value.pfd?.close() }
+                true
+            } else false
+        }
     }
 
     fun freeSpace(path: String): Long {

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.storage.StorageManager
 import android.os.Environment
+import android.os.Build
 import android.provider.DocumentsContract
 import android.system.Os
 import androidx.documentfile.provider.DocumentFile
@@ -205,9 +206,18 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
         val volumeId = docId.substringBefore(':')
         val storage = app.getSystemService(StorageManager::class.java)
         val volumeDir = if (volumeId.equals("primary", true)) {
+            @Suppress("DEPRECATION")
             Environment.getExternalStorageDirectory()
-        } else {
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             storage.storageVolumes.firstOrNull { it.uuid?.equals(volumeId, true) == true }?.directory
+        } else {
+            app.getExternalFilesDirs(null).filterNotNull()
+                .firstOrNull { it.absolutePath.contains("/$volumeId/") }
+                ?.let { filesDir ->
+                    var volumeRoot: File? = filesDir
+                    repeat(4) { volumeRoot = volumeRoot?.parentFile }
+                    volumeRoot
+                }
         } ?: throw IOException("Espace libre indisponible pour ce fournisseur SAF")
         return StatFs(volumeDir.absolutePath).availableBytes
     }

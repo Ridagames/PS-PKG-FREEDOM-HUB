@@ -2,6 +2,7 @@ package com.venice.pkgmerger
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.NotificationChannel
@@ -1215,6 +1216,16 @@ class MainActivity : ConverterActivity() {
         currentLang = selectedLang
     }
 
+    override fun onConverterOpenBugReport() {
+        returnToConverterAfterAction = false
+        showBugReportDialog()
+    }
+
+    override fun onConverterCheckUpdates() {
+        returnToConverterAfterAction = false
+        checkForUpdates()
+    }
+
     // Actions exécutées dans l'instance actuelle : ne jamais relancer MainActivity
     // depuis le convertisseur, car le convertisseur est déjà affiché par cette activité.
     override fun onConverterOpenBugReport() {
@@ -2253,6 +2264,16 @@ class MainActivity : ConverterActivity() {
                 if (cachedIcon != null) setImageBitmap(cachedIcon)
             }
             coverFrame.addView(cover, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
+            ValueAnimator.ofArgb(Color.parseColor(cfg.border), Color.WHITE).apply {
+                duration = 950L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                addUpdateListener { animator ->
+                    (coverFrame.background as? GradientDrawable)?.setStroke(dp(2), animator.animatedValue as Int)
+                    coverFrame.invalidate()
+                }
+                start()
+            }
             row.addView(coverFrame, LinearLayout.LayoutParams(dp(62), dp(62)).apply { rightMargin = dp(10) })
             if (cachedIcon == null) requestPkgIcon(iconUri, cover)
             val itemText = TextView(this).apply {

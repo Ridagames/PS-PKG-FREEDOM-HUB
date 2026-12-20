@@ -28,7 +28,10 @@ internal object PkgInspector {
         val resolver = context.contentResolver
         val descriptorSize = try {
             resolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
+                val statSize = Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
+                if (statSize > 0L) statSize
+                else runCatching { Os.lseek(pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_END) }
+                    .getOrDefault(0L).coerceAtLeast(0L)
             } ?: 0L
         } catch (_: Exception) { 0L }
         if (descriptorSize > 0L) return descriptorSize
@@ -49,8 +52,10 @@ internal object PkgInspector {
             resolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 val fd = pfd.fileDescriptor
                 val stat = Os.fstat(fd)
-                val totalSize = stat.st_size.coerceAtLeast(0L).takeIf { it > 0L } ?: size(context, uri)
-                if (totalSize < 128L) return@use Info(false, "Inconnu", "", "Inconnue", totalSize)
+                val totalSize = stat.st_size.coerceAtLeast(0L).takeIf { it > 0L }
+                    ?: runCatching { Os.lseek(fd, 0L, android.system.OsConstants.SEEK_END) }.getOrDefault(0L).coerceAtLeast(0L)
+                        .takeIf { it > 0L } ?: size(context, uri)
+                if (totalSize in 1L..127L) return@use Info(false, "Inconnu", "", "Inconnue", totalSize)
 
                 val header = ByteArray(0x1000)
                 val read = Os.pread(fd, header, 0, header.size, 0L)

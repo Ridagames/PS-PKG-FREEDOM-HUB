@@ -1244,23 +1244,29 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     ?: error(tr("err_open_destination"))
                 if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error(tr("err_destination_write"))
 
-                // Pour les conversions fichier -> fichier, le moteur travaille directement
-                // sur les descripteurs SAF : aucune copie complète source ou résultat.
-                val directFileMode = !sourceIsDirectory && targetFormat != "folder"
-                val directTreeSourceMode = sourceIsDirectory && targetFormat != "folder"
-                val directOutputMode = directFileMode || directTreeSourceMode
+                // Toutes les sources sont lues directement depuis SAF : aucun dump complet
+                // n'est recopié dans le stockage privé. La sortie dossier reste temporaire
+                // jusqu'à ce que le moteur sache écrire un arbre directement via SAF.
+                val directFileMode = !sourceIsDirectory
+                val directTreeSourceMode = sourceIsDirectory
+                val directOutputMode = targetFormat != "folder"
                 val sourcePath: String
                 val outputPath: String
                 if (directFileMode) {
                     directSourcePfd = contentResolver.openFileDescriptor(selectedSource, "r")
                         ?: error(tr("err_read_source"))
                     sourcePath = "/proc/self/fd/${directSourcePfd!!.fd}"
-                    directTargetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
-                        ?: error(tr("err_create_output_file"))
-                    directOutputPfd = contentResolver.openFileDescriptor(directTargetFile!!.uri, "rw")
-                        ?: error(tr("err_write_output"))
-                    directTargetPath = "/proc/self/fd/${directOutputPfd!!.fd}"
-                    outputPath = directTargetPath!!
+                    if (directOutputMode) {
+                        directTargetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
+                            ?: error(tr("err_create_output_file"))
+                        directOutputPfd = contentResolver.openFileDescriptor(directTargetFile!!.uri, "rwt")
+                            ?: error(tr("err_write_output"))
+                        directTargetPath = "/proc/self/fd/${directOutputPfd!!.fd}"
+                        outputPath = directTargetPath!!
+                    } else {
+                        generatedOutput = File(getExternalFilesDir("converter-work") ?: cacheDir, "output-$stamp")
+                        outputPath = generatedOutput!!.absolutePath
+                    }
                 } else if (directTreeSourceMode) {
                     val workRoot = File(cacheDir, "converter-links-$stamp")
                     if (!workRoot.mkdirs()) error(tr("err_work_dir"))
@@ -1269,11 +1275,16 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                         ?: error(tr("err_open_source_folder"))
                     createDescriptorTree(tree, workRoot, directTreePfds)
                     if (workRoot.listFiles().isNullOrEmpty()) error(tr("err_empty_source"))
-                    directTargetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
-                        ?: error(tr("err_create_output_file"))
-                    directOutputPfd = contentResolver.openFileDescriptor(directTargetFile!!.uri, "rw")
-                        ?: error(tr("err_write_output"))
-                    outputPath = "/proc/self/fd/${directOutputPfd!!.fd}"
+                    if (directOutputMode) {
+                        directTargetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
+                            ?: error(tr("err_create_output_file"))
+                        directOutputPfd = contentResolver.openFileDescriptor(directTargetFile!!.uri, "rwt")
+                            ?: error(tr("err_write_output"))
+                        outputPath = "/proc/self/fd/${directOutputPfd!!.fd}"
+                    } else {
+                        generatedOutput = File(getExternalFilesDir("converter-work") ?: cacheDir, "output-$stamp")
+                        outputPath = generatedOutput!!.absolutePath
+                    }
                     sourcePath = workRoot.absolutePath
                 } else {
                     val sourceBytes = estimateSourceBytes(selectedSource, sourceIsDirectory)
@@ -1379,7 +1390,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 runCatching { directSourcePfd?.close() }
                 directTreePfds.forEach { runCatching { it.close() } }
                 runCatching { directOutputPfd?.close() }
-                if (directFileMode && !directOutputCommitted) runCatching { directTargetFile?.delete() }
+                if (directOutputMode && !directOutputCommitted) runCatching { directTargetFile?.delete() }
                 stagedSource?.let { deleteRecursivelyQuietly(it) }
                 generatedOutput?.let { deleteRecursivelyQuietly(it) }
                 runOnUiThread {

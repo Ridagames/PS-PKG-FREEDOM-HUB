@@ -97,6 +97,73 @@ jobs:
           sed -i 's/const MAX_PATH_BYTES: usize = 256 << 20;/const MAX_PATH_BYTES: usize = 32 << 20;/' "$TREE_FILE"
           sed -i 's/const MAX_DIR_BYTES: u64 = 64 << 20;/const MAX_DIR_BYTES: u64 = 16 << 20;/' "$TREE_FILE"
 
+          # Autorise uniquement les liens internes /proc/self/fd créés par l'application Android.
+          # Le scanner continue de refuser tous les autres liens symboliques.
+          SCAN_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-core/src/scan.rs
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/scan.rs")
+          source = path.read_text()
+          old_walk = '''            if kind.is_symlink() || is_reparse_point(&meta) {
+                self.symlinks.push(path);
+            } else if kind.is_dir() {
+'''
+          new_walk = '''            if kind.is_symlink() {
+                #[cfg(target_os = "android")]
+                let descriptor_link = std::fs::read_link(entry.path())
+                    .ok()
+                    .is_some_and(|target| target.to_string_lossy().starts_with("/proc/self/fd/"));
+                #[cfg(not(target_os = "android"))]
+                let descriptor_link = false;
+                if descriptor_link && meta.is_file() {
+                    match links(&entry.path(), &meta) {
+                        Err(e) => self.unreadable.push((path, e.to_string())),
+                        Ok(count) if count > 1 => self.hard_links.push(path),
+                        Ok(_) => {
+                            let stamp = Stamp::of(&meta);
+                            self.files.push((SourceFile { path, size: stamp.size }, stamp));
+                        }
+                    }
+                } else {
+                    self.symlinks.push(path);
+                }
+            } else if is_reparse_point(&meta) {
+                self.symlinks.push(path);
+            } else if kind.is_dir() {
+'''
+          if old_walk not in source:
+              raise SystemExit("Bloc symlink du scanner Dump Forge introuvable")
+          source = source.replace(old_walk, new_walk, 1)
+          old_open = '''    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+'''
+          new_open = '''    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(target_os = "android")]
+    let descriptor_link = std::fs::read_link(path)
+        .ok()
+        .is_some_and(|target| target.to_string_lossy().starts_with("/proc/self/fd/"));
+    #[cfg(not(target_os = "android"))]
+    let descriptor_link = false;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let flags = if descriptor_link { libc::O_NONBLOCK } else { libc::O_NOFOLLOW | libc::O_NONBLOCK };
+        opts.custom_flags(flags);
+    }
+'''
+          if old_open not in source:
+              raise SystemExit("Bloc open_nofollow Dump Forge introuvable")
+          source = source.replace(old_open, new_open, 1)
+          path.write_text(source)
+          PY
+
       - name: Compiler Dump Forge pour Android ARM64
         working-directory: native/ps5-dump-forge/android-bridge
         run: |

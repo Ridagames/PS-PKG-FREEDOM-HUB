@@ -1205,13 +1205,27 @@ class MainActivity : ConverterActivity() {
         currentLang = selectedLang
     }
 
+    // Actions exécutées dans l'instance actuelle : ne jamais relancer MainActivity
+    // depuis le convertisseur, car le convertisseur est déjà affiché par cette activité.
+    internal fun openBugReportFromConverter() {
+        returnToConverterAfterAction = false
+        showBugReportDialog()
+    }
+
+    internal fun checkUpdatesFromConverter() {
+        returnToConverterAfterAction = false
+        checkForUpdates()
+    }
+
     internal fun returnFromConverterScreen() {
+        prefs.edit().putBoolean("converter_active", false).apply()
         if (!::rootFrameLayout.isInitialized) return
         currentLang = prefs.getString("lang", "fr") ?: "fr"
         setContentView(rootFrameLayout)
         syncAppModeFromPreferences()
         syncThemeFromPreferences()
         applyTheme()
+        setupBackgroundMedia()
     }
 
     private fun showCustomMenu(anchor: View) {
@@ -1621,9 +1635,9 @@ class MainActivity : ConverterActivity() {
     }
 
     private fun finishAndReturnToConverter() {
-        if (!returnToConverterAfterAction) return
+        // Le convertisseur et le menu principal appartiennent à la même Activity.
+        // Fermer l'Activity ici fermerait toute l'application.
         returnToConverterAfterAction = false
-        finish()
     }
 
     private fun downloadAndInstallApk(apkUrl: String) {
@@ -1797,7 +1811,7 @@ class MainActivity : ConverterActivity() {
             prefs.edit().putBoolean("reopen_converter_after_restart", isConverterScreenVisible()).apply()
             val intent = baseContext.packageManager.getLaunchIntentForPackage(baseContext.packageName)
             if (intent != null) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivity(intent)
                 finish()
             } else {

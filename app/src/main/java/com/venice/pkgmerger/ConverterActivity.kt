@@ -1417,7 +1417,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 val file = target.createFile("application/octet-stream", child.name ?: "fichier.bin")
                     ?: error(tr("err_create_named_file") + (child.name ?: "fichier.bin"))
                 contentResolver.openOutputStream(file.uri, "w")?.use { output ->
-                    FileInputStream(child).use { input -> input.copyTo(output) }
+                    FileInputStream(child).use { input -> input.copyTo(output, 1024 * 1024) }
                 } ?: error(tr("err_write_named_file") + (child.name ?: "fichier.bin"))
             }
         }

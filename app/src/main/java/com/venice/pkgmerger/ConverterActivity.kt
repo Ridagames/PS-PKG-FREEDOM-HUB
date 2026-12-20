@@ -831,19 +831,85 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         }
     }
 
+    /**
+     * Recherche la jaquette d'un dump uniquement dans le convertisseur.
+     * Priorité aux emplacements habituels des dumps PS4, puis aux autres
+     * images présentes dans l'arborescence.
+     */
     private fun findFolderCover(treeUri: Uri): Bitmap? {
-        fun scan(folder: DocumentFile): Bitmap? {
-            for (child in folder.listFiles()) {
+        data class Candidate(val file: DocumentFile, val priority: Int)
+
+        val candidates = ArrayList<Candidate>()
+        var visited = 0
+        val maxEntries = 3000
+        val maxDepth = 12
+
+        fun priority(file: DocumentFile, relativePath: String): Int {
+            val name = file.name?.lowercase(Locale.ROOT) ?: return Int.MAX_VALUE
+            val path = relativePath.lowercase(Locale.ROOT)
+            val isImage = name.endsWith(".png") || name.endsWith(".jpg") ||
+                name.endsWith(".jpeg") || name.endsWith(".webp")
+            if (!isImage) return Int.MAX_VALUE
+
+            return when {
+                name == "icon0.png" && (path.contains("sce_sys") || path.contains("ps4_game")) -> 0
+                name == "icon0.png" -> 1
+                name == "icon0.jpg" || name == "icon0.jpeg" || name == "icon0.webp" -> 2
+                name in setOf("cover.png", "cover.jpg", "cover.jpeg", "cover.webp",
+                    "game.png", "game.jpg", "game.jpeg", "game.webp") -> 3
+                name.startsWith("icon0.") -> 4
+                else -> 10
+            }
+        }
+
+        fun scan(folder: DocumentFile, relativePath: String, depth: Int) {
+            if (depth > maxDepth || visited >= maxEntries) return
+            val children = runCatching { folder.listFiles() }.getOrNull() ?: return
+            for (child in children) {
+                if (visited++ >= maxEntries) break
+                val name = child.name ?: continue
+                val childPath = if (relativePath.isEmpty()) name else "$relativePath/$name"
                 if (child.isDirectory) {
-                    val found = scan(child)
-                    if (found != null) return found
-                } else if (child.name.equals("icon0.png", ignoreCase = true)) {
-                    contentResolver.openInputStream(child.uri)?.use { return BitmapFactory.decodeStream(it) }
+                    scan(child, childPath, depth + 1)
+                } else {
+                    val rank = priority(child, childPath)
+                    if (rank != Int.MAX_VALUE) candidates.add(Candidate(child, rank))
                 }
             }
-            return null
         }
-        return runCatching { DocumentFile.fromTreeUri(this, treeUri)?.let { scan(it) } }.getOrNull()
+
+        fun decode(file: DocumentFile): Bitmap? {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            runCatching {
+                contentResolver.openInputStream(file.uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+            }.getOrNull()
+            if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 ||
+                bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L
+            ) return null
+
+            val options = BitmapFactory.Options()
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 768) sample *= 2
+            options.inSampleSize = sample
+            return runCatching {
+                contentResolver.openInputStream(file.uri)?.use {
+                    BitmapFactory.decodeStream(it, null, options)
+                }
+            }.getOrNull()
+        }
+
+        return runCatching {
+            val root = DocumentFile.fromTreeUri(this, treeUri) ?: return@runCatching null
+            scan(root, "", 0)
+            candidates.sortBy { it.priority }
+            for (candidate in candidates) {
+                val bitmap = decode(candidate.file)
+                if (bitmap != null) return@runCatching bitmap
+            }
+            null
+        }.getOrNull()
     }
 
     private fun copyLocalTreeToDocument(source: File, target: DocumentFile) {

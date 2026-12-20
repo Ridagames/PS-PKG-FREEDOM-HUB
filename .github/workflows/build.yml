@@ -105,10 +105,7 @@ jobs:
 
           path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/scan.rs")
           source = path.read_text()
-          old_walk = '''            if kind.is_symlink() || is_reparse_point(&meta) {
-                self.symlinks.push(path);
-            } else if kind.is_dir() {
-'''
+          walk_start = source.index("            if kind.is_symlink() || is_reparse_point(&meta) {")
           new_walk = '''            if kind.is_symlink() {
                 #[cfg(target_os = "android")]
                 let descriptor_link = std::fs::read_link(entry.path())
@@ -138,9 +135,9 @@ jobs:
                 self.symlinks.push(path);
             } else if kind.is_dir() {
 '''
-          if old_walk not in source:
-              raise SystemExit("Bloc symlink du scanner Dump Forge introuvable")
-          source = source.replace(old_walk, new_walk, 1)
+          walk_end_marker = "            } else if kind.is_dir() {"
+          walk_end = source.index(walk_end_marker, walk_start) + len(walk_end_marker)
+          source = source[:walk_start] + new_walk + source[walk_end:]
           old_open = '''    let mut opts = OpenOptions::new();
     opts.read(true);
     #[cfg(unix)]

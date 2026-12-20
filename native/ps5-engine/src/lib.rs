@@ -65,8 +65,9 @@ fn convert_file(
 
     loop {
         match receiver.recv() {
-            Ok(Event::Progress { job, stage, done, total, .. }) if job == job_id => {
-                notify_progress(env, callback, stage, done, total)
+            Ok(Event::Progress { job, stage, stage_done, stage_total, .. }) if job == job_id => {
+                // Android affiche la progression de l'étape courante, pas le cumul de tous les passages du job.
+                notify_progress(env, callback, stage, stage_done, stage_total)
                     .map_err(|error| format!("Mise à jour de progression impossible : {error}"))?;
             }
             Ok(Event::Stages { job, stages }) if job == job_id => {

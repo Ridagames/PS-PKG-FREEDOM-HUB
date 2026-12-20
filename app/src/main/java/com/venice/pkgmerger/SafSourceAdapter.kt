@@ -17,10 +17,11 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
 
     fun stat(path: String): String {
         if (path != sourcePath || source.isDirectory) return JSONObject().put("exists", false).toString()
-        val size = try {
-            resolver.openFileDescriptor(source.uri, "r")?.use { Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L) }
-                ?: source.length().coerceAtLeast(0L)
-        } catch (_: Exception) { source.length().coerceAtLeast(0L) }
+        val providerSize = source.length().coerceAtLeast(0L)
+        val descriptorSize = try {
+            resolver.openFileDescriptor(source.uri, "r")?.use { Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L) } ?: 0L
+        } catch (_: Exception) { 0L }
+        val size = descriptorSize.takeIf { it > 0L } ?: providerSize
         return JSONObject().put("exists", true).put("dir", false).put("size", size)
             .put("mtime", source.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
             .put("link", false).toString()

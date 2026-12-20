@@ -1352,16 +1352,54 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     }
 
     private fun copyDocumentTree(source: DocumentFile, target: File) {
+        checkConversionCancelled()
         if (!source.isDirectory) error(tr("err_not_folder"))
         if (!target.mkdirs() && !target.isDirectory) error(tr("err_temp_folder"))
         for (child in source.listFiles()) {
+            checkConversionCancelled()
             val name = child.name ?: continue
             val output = File(target, File(name).name)
             if (child.isDirectory) copyDocumentTree(child, output)
             else contentResolver.openInputStream(child.uri)?.use { input ->
-                FileOutputStream(output).buffered(1024 * 1024).use { stream -> input.copyTo(stream, 1024 * 1024) }
+                FileOutputStream(output).buffered(1024 * 1024).use { stream -> copyCancellable(input, stream) }
             } ?: error(tr("err_read_named_file") + name)
         }
+    }
+
+    private fun copyCancellable(input: java.io.InputStream, output: java.io.OutputStream) {
+        val buffer = ByteArray(1024 * 1024)
+        while (true) {
+            checkConversionCancelled()
+            val count = input.read(buffer)
+            if (count < 0) break
+            output.write(buffer, 0, count)
+        }
+        output.flush()
+    }
+
+    private fun checkConversionCancelled() {
+        if (cancelRequested || Thread.currentThread().isInterrupted) throw InterruptedException("Conversion annulée")
+    }
+
+    private fun estimateSourceBytes(uri: Uri, directory: Boolean): Long = runCatching {
+        if (!directory) DocumentFile.fromSingleUri(this, uri)?.length()?.coerceAtLeast(0L) ?: 0L
+        else {
+            fun sum(node: DocumentFile): Long {
+                if (!node.isDirectory) return node.length().coerceAtLeast(0L)
+                return node.listFiles().sumOf { sum(it) }
+            }
+            sum(DocumentFile.fromTreeUri(this, uri) ?: return@runCatching 0L)
+        }
+    }.getOrDefault(0L)
+
+    private fun cancelConversion() {
+        if (!busy || cancelRequested) return
+        cancelRequested = true
+        cancelConversionButton.isEnabled = false
+        cancelConversionButton.alpha = 0.55f
+        statusLabel.text = "Annulation en cours…"
+        (this as? MainActivity)?.updateConverterProgressNotification("Annulation en cours…", 0)
+        runCatching { NativeEngine.cancel() }
     }
 
     /**
@@ -1481,6 +1519,10 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (busy) {
+            cancelConversion()
+            return
+        }
         if (converterScreenVisible) {
             hideConverterScreen()
             return
@@ -1491,6 +1533,10 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     private fun setControlsEnabled(enabled: Boolean) {
         listOf(chooseFileButton, chooseFolderButton, chooseFormatButton, startButton, menuButton)
             .forEach { it.isEnabled = enabled }
+        if (::cancelConversionButton.isInitialized) {
+            cancelConversionButton.isEnabled = busy && !cancelRequested
+            cancelConversionButton.alpha = if (busy && !cancelRequested) 1f else 0.55f
+        }
         chooseDestinationButton.isEnabled = enabled && sourceUri != null
         listOf(chooseFileButton, chooseFolderButton, chooseFormatButton, startButton, menuButton)
             .forEach { view -> view.alpha = if (enabled) 1f else 0.5f }

@@ -1292,7 +1292,15 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 )
                 outputAdapterForCleanup = safOutput
                 cleanupOutputName = finalOutputName
-                val sourcePath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__"
+                val sourceExtension = if (selectedSourceIsPkg) "pkg" else {
+                    sourceName.substringAfterLast('.', "bin").lowercase(Locale.ROOT)
+                        .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) } ?: "bin"
+                }
+                val sourcePath = if (sourceIsDirectory) {
+                    "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__"
+                } else {
+                    "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.$sourceExtension"
+                }
                 val outputPath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/$finalOutputName"
                 runOnUiThread {
                     statusLabel.text = tr("converting")

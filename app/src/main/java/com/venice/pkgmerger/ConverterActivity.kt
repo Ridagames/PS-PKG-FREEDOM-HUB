@@ -1111,6 +1111,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 append("► PKG ").append(info.platform).append(" DETECTED")
                 if (info.contentId.isNotEmpty()) append("\n• CID: ").append(info.contentId)
                 append("\n• REGION: ").append(info.region)
+                val pkgSize = runCatching { DocumentFile.fromSingleUri(this@ConverterActivity, selected)?.length() ?: 0L }.getOrDefault(0L)
+                if (pkgSize > 0L) append("\n• SIZE: ").append(fmt(pkgSize))
             } else "► PKG • EN-TÊTE NON RECONNU"
         } else "► FICHIER SOURCE\n• " + sourceName
         sourceInfoLabel.text = details

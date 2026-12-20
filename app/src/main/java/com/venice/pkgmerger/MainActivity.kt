@@ -659,7 +659,18 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         syncAppModeFromPreferences()
+        syncThemeFromPreferences()
         setupBackgroundMedia()
+    }
+
+    private fun syncThemeFromPreferences() {
+        val savedTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
+            else prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
+        if (savedTheme == currentTheme) return
+        try { musicPlayer?.release() } catch (_: Exception) {}
+        musicPlayer = null
+        currentTheme = savedTheme
+        if (::rootFrameLayout.isInitialized) applyTheme()
     }
 
     private fun syncAppModeFromPreferences() {
@@ -696,6 +707,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        if (prefs.getBoolean("converter_active", false)) return
         bgVideoView?.pause()
         try { musicPlayer?.pause() } catch (_: Exception) {}
         stopFortniteBusAnimation()
@@ -1116,101 +1128,50 @@ class MainActivity : Activity() {
     }
 
     private fun showCustomMenu(anchor: View) {
-        if (processing) {
-            toast("⚠️ Traitement en cours !")
-            return
-        }
+        if (processing) { toast("⚠️ Traitement en cours !"); return }
         val cfg = getThemeConfig(currentTheme)
-        
-        val dialogView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = GradientDrawable().apply {
-                setColor(cfg.card)
-                cornerRadius = dp(10).toFloat()
-                setStroke(dp(2), Color.parseColor(cfg.border))
-            }
-        }
-
-        val titleMenu = TextView(this).apply {
-            text = tr("menu_options")
-            textSize = 14f
-            setTextColor(cfg.primaryText)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(12))
-        }
-        dialogView.addView(titleMenu)
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .create()
-
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        fun addMenuOption(text: String, action: () -> Unit) {
-            val btn = Button(this).apply {
-                this.text = text
-                setTextColor(Color.WHITE)
-                textSize = 12f
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.TRANSPARENT)
-                setOnClickListener { action() }
-            }
-            dialogView.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
-        }
-
-        val toggleModeText = if (appMode == "MERGE") tr("mode_split") else tr("mode_merge")
-        addMenuOption(toggleModeText) {
-            dialog.dismiss()
-            appMode = if (appMode == "MERGE") "SPLIT" else "MERGE"
-            prefs.edit().putString("app_mode", appMode).apply()
-            if (appMode == "SPLIT") {
-                titleView.text = "⚡ PKG SPLITTER"
-                section1Title.text = tr("sec1_split")
-                statusView.text = tr("status_split_ready")
-            } else {
-                titleView.text = tr("app_title")
-                section1Title.text = tr("sec1")
-                statusView.text = tr("status_ready")
-            }
-            output = null
-            outView.text = tr("out_lbl")
-            rebuildButtons()
-        }
-
-        addMenuOption(tr("menu_converter")) {
-            dialog.dismiss()
-            startActivity(Intent(this, ConverterActivity::class.java))
-        }
-
-        if (BuildConfig.FLAVOR != "lite") {
-            addMenuOption(tr("menu_universe")) {
-                dialog.dismiss()
-                showThemeDialog()
-            }
-        }
-
-        addMenuOption(tr("menu_lang")) {
-            dialog.dismiss()
-            showLanguageDialog()
-        }
-
-        addMenuOption(tr("menu_update")) {
-            dialog.dismiss()
-            checkForUpdates()
-        }
-
-        addMenuOption(tr("menu_bug")) {
-            dialog.dismiss()
-            showBugReportDialog()
-        }
-
-        addMenuOption(tr("menu_about")) {
-            dialog.dismiss()
-            toast("PS PKG Freedom Hub v2.1.0")
-        }
-
-        dialog.show()
+        HubSharedMenu.show(
+            activity = this,
+            cardColor = cfg.card,
+            borderColor = cfg.border,
+            primaryColor = cfg.primaryText,
+            labels = HubSharedMenu.Labels(
+                title = tr("menu_options"),
+                mode = if (appMode == "MERGE") tr("mode_split") else tr("mode_merge"),
+                converter = tr("menu_converter"),
+                universe = tr("menu_universe"),
+                language = tr("menu_lang"),
+                updates = tr("menu_update"),
+                bug = tr("menu_bug"),
+                about = tr("menu_about")
+            ),
+            includeUniverse = BuildConfig.FLAVOR != "lite",
+            onMode = {
+                appMode = if (appMode == "MERGE") "SPLIT" else "MERGE"
+                prefs.edit().putString("app_mode", appMode).apply()
+                if (appMode == "SPLIT") {
+                    titleView.text = "⚡ PKG SPLITTER"
+                    section1Title.text = tr("sec1_split")
+                    statusView.text = tr("status_split_ready")
+                } else {
+                    titleView.text = tr("app_title")
+                    section1Title.text = tr("sec1")
+                    statusView.text = tr("status_ready")
+                }
+                output = null
+                outView.text = tr("out_lbl")
+                rebuildButtons()
+            },
+            onConverter = {
+                prefs.edit().putBoolean("converter_active", true).apply()
+                startActivity(Intent(this, ConverterActivity::class.java))
+            },
+            onUniverse = { showThemeDialog() },
+            onLanguage = { showLanguageDialog() },
+            onUpdates = { checkForUpdates() },
+            onBug = { showBugReportDialog() },
+            onAbout = { toast("PS PKG Freedom Hub v2.2.0") }
+        )
     }
 
     private fun showBugReportDialog() {
@@ -1612,76 +1573,16 @@ class MainActivity : Activity() {
 
     private fun showThemeDialog() {
         val cfg = getThemeConfig(currentTheme)
-        val themes = arrayOf(
-            "🔵 Sombre Classique",
-            "⚡ Fortnite Battle Royale", 
-            "🪓 God of War Ragnarök", 
-            "🌿 The Last of Us Part II (En cours)", 
-            "🌌 Genshin Impact Teyvat (En cours)", 
-            "🚗 GTA V Los Santos (En cours)",
-            "🌐 Cyberpunk Neo Hub (En cours)",
-            "🌴 GTA VI Vice City (En cours)"
-        )
-        val keys = arrayOf("CLASSIC", "FORTNITE", "GOW", "TLOU", "GENSHIN", "GTA", "CYBERPUNK", "GTA6")
-        val enabledStatus = arrayOf(true, true, true, false, false, false, false, false)
-        val checkedItem = keys.indexOf(currentTheme).coerceAtLeast(0)
-
-        val dialogView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = GradientDrawable().apply {
-                setColor(cfg.card)
-                cornerRadius = dp(10).toFloat()
-                setStroke(dp(2), Color.parseColor(cfg.border))
+        HubSharedMenu.showUniversePicker(this, cfg.card, cfg.border, cfg.primaryText, currentTheme) { selected ->
+            if (selected != currentTheme) {
+                try { musicPlayer?.stop(); musicPlayer?.release() } catch (_: Exception) {}
+                musicPlayer = null
+                currentTheme = selected
+                prefs.edit().putString("theme", currentTheme).apply()
+                rewardChestView?.visibility = View.GONE
+                applyTheme()
             }
         }
-
-        val titleViewDialog = TextView(this).apply {
-            text = tr("dialog_universe_title")
-            textSize = 14f
-            setTextColor(cfg.primaryText)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(8))
-        }
-        dialogView.addView(titleViewDialog)
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .create()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        val listLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        themes.forEachIndexed { index, themeName ->
-            val isEnabled = enabledStatus[index]
-            val btn = Button(this).apply {
-                text = if (index == checkedItem) "▶ $themeName" else "   $themeName"
-                setTextColor(if (isEnabled) Color.WHITE else Color.parseColor("#64748B"))
-                textSize = 12f
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.TRANSPARENT)
-                setOnClickListener {
-                    if (isEnabled) {
-                        dialog.dismiss()
-                        musicPlayer?.stop()
-                        musicPlayer?.release()
-                        musicPlayer = null
-                        currentTheme = keys[index]
-                        prefs.edit().putString("theme", currentTheme).apply()
-                        rewardChestView?.visibility = View.GONE
-                        applyTheme()
-                    } else {
-                        toast("⚠️ Bientôt disponible (En cours de développement)")
-                    }
-                }
-            }
-            listLayout.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(38)))
-        }
-        dialogView.addView(listLayout)
-
-        dialog.show()
     }
 
     private fun showLanguageDialog() {

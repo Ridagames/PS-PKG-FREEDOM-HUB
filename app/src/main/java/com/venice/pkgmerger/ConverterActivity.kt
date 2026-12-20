@@ -129,6 +129,7 @@ class ConverterActivity : Activity() {
         rootFrame.setBackgroundColor(theme.bg)
         setupUniverseBackground()
         rootFrame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        universeBus?.bringToFront()
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -143,7 +144,7 @@ class ConverterActivity : Activity() {
             setTextColor(theme.primary)
         })
         titles.addView(TextView(this).apply {
-            text = "CONVERTISSEUR"
+            text = "CONVERTISSEUR • UNIVERS : " + when (currentTheme) { "FORTNITE" -> "FORTNITE"; "GOW" -> "GOD OF WAR"; else -> "SOMBRE CLASSIQUE" }
             textSize = 9f
             typeface = Typeface.MONOSPACE
             setTextColor(theme.secondary)

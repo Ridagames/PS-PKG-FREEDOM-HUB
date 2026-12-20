@@ -1218,6 +1218,9 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         worker.execute {
             var stagedSource: File? = null
             var generatedOutput: File? = null
+            var outputAdapterForCleanup: SafOutputAdapter? = null
+            var cleanupOutputName: String? = null
+            var conversionSucceeded = false
             var directSourcePfd: ParcelFileDescriptor? = null
             val directTreePfds = ArrayList<ParcelFileDescriptor>()
             try {
@@ -1244,13 +1247,10 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 // la sortie est donc générée localement, validée, puis exportée vers le dossier choisi.
                 val sourcePath: String
                 val outputPath: String
-                val workDirs = getExternalFilesDirs("converter-work").filterNotNull()
-                val workDir = workDirs.maxByOrNull {
-                    runCatching { StatFs(it.absolutePath).availableBytes }.getOrDefault(0L)
-                } ?: File(cacheDir, "converter-work")
-                if (!workDir.exists() && !workDir.mkdirs()) error(tr("err_work_dir"))
-                generatedOutput = if (targetFormat == "folder") File(workDir, "output-$stamp")
-                    else File(workDir, "output-$stamp$extensionOut")
+                val finalOutputName = uniqueName(destinationRoot, outputName)
+                val safOutput = SafOutputAdapter(this@ConverterActivity, selectedDestination)
+                outputAdapterForCleanup = safOutput
+                cleanupOutputName = finalOutputName
                 if (sourceIsDirectory) {
                     val workRoot = File(cacheDir, "converter-links-$stamp")
                     if (!workRoot.mkdirs()) error(tr("err_work_dir"))
@@ -1273,7 +1273,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     android.system.Os.symlink("/proc/self/fd/${directSourcePfd!!.fd}", sourceLink.absolutePath)
                     sourcePath = sourceLink.absolutePath
                 }
-                outputPath = generatedOutput!!.absolutePath
+                outputPath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/$finalOutputName"
                 runOnUiThread {
                     statusLabel.text = tr("converting")
                     (this as? MainActivity)?.updateConverterProgressNotification(tr("converting"), 0)
@@ -1300,37 +1300,18 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                                 }
                             }
                         }
-                    }
+                    },
+                    safOutput
                 )
                 if (cancelRequested || result.contains("cancelled", ignoreCase = true)) throw InterruptedException("Conversion annulée")
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
-                val valid = if (targetFormat == "folder") generatedOutput!!.isDirectory
-                    else generatedOutput!!.isFile && generatedOutput!!.length() > 0L
-                if (!valid) error(tr("err_invalid_output"))
-
-                runOnUiThread {
-                    statusLabel.text = tr("exporting")
-                    (this@ConverterActivity as? MainActivity)?.updateConverterProgressNotification(tr("exporting"), 99)
-                }
-                if (targetFormat == "folder") {
-                        val targetFolder = destinationRoot.createDirectory(uniqueName(destinationRoot, outputName))
-                            ?: error(tr("err_create_output_folder"))
-                        try { copyLocalTreeToDocument(generatedOutput!!, targetFolder) }
-                        catch (error: Exception) { runCatching { targetFolder.delete() }; throw error }
-                    } else {
-                        val targetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
-                            ?: error(tr("err_create_output_file"))
-                        try {
-                            contentResolver.openOutputStream(targetFile.uri, "w")?.use { output ->
-                                FileInputStream(generatedOutput!!).use { input -> copyCancellable(input, output) }
-                            } ?: error(tr("err_write_output"))
-                        } catch (error: Exception) { runCatching { targetFile.delete() }; throw error }
-                }
+                if (destinationRoot.findFile(finalOutputName) == null) error(tr("err_invalid_output"))
+                conversionSucceeded = true
 
                 checkConversionCancelled()
                 runOnUiThread {
-                    statusLabel.text = tr("success") + outputName
-                    (this as? MainActivity)?.showConverterResultNotification(true, tr("success") + outputName)
+                    statusLabel.text = tr("success") + finalOutputName
+                    (this as? MainActivity)?.showConverterResultNotification(true, tr("success") + finalOutputName)
                     Toast.makeText(this, tr("success_toast"), Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
@@ -1344,6 +1325,11 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 runCatching { directSourcePfd?.close() }
                 directTreePfds.forEach { runCatching { it.close() } }
                 stagedSource?.let { deleteRecursivelyQuietly(it) }
+                if (!conversionSucceeded) {
+                    val adapter = outputAdapterForCleanup
+                    val name = cleanupOutputName
+                    if (adapter != null && name != null) runCatching { adapter.cleanupOutput(name) }
+                }
                 generatedOutput?.let { deleteRecursivelyQuietly(it) }
                 runOnUiThread {
                     progress.visibility = View.GONE

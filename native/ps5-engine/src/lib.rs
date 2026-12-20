@@ -73,9 +73,8 @@ fn convert_file(
                 let stage = stages.first().cloned().unwrap_or_else(|| "Initialisation".to_string());
                 notify_progress(env, callback, stage, 0, 0)?;
             }
-            Ok(Event::Log { job, line }) if job == job_id => {
-                notify_progress(env, callback, line, 0, 0)?;
-            }
+            // Les journaux détaillés sont ignorés dans l'interface Android :
+            // seuls les noms d'étapes normalisés alimentent le statut traduit.
             Ok(Event::Done { job, result }) if job == job_id => {
                 return result.map(|report| serde_json::to_string(&report)
                     .unwrap_or_else(|_| "Conversion terminée.".to_string()));

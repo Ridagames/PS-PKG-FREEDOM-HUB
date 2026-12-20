@@ -1,10 +1,17 @@
-use jni::objects::{JObject, JString};
-use jni::sys::jstring;
+use jni::objects::{JObject, JString, JValue};
+use jni::sys::{jlong, jstring};
 use jni::JNIEnv;
 use ps5_dump_forge_core::{ConvertRequest, Event, Jobs};
 use serde_json::json;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use std::sync::mpsc;
+
+fn inspect_file(source: String) -> Result<String, String> {
+    let inspection = ps5_dump_forge_core::inspect(Path::new(&source))
+        .map_err(|error| format!("Inspection impossible : {error}"))?;
+    serde_json::to_string(&inspection).map_err(|error| format!("Lecture des métadonnées impossible : {error}"))
+}
 
 fn convert_file(
     source: String,
@@ -12,6 +19,8 @@ fn convert_file(
     target: String,
     inner: String,
     patch_base: String,
+    env: &mut JNIEnv,
+    callback: &JObject,
 ) -> Result<String, String> {
     let mut request_json = json!({
         "source": source,
@@ -19,36 +28,52 @@ fn convert_file(
         "format": target,
         "full_verify": true
     });
-
     if target == "ffpfsc" {
         request_json["inner"] = json!(inner);
     }
     if !patch_base.trim().is_empty() {
         request_json["patch_base"] = json!(patch_base);
     }
-
     let request: ConvertRequest = serde_json::from_value(request_json)
         .map_err(|error| format!("Requête de conversion invalide : {error}"))?;
-
     let (sender, receiver) = mpsc::channel();
-    let jobs = Jobs::new(move |event| {
-        let _ = sender.send(event);
-    });
+    let jobs = Jobs::new(move |event| { let _ = sender.send(event); });
     let job_id = jobs.start(request);
 
     loop {
         match receiver.recv() {
+            Ok(Event::Progress { job, stage, done, total, .. }) if job == job_id => {
+                let stage_string = env.new_string(stage).map_err(|error| error.to_string())?;
+                env.call_method(
+                    callback,
+                    "onProgress",
+                    "(Ljava/lang/String;JJ)V",
+                    &[
+                        JValue::Object(&stage_string),
+                        JValue::Long(done as jlong),
+                        JValue::Long(total as jlong),
+                    ],
+                ).map_err(|error| format!("Mise à jour de progression impossible : {error}"))?;
+            }
+            Ok(Event::Stages { job, stages }) if job == job_id => {
+                let stage = stages.first().cloned().unwrap_or_else(|| "Initialisation".to_string());
+                let stage_string = env.new_string(stage).map_err(|error| error.to_string())?;
+                env.call_method(callback, "onProgress", "(Ljava/lang/String;JJ)V", &[
+                    JValue::Object(&stage_string), JValue::Long(0), JValue::Long(0)
+                ]).map_err(|error| error.to_string())?;
+            }
+            Ok(Event::Log { job, line }) if job == job_id => {
+                let stage_string = env.new_string(line).map_err(|error| error.to_string())?;
+                env.call_method(callback, "onProgress", "(Ljava/lang/String;JJ)V", &[
+                    JValue::Object(&stage_string), JValue::Long(0), JValue::Long(0)
+                ]).map_err(|error| error.to_string())?;
+            }
             Ok(Event::Done { job, result }) if job == job_id => {
-                return result
-                    .map(|report| {
-                        serde_json::to_string(&report)
-                            .unwrap_or_else(|_| "Conversion terminée.".to_string())
-                    });
+                return result.map(|report| serde_json::to_string(&report)
+                    .unwrap_or_else(|_| "Conversion terminée.".to_string()));
             }
             Ok(_) => {}
-            Err(error) => {
-                return Err(format!("Le moteur de conversion s'est arrêté : {error}"));
-            }
+            Err(error) => return Err(format!("Le moteur de conversion s'est arrêté : {error}")),
         }
     }
 }
@@ -61,45 +86,49 @@ fn into_java_string(env: &mut JNIEnv, value: String) -> jstring {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
-    mut env: JNIEnv,
-    _object: JObject,
-    source: JString,
-    output: JString,
-    target: JString,
-    inner: JString,
-    patch_base: JString,
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_inspect(
+    mut env: JNIEnv, _object: JObject, source: JString,
 ) -> jstring {
     let source: String = match env.get_string(&source) {
         Ok(value) => value.into(),
         Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
+    let result = catch_unwind(AssertUnwindSafe(|| inspect_file(source)));
+    let message = match result {
+        Ok(Ok(value)) => format!("OK: {value}"),
+        Ok(Err(error)) => format!("ERROR: {error}"),
+        Err(_) => "ERROR: Inspection native interrompue.".to_string(),
+    };
+    into_java_string(&mut env, message)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
+    mut env: JNIEnv, _object: JObject, source: JString, output: JString,
+    target: JString, inner: JString, patch_base: JString, callback: JObject,
+) -> jstring {
+    let source: String = match env.get_string(&source) {
+        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+    };
     let output: String = match env.get_string(&output) {
-        Ok(value) => value.into(),
-        Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
     let target: String = match env.get_string(&target) {
-        Ok(value) => value.into(),
-        Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
     let inner: String = match env.get_string(&inner) {
-        Ok(value) => value.into(),
-        Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
     let patch_base: String = match env.get_string(&patch_base) {
-        Ok(value) => value.into(),
-        Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
-
     let result = catch_unwind(AssertUnwindSafe(|| {
-        convert_file(source, output, target, inner, patch_base)
+        convert_file(source, output, target, inner, patch_base, &mut env, &callback)
     }));
-
     let message = match result {
         Ok(Ok(report)) => format!("OK: {report}"),
         Ok(Err(error)) => format!("ERROR: {error}"),
         Err(_) => "ERROR: Le moteur natif s'est arrêté de façon inattendue.".to_string(),
     };
-
     into_java_string(&mut env, message)
 }

@@ -313,10 +313,17 @@ class ConverterActivity : Activity() {
 
 
     private fun rebuildForUniverseChange() {
+        // Détruire complètement les médias et animations de l'ancien univers.
         universeHandler.removeCallbacksAndMessages(null)
-        universeVideo?.stopPlayback()
-        universeVideo = null
+        coverGlowAnimator?.cancel()
+        coverGlowAnimator = null
         universeBus?.animate()?.cancel()
+        universeBus?.clearAnimation()
+        universeBus?.visibility = View.GONE
+        runCatching { universeVideo?.stopPlayback() }
+        universeVideo = null
+        runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
+        universeBusPlayer = null
         universeBus = null
         buildScreen()
         sourceLabel.text = when {
@@ -430,7 +437,10 @@ class ConverterActivity : Activity() {
         getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
         universeHandler.removeCallbacksAndMessages(null)
         universeBus?.animate()?.cancel()
+        universeBus?.clearAnimation()
         universeBus?.visibility = View.GONE
+        runCatching { universeVideo?.stopPlayback() }
+        universeVideo = null
         runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
         universeBusPlayer = null
         MainActivity.setConverterMediaVisible(false)

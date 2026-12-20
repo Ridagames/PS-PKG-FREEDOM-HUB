@@ -149,7 +149,7 @@ jobs:
           path.write_text(source)
           PY
 
-      # PS4 writer: sortie SAF distante et vérification sans copie locale.
+          # PS4 writer: sortie SAF distante et vérification sans copie locale.
           python3 - <<'PY'
           from pathlib import Path
           root = Path("native/ps5-dump-forge")

@@ -101,6 +101,22 @@ class ConverterActivity : Activity() {
             "start_conversion" to listOf("▶  LANCER LA CONVERSION", "▶  START CONVERSION", "▶  INICIAR CONVERSIÓN", "▶  INICIAR CONVERSÃO", "▶  KONVERTIERUNG STARTEN"),
             "inner_exfat" to listOf("FFPFSC (interne : exFAT)", "FFPFSC (inner: exFAT)", "FFPFSC (interno: exFAT)", "FFPFSC (interno: exFAT)", "FFPFSC (intern: exFAT)"),
             "about_toast" to listOf("PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0"),
+            "source_file" to listOf("Fichier source", "Source file", "Archivo de origen", "Arquivo de origem", "Quelldatei"),
+            "source_folder" to listOf("Dossier source", "Source folder", "Carpeta de origen", "Pasta de origem", "Quellordner"),
+            "err_work_dir" to listOf("Impossible de créer le dossier de travail.", "Could not create the work folder.", "No se pudo crear la carpeta de trabajo.", "Não foi possível criar a pasta de trabalho.", "Arbeitsordner konnte nicht erstellt werden."),
+            "err_open_source_folder" to listOf("Android n'a pas pu ouvrir le dossier source.", "Android could not open the source folder.", "Android no pudo abrir la carpeta de origen.", "O Android não conseguiu abrir a pasta de origem.", "Android konnte den Quellordner nicht öffnen."),
+            "err_empty_source" to listOf("Le dossier source est vide ou inaccessible.", "The source folder is empty or inaccessible.", "La carpeta de origen está vacía o no es accesible.", "A pasta de origem está vazia ou inacessível.", "Der Quellordner ist leer oder nicht zugänglich."),
+            "err_read_source" to listOf("Impossible de lire le fichier source.", "Could not read the source file.", "No se pudo leer el archivo de origen.", "Não foi possível ler o arquivo de origem.", "Quelldatei konnte nicht gelesen werden."),
+            "err_format" to listOf("Format de sortie non pris en charge.", "Unsupported output format.", "Formato de salida no compatible.", "Formato de saída não suportado.", "Nicht unterstütztes Ausgabeformat."),
+            "err_invalid_output" to listOf("Le moteur n'a pas produit une sortie valide.", "The engine did not produce a valid output.", "El motor no generó una salida válida.", "O motor não produziu uma saída válida.", "Die Engine hat keine gültige Ausgabe erzeugt."),
+            "err_open_destination" to listOf("Impossible d'ouvrir le dossier de destination.", "Could not open the destination folder.", "No se pudo abrir la carpeta de destino.", "Não foi possível abrir a pasta de destino.", "Zielordner konnte nicht geöffnet werden."),
+            "err_destination_write" to listOf("Le dossier de destination n'est pas accessible en écriture.", "The destination folder is not writable.", "No se puede escribir en la carpeta de destino.", "A pasta de destino não permite gravação.", "Der Zielordner ist nicht beschreibbar."),
+            "err_create_output_folder" to listOf("Impossible de créer le dossier de sortie.", "Could not create the output folder.", "No se pudo crear la carpeta de salida.", "Não foi possível criar a pasta de saída.", "Ausgabeordner konnte nicht erstellt werden."),
+            "err_create_output_file" to listOf("Impossible de créer le fichier de sortie.", "Could not create the output file.", "No se pudo crear el archivo de salida.", "Não foi possível criar o arquivo de saída.", "Ausgabedatei konnte nicht erstellt werden."),
+            "err_write_output" to listOf("Impossible d'écrire le résultat dans la destination.", "Could not write the result to the destination.", "No se pudo escribir el resultado en el destino.", "Não foi possível gravar o resultado no destino.", "Ergebnis konnte nicht im Ziel gespeichert werden."),
+            "err_not_folder" to listOf("La source sélectionnée n'est pas un dossier.", "The selected source is not a folder.", "La fuente seleccionada no es una carpeta.", "A origem selecionada não é uma pasta.", "Die ausgewählte Quelle ist kein Ordner."),
+            "err_temp_folder" to listOf("Impossible de créer le dossier temporaire.", "Could not create the temporary folder.", "No se pudo crear la carpeta temporal.", "Não foi possível criar a pasta temporária.", "Temporärer Ordner konnte nicht erstellt werden."),
+            "err_read_output_folder" to listOf("Impossible de lire le dossier de sortie.", "Could not read the output folder.", "No se pudo leer la carpeta de salida.", "Não foi possível ler a pasta de saída.", "Ausgabeordner konnte nicht gelesen werden."),
             "converter" to listOf("CONVERTISSEUR", "CONVERTER", "CONVERTIDOR", "CONVERSOR", "KONVERTER"),
             "source" to listOf("1. SOURCE", "1. SOURCE", "1. ORIGEN", "1. ORIGEM", "1. QUELLE"),
             "choose_files" to listOf("CHOISIR LES FICHIERS", "CHOOSE FILES", "ELEGIR ARCHIVOS", "ESCOLHER ARQUIVOS", "DATEIEN AUSWÄHLEN"),
@@ -256,7 +272,7 @@ class ConverterActivity : Activity() {
 
         addSection(root, tr("output_format"))
         val formatCard = createCard(root)
-        chooseFormatButton = customButton(tr("choose_format")), theme.output.first, theme.output.second, 2) { showFormatPicker() }
+        chooseFormatButton = customButton(tr("choose_format"), theme.output.first, theme.output.second, 2) { showFormatPicker() }
         formatCard.addView(chooseFormatButton, lp())
         formatLabel = bodyText(tr("inner_exfat"))
         formatCard.addView(formatLabel)
@@ -304,12 +320,12 @@ class ConverterActivity : Activity() {
         universeBus = null
         buildScreen()
         sourceLabel.text = when {
-            sourceUri == null -> "Aucune source sélectionnée"
-            sourceIsDirectory -> "Dossier complet : " + sourceName
-            else -> "Fichier : " + sourceName
+            sourceUri == null -> tr("no_source")
+            sourceIsDirectory -> tr("folder") + sourceName
+            else -> tr("file") + sourceName
         }
         destinationLabel.text = if (destinationUri == null) tr("no_destination")
-            else "Destination : " + (DocumentFile.fromTreeUri(this, destinationUri!!)?.name ?: "Dossier sélectionné")
+            else tr("destination_prefix") + (DocumentFile.fromTreeUri(this, destinationUri!!)?.name ?: tr("selected_folder"))
         chooseDestinationButton.isEnabled = sourceUri != null
         chooseDestinationButton.alpha = if (sourceUri != null) 1f else 0.45f
         updateFormatLabel()
@@ -859,7 +875,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 destinationLabel.text = tr("no_destination")
                 sourceIsDirectory = false
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                sourceName = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Fichier source"
+                sourceName = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: tr("source_file")
                 selectedSourceIsPkg = sourceName.endsWith(".pkg", true)
                 sourceLabel.text = tr("file") + sourceName
                 chooseDestinationButton.isEnabled = true
@@ -885,7 +901,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 destinationLabel.text = tr("no_destination")
                 sourceIsDirectory = true
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                sourceName = DocumentFile.fromTreeUri(this, uri)?.name ?: "Dossier source"
+                sourceName = DocumentFile.fromTreeUri(this, uri)?.name ?: tr("source_folder")
                 selectedSourceIsPkg = false
                 sourceCoverFrame.visibility = View.VISIBLE
                 sourceCoverBitmap = null
@@ -943,7 +959,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             var generatedOutput: File? = null
             try {
                 val workDir = getExternalFilesDir("converter-work") ?: cacheDir
-                if (!workDir.exists() && !workDir.mkdirs()) error("Impossible de créer le dossier de travail.")
+                if (!workDir.exists() && !workDir.mkdirs()) error(tr("err_work_dir"))
                 val stamp = System.currentTimeMillis()
                 val extension = sourceName.substringAfterLast('.', "bin").lowercase(Locale.ROOT)
                     .takeIf { !sourceIsDirectory && it.matches(Regex("[a-z0-9]{1,8}")) } ?: "bin"
@@ -952,13 +968,13 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
                 if (sourceIsDirectory) {
                     val tree = DocumentFile.fromTreeUri(this, selectedSource)
-                        ?: error("Android n'a pas pu ouvrir le dossier source.")
+                        ?: error(tr("err_open_source_folder"))
                     copyDocumentTree(tree, stagedSource!!)
-                    if (stagedSource!!.listFiles().isNullOrEmpty()) error("Le dossier source est vide ou inaccessible.")
+                    if (stagedSource!!.listFiles().isNullOrEmpty()) error(tr("err_empty_source"))
                 } else {
                     contentResolver.openInputStream(selectedSource)?.use { input ->
                         FileOutputStream(stagedSource!!).use { output -> input.copyTo(output) }
-                    } ?: error("Impossible de lire le fichier source.")
+                    } ?: error(tr("err_read_source"))
                 }
 
                 runOnUiThread { statusLabel.text = tr("converting") }
@@ -969,7 +985,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     "ffpfs" -> ".ffpfs"
                     "ffpfsc" -> ".ffpfsc"
                     "pkg" -> ".pkg"
-                    else -> error("Format de sortie non pris en charge.")
+                    else -> error(tr("err_format"))
                 }
                 val baseName = (if (sourceIsDirectory) sourceName else sourceName.substringBeforeLast('.', sourceName))
                     .ifBlank { "dump-converti" }.replace(Regex("[^A-Za-z0-9._ -]"), "_")
@@ -995,23 +1011,23 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
                 val valid = if (targetFormat == "folder") generatedOutput!!.isDirectory
                     else generatedOutput!!.isFile && generatedOutput!!.length() > 0L
-                if (!valid) error("Le moteur n'a pas produit une sortie valide.")
+                if (!valid) error(tr("err_invalid_output"))
 
                 runOnUiThread { statusLabel.text = tr("exporting") }
                 val destinationRoot = DocumentFile.fromTreeUri(this, selectedDestination)
-                    ?: error("Impossible d'ouvrir le dossier de destination.")
-                if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error("Le dossier de destination n'est pas accessible en écriture.")
+                    ?: error(tr("err_open_destination"))
+                if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error(tr("err_destination_write"))
                 val outputName = if (targetFormat == "folder") baseName else baseName + extensionOut
                 if (targetFormat == "folder") {
                     val targetFolder = destinationRoot.createDirectory(uniqueName(destinationRoot, outputName))
-                        ?: error("Impossible de créer le dossier de sortie.")
+                        ?: error(tr("err_create_output_folder"))
                     copyLocalTreeToDocument(generatedOutput!!, targetFolder)
                 } else {
                     val targetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
-                        ?: error("Impossible de créer le fichier de sortie.")
+                        ?: error(tr("err_create_output_file"))
                     contentResolver.openOutputStream(targetFile.uri, "w")?.use { output ->
                         FileInputStream(generatedOutput!!).use { input -> input.copyTo(output) }
-                    } ?: error("Impossible d'écrire le résultat dans la destination.")
+                    } ?: error(tr("err_write_output"))
                 }
 
                 runOnUiThread {
@@ -1036,8 +1052,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     }
 
     private fun copyDocumentTree(source: DocumentFile, target: File) {
-        if (!source.isDirectory) error("La source sélectionnée n'est pas un dossier.")
-        if (!target.mkdirs() && !target.isDirectory) error("Impossible de créer le dossier temporaire.")
+        if (!source.isDirectory) error(tr("err_not_folder"))
+        if (!target.mkdirs() && !target.isDirectory) error(tr("err_temp_folder"))
         for (child in source.listFiles()) {
             val name = child.name ?: continue
             val output = File(target, File(name).name)
@@ -1130,7 +1146,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     }
 
     private fun copyLocalTreeToDocument(source: File, target: DocumentFile) {
-        val children = source.listFiles() ?: error("Impossible de lire le dossier de sortie.")
+        val children = source.listFiles() ?: error(tr("err_read_output_folder"))
         for (child in children) {
             if (child.isDirectory) {
                 val dir = target.createDirectory(child.name ?: "dossier") ?: error("Création impossible : ${child.name}")

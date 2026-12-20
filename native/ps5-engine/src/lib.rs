@@ -7,7 +7,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::io;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ps5_dump_forge_core::remote::{self, FlinkPath, Remote, RemoteEntry, RemoteStat};
 
 static ACTIVE_JOB: OnceLock<Mutex<Option<(Jobs, u64)>>> = OnceLock::new();
@@ -67,7 +67,7 @@ impl AndroidSafRemote {
 }
 
 fn remote_mtime(value: &serde_json::Value) -> Option<SystemTime> {
-    value.as_u64().map(|millis| SystemTime::UNIX_EPOCH + Duration::from_millis(millis))
+    value.as_u64().map(|millis| UNIX_EPOCH + Duration::from_millis(millis))
 }
 
 impl Remote for AndroidSafRemote {
@@ -226,6 +226,9 @@ fn convert_file(
     }
     if !patch_base.trim().is_empty() {
         request_json["patch_base"] = json!(patch_base);
+    }
+    if !output.starts_with(&format!("flink://{SAF_KEY}/")) {
+        return Err("Destination SAF invalide pour le moteur Android".to_string());
     }
     let vm = env.get_java_vm().map_err(|e| e.to_string())?;
     let global_adapter = env.new_global_ref(adapter).map_err(|e| e.to_string())?;

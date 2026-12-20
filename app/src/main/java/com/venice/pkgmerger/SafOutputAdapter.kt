@@ -200,13 +200,13 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
         }
     }
 
+    @Suppress("DEPRECATION")
     fun freeSpace(path: String): Long {
         // Only report capacity when the SAF tree maps to a known local storage volume.
         val docId = DocumentsContract.getTreeDocumentId(rootUri)
         val volumeId = docId.substringBefore(':')
         val storage = app.getSystemService(StorageManager::class.java)
         val volumeDir = if (volumeId.equals("primary", true)) {
-            @Suppress("DEPRECATION")
             Environment.getExternalStorageDirectory()
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             storage.storageVolumes.firstOrNull { it.uuid?.equals(volumeId, true) == true }?.directory

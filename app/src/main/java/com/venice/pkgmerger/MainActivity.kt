@@ -704,14 +704,14 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         setupBackgroundMedia()
     }
 
-    private fun syncThemeFromPreferences() {
+    private fun syncThemeFromPreferences(rebuildUi: Boolean = true) {
         val savedTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
             else prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
         if (savedTheme == currentTheme) return
         try { musicPlayer?.release() } catch (_: Exception) {}
         musicPlayer = null
         currentTheme = savedTheme
-        if (::rootFrameLayout.isInitialized) applyTheme()
+        if (rebuildUi && ::rootFrameLayout.isInitialized) applyTheme()
     }
 
     private fun syncAppModeFromPreferences() {
@@ -1247,14 +1247,15 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     }
 
     internal fun returnFromConverterScreen() {
+        // Réinitialiser l'état du lecteur du convertisseur avant de restaurer l'écran principal.
         prefs.edit().putBoolean("converter_active", false).apply()
         if (!::rootFrameLayout.isInitialized) return
         currentLang = prefs.getString("lang", "fr") ?: "fr"
         setContentView(rootFrameLayout)
         syncAppModeFromPreferences()
-        syncThemeFromPreferences()
+        // Appliquer le thème une seule fois : applyTheme() relance déjà le média de fond.
+        syncThemeFromPreferences(rebuildUi = false)
         applyTheme()
-        setupBackgroundMedia()
     }
 
     private fun showCustomMenu(anchor: View) {

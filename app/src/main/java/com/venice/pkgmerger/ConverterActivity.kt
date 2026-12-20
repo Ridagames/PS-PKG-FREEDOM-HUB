@@ -27,6 +27,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.util.Base64
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.FileInputStream
@@ -901,7 +902,26 @@ private fun playClickSound(soundName: String) {
         } catch (_: Exception) {}
     }
 
-private fun extractPkgIcon(u: Uri): Bitmap? {
+private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
+        val remotePath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.$extension"
+        val adapter = try { SafSourceAdapter(this, u, "__source__/source.$extension") } catch (_: Exception) { return null }
+        val result = try { NativeEngine.extractCover(remotePath, adapter) } catch (_: Exception) { "" } finally { adapter.close() }
+        if (!result.startsWith("OK:")) return null
+        val dataUrl = result.removePrefix("OK:")
+        val comma = dataUrl.indexOf(',')
+        if (!dataUrl.startsWith("data:image/png;base64,") || comma < 0) return null
+        return try {
+            val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 || bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L) return null
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        } catch (_: Exception) { null }
+    }
+
+    private fun extractPkgIcon(u: Uri): Bitmap? {
         val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
         val pngEnd = byteArrayOf(0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82.toByte())
         val maxImageBytes = 8 * 1024 * 1024
@@ -1141,15 +1161,14 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 sourceCover.setImageDrawable(null)
                 sourceCoverFrame.visibility = View.GONE
                 val sourceExtension = sourceName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                // Seul le PKG possède ici une jaquette embarquée que ce lecteur sait
-                // identifier de façon fiable. exFAT, FFPKG et FFPFS sont des conteneurs :
-                // un scan brut peut afficher des fragments binaires comme de fausses images.
-                // On préfère masquer la jaquette plutôt que montrer une image corrompue.
-                val supportsEmbeddedCover = sourceExtension == "pkg"
+                // Les images contiennent la jaquette dans sce_sys/icon0.png.
+                // Dump Forge ouvre le vrai système de fichiers et lit ce petit fichier via SAF.
+                // Aucun scan brut ni copie locale du jeu ; FFPFSC reste exclu.
+                val supportsEmbeddedCover = sourceExtension in setOf("pkg", "exfat", "ffpkg", "ffpfs")
                 if (supportsEmbeddedCover) {
                     statusLabel.text = tr("source_ready_cover")
                     worker.execute {
-                        val bitmap = extractPkgIcon(uri)
+                        val bitmap = if (sourceExtension == "pkg") extractPkgIcon(uri) else extractContainerIcon(uri, sourceExtension)
                         runOnUiThread {
                             if (sourceUri == uri && bitmap != null) {
                                 sourceCoverBitmap = bitmap

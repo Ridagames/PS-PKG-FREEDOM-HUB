@@ -229,6 +229,11 @@ class ConverterActivity : Activity() {
 
 
     private fun rebuildForUniverseChange() {
+        universeHandler.removeCallbacksAndMessages(null)
+        universeVideo?.stopPlayback()
+        universeVideo = null
+        universeBus?.animate()?.cancel()
+        universeBus = null
         buildScreen()
         sourceLabel.text = when {
             sourceUri == null -> "Aucune source sélectionnée"

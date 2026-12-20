@@ -1220,6 +1220,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             var stagedSource: File? = null
             var generatedOutput: File? = null
             var directSourcePfd: ParcelFileDescriptor? = null
+            val directTreePfds = ArrayList<ParcelFileDescriptor>()
             var directOutputPfd: ParcelFileDescriptor? = null
             var directTargetFile: DocumentFile? = null
             var directTargetPath: String? = null
@@ -1246,6 +1247,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 // Pour les conversions fichier -> fichier, le moteur travaille directement
                 // sur les descripteurs SAF : aucune copie complète source ou résultat.
                 val directFileMode = !sourceIsDirectory && targetFormat != "folder"
+                val directTreeSourceMode = sourceIsDirectory && targetFormat != "folder"
+                val directOutputMode = directFileMode || directTreeSourceMode
                 val sourcePath: String
                 val outputPath: String
                 if (directFileMode) {
@@ -1258,6 +1261,20 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                         ?: error(tr("err_write_output"))
                     directTargetPath = "/proc/self/fd/${directOutputPfd!!.fd}"
                     outputPath = directTargetPath!!
+                } else if (directTreeSourceMode) {
+                    val workRoot = File(cacheDir, "converter-links-$stamp")
+                    if (!workRoot.mkdirs()) error(tr("err_work_dir"))
+                    stagedSource = workRoot
+                    val tree = DocumentFile.fromTreeUri(this, selectedSource)
+                        ?: error(tr("err_open_source_folder"))
+                    createDescriptorTree(tree, workRoot, directTreePfds)
+                    if (workRoot.listFiles().isNullOrEmpty()) error(tr("err_empty_source"))
+                    directTargetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
+                        ?: error(tr("err_create_output_file"))
+                    directOutputPfd = contentResolver.openFileDescriptor(directTargetFile!!.uri, "rw")
+                        ?: error(tr("err_write_output"))
+                    outputPath = "/proc/self/fd/${directOutputPfd!!.fd}"
+                    sourcePath = workRoot.absolutePath
                 } else {
                     val sourceBytes = estimateSourceBytes(selectedSource, sourceIsDirectory)
                     val required = if (sourceBytes > 0L) sourceBytes.coerceAtMost((Long.MAX_VALUE - 512L * 1024L * 1024L) / 3L) * 3L + 512L * 1024L * 1024L else 0L
@@ -1318,17 +1335,17 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 )
                 if (cancelRequested || result.contains("cancelled", ignoreCase = true)) throw InterruptedException("Conversion annulée")
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
-                val valid = if (directFileMode) (directTargetFile?.length() ?: 0L) > 0L
+                val valid = if (directOutputMode) (directTargetFile?.length() ?: 0L) > 0L
                     else if (targetFormat == "folder") generatedOutput!!.isDirectory
                     else generatedOutput!!.isFile && generatedOutput!!.length() > 0L
                 if (!valid) error(tr("err_invalid_output"))
-                if (directFileMode) directOutputCommitted = true
+                if (directOutputMode) directOutputCommitted = true
 
                 runOnUiThread {
                     statusLabel.text = tr("exporting")
                     (this@ConverterActivity as? MainActivity)?.updateConverterProgressNotification(tr("exporting"), 99)
                 }
-                if (!directFileMode) {
+                if (!directOutputMode) {
                     if (targetFormat == "folder") {
                         val targetFolder = destinationRoot.createDirectory(uniqueName(destinationRoot, outputName))
                             ?: error(tr("err_create_output_folder"))
@@ -1360,6 +1377,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 }
             } finally {
                 runCatching { directSourcePfd?.close() }
+                directTreePfds.forEach { runCatching { it.close() } }
                 runCatching { directOutputPfd?.close() }
                 if (directFileMode && !directOutputCommitted) runCatching { directTargetFile?.delete() }
                 stagedSource?.let { deleteRecursivelyQuietly(it) }
@@ -1370,6 +1388,44 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     cancelRequested = false
                     cancelConversionButton.visibility = View.GONE
                     setControlsEnabled(true)
+                }
+            }
+        }
+    }
+
+    /**
+     * Construit une arborescence légère de liens vers les descripteurs SAF.
+     * Aucun contenu de fichier n'est recopié dans le stockage privé.
+     */
+    private fun createDescriptorTree(
+        source: DocumentFile,
+        target: File,
+        openDescriptors: MutableList<ParcelFileDescriptor>
+    ) {
+        checkConversionCancelled()
+        if (!source.isDirectory) error(tr("err_not_folder"))
+        if (!target.mkdirs() && !target.isDirectory) error(tr("err_temp_folder"))
+        for (child in source.listFiles()) {
+            checkConversionCancelled()
+            val rawName = child.name ?: continue
+            val safeName = File(rawName).name
+            if (safeName.isBlank() || safeName == "." || safeName == "..") continue
+            val output = File(target, safeName)
+            if (child.isDirectory) {
+                createDescriptorTree(child, output, openDescriptors)
+            } else {
+                if (openDescriptors.size >= 384) {
+                    error("Ce dump contient trop de fichiers pour une lecture directe Android (limite actuelle : 384). Aucun fichier n'a été copié.")
+                }
+                val descriptor = contentResolver.openFileDescriptor(child.uri, "r")
+                    ?: error(tr("err_read_named_file") + rawName)
+                try {
+                    val fdPath = "/proc/self/fd/${descriptor.fd}"
+                    android.system.Os.symlink(fdPath, output.absolutePath)
+                    openDescriptors.add(descriptor)
+                } catch (error: Exception) {
+                    runCatching { descriptor.close() }
+                    throw error
                 }
             }
         }

@@ -392,7 +392,8 @@ class ConverterActivity : Activity() {
             onMode = {
                 val next = if (mode == "MERGE") "SPLIT" else "MERGE"
                 prefs.edit().putString("app_mode", next).apply()
-                toast(if (next == "SPLIT") "Mode Splitter sélectionné" else "Mode Fusion sélectionné")
+                // Retourne réellement à l'écran principal ; MainActivity relit le mode dans onResume().
+                finish()
             },
             onConverter = { toast("Tu es déjà dans le convertisseur.") },
             onUniverse = { showConverterUniversePicker() },
@@ -427,14 +428,18 @@ class ConverterActivity : Activity() {
     }
 
     private fun showConverterLanguagePicker() {
-        val names = arrayOf("Français 🇫🇷", "English 🇺🇸", "Español 🇪🇸", "Português 🇧🇷", "Deutsch 🇩🇪")
-        val codes = arrayOf("fr", "en", "es", "pt", "de")
-        AlertDialog.Builder(this).setTitle("Choisir la langue / Language")
-            .setSingleChoiceItems(names, codes.indexOf(getSharedPreferences("pkg_prefs", MODE_PRIVATE).getString("lang", "fr"))) { dialog, which ->
-                getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("lang", codes[which]).apply()
-                dialog.dismiss()
-                toast("Langue enregistrée. Redémarre l'application pour appliquer tous les textes.")
-            }.setNegativeButton("Annuler", null).show()
+        val prefs = getSharedPreferences("pkg_prefs", MODE_PRIVATE)
+        val currentLanguage = prefs.getString("lang", "fr") ?: "fr"
+        HubSharedMenu.showLanguagePicker(
+            activity = this,
+            cardColor = theme.card,
+            borderColor = theme.border,
+            primaryColor = theme.primary,
+            currentLanguage = currentLanguage
+        ) { selected ->
+            prefs.edit().putString("lang", selected).apply()
+            toast("Langue enregistrée.")
+        }
     }
 
     private fun addSection(parent: LinearLayout, label: String) {

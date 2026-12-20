@@ -752,7 +752,7 @@ open class ConverterActivity : Activity() {
                     // Conserver la confirmation de redémarrage.
                     // Si l'utilisateur choisit « Plus tard », actualiser quand même
                     // le convertisseur sans quitter son univers.
-                    host.showRestartPrompt { rebuildForUniverseChange() }
+                    host.showRestartPrompt(onLater = { rebuildForUniverseChange() }, reopenConverter = true)
                 } else {
                     rebuildForUniverseChange()
                 }

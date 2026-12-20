@@ -85,18 +85,20 @@ internal object HubSharedMenu {
         borderColor: String,
         primaryColor: Int,
         currentTheme: String,
+        currentLanguage: String = "fr",
         onSelect: (String) -> Unit
     ) {
-        val names = arrayOf(
-            "🔵 Sombre Classique",
-            "⚡ Fortnite Battle Royale",
-            "🪓 God of War Ragnarök",
-            "🌿 The Last of Us Part II (En cours)",
-            "🌌 Genshin Impact Teyvat (En cours)",
-            "🚗 GTA V Los Santos (En cours)",
-            "🌐 Cyberpunk Neo Hub (En cours)",
-            "🌴 GTA VI Vice City (En cours)"
+        val languageIndex = when (currentLanguage) { "en" -> 1; "es" -> 2; "pt" -> 3; "de" -> 4; else -> 0 }
+        val namesByLanguage = arrayOf(
+            arrayOf("🔵 Sombre Classique", "⚡ Fortnite Battle Royale", "🪓 God of War Ragnarök", "🌿 The Last of Us Part II (En cours)", "🌌 Genshin Impact Teyvat (En cours)", "🚗 GTA V Los Santos (En cours)", "🌐 Cyberpunk Neo Hub (En cours)", "🌴 GTA VI Vice City (En cours)"),
+            arrayOf("🔵 Dark Classic", "⚡ Fortnite Battle Royale", "🪓 God of War Ragnarök", "🌿 The Last of Us Part II (In development)", "🌌 Genshin Impact Teyvat (In development)", "🚗 GTA V Los Santos (In development)", "🌐 Cyberpunk Neo Hub (In development)", "🌴 GTA VI Vice City (In development)"),
+            arrayOf("🔵 Clásico oscuro", "⚡ Fortnite Battle Royale", "🪓 God of War Ragnarök", "🌿 The Last of Us Part II (En desarrollo)", "🌌 Genshin Impact Teyvat (En desarrollo)", "🚗 GTA V Los Santos (En desarrollo)", "🌐 Cyberpunk Neo Hub (En desarrollo)", "🌴 GTA VI Vice City (En desarrollo)"),
+            arrayOf("🔵 Clássico escuro", "⚡ Fortnite Battle Royale", "🪓 God of War Ragnarök", "🌿 The Last of Us Part II (Em desenvolvimento)", "🌌 Genshin Impact Teyvat (Em desenvolvimento)", "🚗 GTA V Los Santos (Em desenvolvimento)", "🌐 Cyberpunk Neo Hub (Em desenvolvimento)", "🌴 GTA VI Vice City (Em desenvolvimento)"),
+            arrayOf("🔵 Dunkler Klassiker", "⚡ Fortnite Battle Royale", "🪓 God of War Ragnarök", "🌿 The Last of Us Part II (In Entwicklung)", "🌌 Genshin Impact Teyvat (In Entwicklung)", "🚗 GTA V Los Santos (In Entwicklung)", "🌐 Cyberpunk Neo Hub (In Entwicklung)", "🌴 GTA VI Vice City (In Entwicklung)")
         )
+        val names = namesByLanguage[languageIndex]
+        val titles = arrayOf("🌟 CHOISIS TON UNIVERS GAMING", "🌟 CHOOSE YOUR GAMING UNIVERSE", "🌟 ELIGE TU UNIVERSO GAMING", "🌟 ESCOLHA SEU UNIVERSO GAMING", "🌟 WÄHLE DEIN GAMING-UNIVERSUM")
+        val comingSoon = arrayOf("⚠️ Bientôt disponible (En cours de développement)", "⚠️ Coming soon (In development)", "⚠️ Próximamente (En desarrollo)", "⚠️ Em breve (Em desenvolvimento)", "⚠️ Demnächst verfügbar (In Entwicklung)")
         val keys = arrayOf("CLASSIC", "FORTNITE", "GOW", "TLOU", "GENSHIN", "GTA", "CYBERPUNK", "GTA6")
         val enabled = booleanArrayOf(true, true, true, false, false, false, false, false)
         val panel = LinearLayout(activity).apply {
@@ -109,7 +111,7 @@ internal object HubSharedMenu {
             }
         }
         panel.addView(android.widget.TextView(activity).apply {
-            text = "🌟 CHOISIS TON UNIVERS GAMING"
+            text = titles[languageIndex]
             textSize = 14f
             setTextColor(primaryColor)
             setTypeface(null, Typeface.BOLD)
@@ -128,7 +130,7 @@ internal object HubSharedMenu {
                         dialog.dismiss()
                         onSelect(keys[index])
                     } else {
-                        android.widget.Toast.makeText(activity, "⚠️ Bientôt disponible (En cours de développement)", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(activity, comingSoon[languageIndex], android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
             }, LinearLayout.LayoutParams(-1, dp(activity, 38)))
@@ -156,8 +158,10 @@ internal object HubSharedMenu {
                 setStroke(dp(activity, 2), Color.parseColor(borderColor))
             }
         }
+        val languageTitles = arrayOf("🌐 CHOISIR LA LANGUE", "🌐 CHOOSE LANGUAGE", "🌐 ELEGIR IDIOMA", "🌐 ESCOLHER IDIOMA", "🌐 SPRACHE WÄHLEN")
+        val languageIndex = when (currentLanguage) { "en" -> 1; "es" -> 2; "pt" -> 3; "de" -> 4; else -> 0 }
         panel.addView(android.widget.TextView(activity).apply {
-            text = "🌐 CHOISIR LA LANGUE / LANGUAGE"
+            text = languageTitles[languageIndex]
             textSize = 14f
             setTextColor(primaryColor)
             setTypeface(null, Typeface.BOLD)

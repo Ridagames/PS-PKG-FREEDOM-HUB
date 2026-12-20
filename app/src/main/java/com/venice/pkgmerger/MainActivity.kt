@@ -737,6 +737,14 @@ class MainActivity : ConverterActivity() {
         stopFortniteBusAnimation()
     }
 
+    internal fun setConverterScreenMediaVisible(visible: Boolean) {
+        if (visible) stopMainMediaForConverter() else setupBackgroundMedia()
+    }
+
+    internal fun applyThemeFromConverterInSameActivity(selected: String) {
+        applySharedThemeFromConverter(selected)
+    }
+
     private fun applySharedThemeFromConverter(selected: String) {
         if (BuildConfig.FLAVOR == "lite" || selected == currentTheme) return
         try { musicPlayer?.stop(); musicPlayer?.release() } catch (_: Exception) {}
@@ -1208,6 +1216,7 @@ class MainActivity : ConverterActivity() {
                 rebuildButtons()
             },
             onConverter = {
+                stopMainMediaForConverter()
                 showConverterScreen()
             },
             onUniverse = { showThemeDialog() },

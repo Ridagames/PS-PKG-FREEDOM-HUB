@@ -36,7 +36,7 @@ import java.util.concurrent.Executors
 /**
  * Écran du convertisseur intégré au style visuel de PS PKG Freedom Hub.
  */
-class ConverterActivity : Activity() {
+open class ConverterActivity : Activity() {
 
     private data class ConverterTheme(
         val bg: Int, val card: Int, val border: String,
@@ -60,6 +60,7 @@ class ConverterActivity : Activity() {
     private var targetFormat = "ffpfsc"
     private var innerFormat = "exfat"
     private var busy = false
+    private var converterScreenVisible = false
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var sourceLabel: TextView
@@ -86,14 +87,33 @@ class ConverterActivity : Activity() {
     private lateinit var menuButton: View
     private val cards = ArrayList<LinearLayout>()
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    protected fun showConverterScreen() {
+        if (busy) return
         val prefs = getSharedPreferences("pkg_prefs", MODE_PRIVATE)
         currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
             else prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
         currentLang = prefs.getString("lang", "fr") ?: "fr"
         theme = resolveTheme(currentTheme)
+        converterScreenVisible = true
+        prefs.edit().putBoolean("converter_active", true).apply()
         buildScreen()
+        MainActivity.setConverterMediaVisible(true)
+        scheduleUniverseBus()
+    }
+
+    protected fun isConverterScreenVisible(): Boolean = converterScreenVisible
+
+    protected fun hideConverterScreen() {
+        if (busy) { toast(tr("busy")); return }
+        converterScreenVisible = false
+        getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
+        universeHandler.removeCallbacksAndMessages(null)
+        universeVideo?.pause()
+        universeBus?.animate()?.cancel()
+        universeBus?.visibility = View.GONE
+        coverGlowAnimator?.cancel()
+        coverGlowAnimator = null
+        (this as? MainActivity)?.returnFromConverterScreen()
     }
 
 
@@ -495,34 +515,36 @@ class ConverterActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", true).apply()
-        MainActivity.setConverterMediaVisible(true)
-        scheduleUniverseBus()
+        if (converterScreenVisible) {
+            getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", true).apply()
+            MainActivity.setConverterMediaVisible(true)
+            scheduleUniverseBus()
+        }
     }
 
     override fun onStop() {
-        getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
-        universeHandler.removeCallbacksAndMessages(null)
-        coverGlowAnimator?.cancel()
-        coverGlowAnimator = null
-        universeBus?.animate()?.cancel()
-        universeBus?.clearAnimation()
-        universeBus?.visibility = View.GONE
-        runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
-        universeBusPlayer = null
-        // MainActivity reprendra ses médias dans onResume ; ne pas les relancer
-        // derrière un sélecteur Android ou lorsque l'application passe en arrière-plan.
+        if (converterScreenVisible) {
+            getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
+            universeHandler.removeCallbacksAndMessages(null)
+            coverGlowAnimator?.cancel()
+            coverGlowAnimator = null
+            universeBus?.animate()?.cancel()
+            universeBus?.clearAnimation()
+            universeBus?.visibility = View.GONE
+            runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
+            universeBusPlayer = null
+        }
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        if (universeVideo != null) universeVideo?.start()
-        if (sourceCoverFrame.visibility == View.VISIBLE) startCoverGlow()
+        if (converterScreenVisible && universeVideo != null) universeVideo?.start()
+        if (converterScreenVisible && ::sourceCoverFrame.isInitialized && sourceCoverFrame.visibility == View.VISIBLE) startCoverGlow()
     }
 
     override fun onPause() {
-        universeVideo?.pause()
+        if (converterScreenVisible) universeVideo?.pause()
         super.onPause()
     }
 
@@ -566,8 +588,7 @@ class ConverterActivity : Activity() {
             onMode = {
                 val next = if (mode == "MERGE") "SPLIT" else "MERGE"
                 prefs.edit().putString("app_mode", next).apply()
-                // Retourne réellement à l'écran principal ; MainActivity relit le mode dans onResume().
-                finish()
+                hideConverterScreen()
             },
             onConverter = { toast(tr("already_converter")) },
             onUniverse = { showConverterUniversePicker() },
@@ -1399,8 +1420,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (busy) {
-            toast(tr("busy"))
+        if (converterScreenVisible) {
+            hideConverterScreen()
             return
         }
         super.onBackPressed()

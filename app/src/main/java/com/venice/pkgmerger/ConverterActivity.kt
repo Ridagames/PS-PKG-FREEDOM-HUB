@@ -1242,8 +1242,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error(tr("err_destination_write"))
 
                 // La source est lue directement depuis SAF avec des descripteurs repositionnables.
-                // Dump Forge publie ses résultats via un fichier .part et un renommage atomique :
-                // la sortie est donc générée localement, validée, puis exportée vers le dossier choisi.
+                // Dump Forge écrit le .part directement dans le dossier SAF choisi, puis le renomme après validation.
+                // Aucun fichier de sortie intermédiaire n'est stocké dans la mémoire privée du téléphone.
                 val sourcePath: String
                 val outputPath: String
                 val finalOutputName = uniqueName(destinationRoot, outputName)

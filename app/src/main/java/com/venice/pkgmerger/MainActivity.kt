@@ -2235,7 +2235,7 @@ class MainActivity : ConverterActivity() {
                 setPadding(dp(3), dp(3), dp(3), dp(3))
                 background = GradientDrawable().apply {
                     setColor(cfg.bg)
-                    cornerRadius = dp(10).toFloat()
+                    cornerRadius = dp(12).toFloat()
                     setStroke(dp(2), Color.parseColor(cfg.border))
                 }
                 elevation = dp(3).toFloat()
@@ -2244,7 +2244,7 @@ class MainActivity : ConverterActivity() {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#20242C"))
-                    cornerRadius = dp(7).toFloat()
+                    cornerRadius = dp(9).toFloat()
                 }
                 clipToOutline = true
                 outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
@@ -2262,18 +2262,13 @@ class MainActivity : ConverterActivity() {
             }
             row.addView(itemText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
 
-            val deleteBtn = Button(this).apply {
+            val deleteBtn = TextView(this).apply {
                 text = "🚫"
-                textSize = 12f
+                textSize = 17f
+                gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(Color.parseColor("#334155"), Color.parseColor("#1E293B"))
-                ).apply {
-                    cornerRadius = dp(8).toFloat()
-                    setStroke(dp(1), Color.parseColor(cfg.border))
-                }
-                setPadding(dp(7), dp(5), dp(7), dp(5))
+                background = null
+                setPadding(dp(8), dp(8), dp(8), dp(8))
                 setOnClickListener {
                     if (processing) { toast("⚠️ Traitement en cours !"); return@setOnClickListener }
                     removeAt(idx)

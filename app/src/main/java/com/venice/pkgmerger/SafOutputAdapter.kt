@@ -40,6 +40,8 @@ internal class SafOutputAdapter(
     private data class Handle(val uri: Uri, var pfd: ParcelFileDescriptor?)
     private val handles = ConcurrentHashMap<Long, Handle>()
     private val nextHandle = AtomicLong(1)
+    private val sourceReadLock = Any()
+    private val sourceReadHandles = LinkedHashMap<String, ParcelFileDescriptor>(16, 0.75f, true)
 
     init {
         // Validate random-access writes and same-folder rename before a long conversion begins.
@@ -125,19 +127,45 @@ internal class SafOutputAdapter(
         return result.toString()
     }
 
+    private fun readFromDescriptor(pfd: ParcelFileDescriptor, offset: Long, length: Int): ByteArray {
+        val out = ByteArray(length)
+        var done = 0
+        while (done < length) {
+            val n = Os.pread(pfd.fileDescriptor, out, done, length - done, offset + done)
+            if (n <= 0) break
+            done += n
+        }
+        return if (done == out.size) out else out.copyOf(done)
+    }
+
+    private fun cachedSourceDescriptor(path: String, uri: Uri): ParcelFileDescriptor {
+        sourceReadHandles[path]?.let { return it }
+        val opened = resolver.openFileDescriptor(uri, "r") ?: throw IOException("Ouverture SAF de la source impossible")
+        sourceReadHandles[path] = opened
+        while (sourceReadHandles.size > 16) {
+            val eldest = sourceReadHandles.entries.iterator().next()
+            sourceReadHandles.remove(eldest.key)
+            runCatching { eldest.value.close() }
+        }
+        return opened
+    }
+
     fun readAt(path: String, offset: Long, length: Int): ByteArray {
         if (offset < 0 || length < 0) throw IOException("Lecture SAF invalide")
         val d = document(path)
-        val pfd = resolver.openFileDescriptor(d.uri, "r") ?: throw IOException("Ouverture SAF impossible")
-        pfd.use {
-            val out = ByteArray(length)
-            var done = 0
-            while (done < length) {
-                val n = Os.pread(it.fileDescriptor, out, done, length - done, offset + done)
-                if (n <= 0) break
-                done += n
+        if (isSourcePath(path)) {
+            return synchronized(sourceReadLock) {
+                readFromDescriptor(cachedSourceDescriptor(path, d.uri), offset, length)
             }
-            return if (done == out.size) out else out.copyOf(done)
+        }
+        val pfd = resolver.openFileDescriptor(d.uri, "r") ?: throw IOException("Ouverture SAF impossible")
+        return pfd.use { readFromDescriptor(it, offset, length) }
+    }
+
+    fun closeSources() {
+        synchronized(sourceReadLock) {
+            sourceReadHandles.values.forEach { runCatching { it.close() } }
+            sourceReadHandles.clear()
         }
     }
 

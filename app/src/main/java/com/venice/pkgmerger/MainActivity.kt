@@ -88,7 +88,7 @@ class AspectRatioVideoView(context: Context) : VideoView(context) {
     }
 }
 
-class MainActivity : Activity() {
+class MainActivity : ConverterActivity() {
 
     private val uris = ArrayList<Uri>()
     private val names = ArrayList<String>()
@@ -1164,6 +1164,14 @@ class MainActivity : Activity() {
         setContentView(rootFrameLayout)
     }
 
+    internal fun returnFromConverterScreen() {
+        if (!::rootFrameLayout.isInitialized) return
+        setContentView(rootFrameLayout)
+        syncAppModeFromPreferences()
+        syncThemeFromPreferences()
+        setupBackgroundMedia()
+    }
+
     private fun showCustomMenu(anchor: View) {
         if (processing) { toast("⚠️ Traitement en cours !"); return }
         val cfg = getThemeConfig(currentTheme)
@@ -1200,8 +1208,7 @@ class MainActivity : Activity() {
                 rebuildButtons()
             },
             onConverter = {
-                prefs.edit().putBoolean("converter_active", true).apply()
-                startActivity(Intent(this, ConverterActivity::class.java))
+                showConverterScreen()
             },
             onUniverse = { showThemeDialog() },
             onLanguage = { showLanguageDialog() },

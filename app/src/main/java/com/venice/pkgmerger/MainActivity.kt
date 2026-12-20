@@ -321,11 +321,13 @@ class MainActivity : ConverterActivity() {
                 .remove("reopen_converter_after_restart")
                 .putBoolean("converter_active", true)
                 .apply()
+            // Le convertisseur construit déjà son écran et recharge son univers.
+            // applyTheme() reconstruirait Fusion/Splitter par-dessus et casserait son fond.
             showConverterScreen()
         } else {
             showMergerScreen()
+            applyTheme()
         }
-        applyTheme()
 
         checkFirstRunWelcome()
     }

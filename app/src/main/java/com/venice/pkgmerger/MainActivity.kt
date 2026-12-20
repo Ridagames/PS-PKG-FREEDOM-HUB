@@ -495,6 +495,7 @@ class MainActivity : Activity() {
                     musicPlayer?.start()
                 }
                 bgVideoView?.start()
+                if (currentTheme == "FORTNITE") startFortniteBusAnimation()
                 return
             }
 

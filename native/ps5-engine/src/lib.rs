@@ -232,7 +232,8 @@ fn convert_file(
     }
     let vm = env.get_java_vm().map_err(|e| e.to_string())?;
     let global_adapter = env.new_global_ref(adapter).map_err(|e| e.to_string())?;
-    remote::set(Arc::new(AndroidSafRemote { vm, adapter: global_adapter }));\n    let request: ConvertRequest = serde_json::from_value(request_json)
+    remote::set(Arc::new(AndroidSafRemote { vm, adapter: global_adapter }));
+    let request: ConvertRequest = serde_json::from_value(request_json)
         .map_err(|error| format!("Requête de conversion invalide : {error}"))?;
     let (sender, receiver) = mpsc::channel();
     let jobs = Jobs::new(move |event| { let _ = sender.send(event); });

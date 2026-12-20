@@ -139,33 +139,33 @@ jobs:
             } else if is_reparse_point(&meta) {
                 self.symlinks.push(path);
             } else if kind.is_dir() {
-'''
+          '''
           walk_end_marker = "            } else if kind.is_dir() {"
           walk_end = source.index(walk_end_marker, walk_start) + len(walk_end_marker)
           source = source[:walk_start] + new_walk + source[walk_end:]
           old_open = '''    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-'''
+          opts.read(true);
+          #[cfg(unix)]
+          {
+          use std::os::unix::fs::OpenOptionsExt;
+          opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+          }
+          '''
           new_open = '''    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(target_os = "android")]
-    let descriptor_link = std::fs::read_link(path)
-        .ok()
-        .is_some_and(|target| target.to_string_lossy().starts_with("/proc/self/fd/"));
-    #[cfg(not(target_os = "android"))]
-    let descriptor_link = false;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        let flags = if descriptor_link { libc::O_NONBLOCK } else { libc::O_NOFOLLOW | libc::O_NONBLOCK };
-        opts.custom_flags(flags);
-    }
-'''
+          opts.read(true);
+          #[cfg(target_os = "android")]
+          let descriptor_link = std::fs::read_link(path)
+          .ok()
+          .is_some_and(|target| target.to_string_lossy().starts_with("/proc/self/fd/"));
+          #[cfg(not(target_os = "android"))]
+          let descriptor_link = false;
+          #[cfg(unix)]
+          {
+          use std::os::unix::fs::OpenOptionsExt;
+          let flags = if descriptor_link { libc::O_NONBLOCK } else { libc::O_NOFOLLOW | libc::O_NONBLOCK };
+          opts.custom_flags(flags);
+          }
+          '''
           if old_open not in source:
               raise SystemExit("Bloc open_nofollow Dump Forge introuvable")
           source = source.replace(old_open, new_open, 1)

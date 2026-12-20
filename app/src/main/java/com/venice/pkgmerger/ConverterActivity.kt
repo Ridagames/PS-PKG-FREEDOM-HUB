@@ -76,6 +76,7 @@ open class ConverterActivity : Activity() {
     private var sourceCoverBitmap: Bitmap? = null
     private var universeVideo: AspectRatioVideoView? = null
     private var converterVideoResumePositionMs = 0
+    private var converterMusicResumePositionMs = 0
     private var universeBus: ImageView? = null
     private val universeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val universeRandom = java.util.Random()
@@ -103,6 +104,7 @@ open class ConverterActivity : Activity() {
         currentLang = prefs.getString("lang", "fr") ?: "fr"
         theme = resolveTheme(currentTheme)
         converterVideoResumePositionMs = (this as? MainActivity)?.consumeThemeVideoPositionForConverter() ?: 0
+        converterMusicResumePositionMs = (this as? MainActivity)?.consumeThemeMusicPositionForConverter() ?: 0
         converterScreenVisible = true
         prefs.edit().putBoolean("converter_active", true).apply()
         if (sourceUri != null) rebuildForUniverseChange() else {
@@ -131,7 +133,9 @@ open class ConverterActivity : Activity() {
         universeHandler.removeCallbacksAndMessages(null)
         // Transférer la position au lecteur de Fusion/Splitter avant fermeture.
         val videoPosition = runCatching { universeVideo?.currentPosition ?: 0 }.getOrDefault(0)
+        val musicPosition = runCatching { universeMusicPlayer?.currentPosition ?: 0 }.getOrDefault(0)
         (this as? MainActivity)?.setThemeVideoPositionFromConverter(videoPosition)
+        (this as? MainActivity)?.setThemeMusicPositionFromConverter(musicPosition)
         runCatching { universeVideo?.stopPlayback() }
         universeVideo = null
         universeBus?.animate()?.cancel()
@@ -532,7 +536,16 @@ open class ConverterActivity : Activity() {
             if (musicId != 0) {
                 universeMusicPlayer = MediaPlayer.create(this, musicId)?.apply {
                     isLooping = true
-                    start()
+                    val resumePosition = converterMusicResumePositionMs
+                    if (resumePosition > 0) {
+                        setOnSeekCompleteListener {
+                            converterMusicResumePositionMs = 0
+                            runCatching { start() }
+                        }
+                        seekTo(resumePosition)
+                    } else {
+                        start()
+                    }
                 }
             }
         }
@@ -743,6 +756,7 @@ open class ConverterActivity : Activity() {
             if (selected != currentTheme) {
                 currentTheme = selected
                 converterVideoResumePositionMs = 0
+                converterMusicResumePositionMs = 0
                 getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("theme", selected).apply()
                 (this as? MainActivity)?.applyThemeFromConverterInSameActivity(selected)
                 theme = resolveTheme(selected)
@@ -1127,10 +1141,11 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 sourceCover.setImageDrawable(null)
                 sourceCoverFrame.visibility = View.GONE
                 val sourceExtension = sourceName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                // Les formats non compressés sont parcourus en lecture seule et en flux :
-                // aucune extraction ni copie temporaire du fichier source.
-                // FFPFSC est volontairement exclu car son contenu est compressé.
-                val supportsEmbeddedCover = sourceExtension in setOf("pkg", "exfat", "ffpkg", "ffpfs")
+                // Seul le PKG possède ici une jaquette embarquée que ce lecteur sait
+                // identifier de façon fiable. exFAT, FFPKG et FFPFS sont des conteneurs :
+                // un scan brut peut afficher des fragments binaires comme de fausses images.
+                // On préfère masquer la jaquette plutôt que montrer une image corrompue.
+                val supportsEmbeddedCover = sourceExtension == "pkg"
                 if (supportsEmbeddedCover) {
                     statusLabel.text = tr("source_ready_cover")
                     worker.execute {

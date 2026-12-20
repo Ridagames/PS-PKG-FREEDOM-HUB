@@ -90,18 +90,19 @@ internal class SafOutputAdapter(
         return current
     }
 
-    private fun documentSize(file: DocumentFile): Long {
+    private fun documentSize(file: DocumentFile, path: String): Long {
         if (file.isDirectory) return 0L
         val providerSize = file.length().coerceAtLeast(0L)
-        if (providerSize > 0L) return providerSize
+        if (!isSourcePath(path)) return providerSize
         return try {
-            resolver.openFileDescriptor(file.uri, "r")?.use {
-                val statSize = Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L)
+            synchronized(sourceReadLock) {
+                val pfd = cachedSourceDescriptor(path, file.uri)
+                val statSize = Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
                 if (statSize > 0L) statSize
-                else runCatching { Os.lseek(it.fileDescriptor, 0L, android.system.OsConstants.SEEK_END) }
-                    .getOrDefault(0L).coerceAtLeast(0L)
-            } ?: 0L
-        } catch (_: Exception) { 0L }
+                else runCatching { Os.lseek(pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_END) }
+                    .getOrDefault(providerSize).coerceAtLeast(0L).takeIf { it > 0L } ?: providerSize
+            }
+        } catch (_: Exception) { providerSize }
     }
 
     fun stat(path: String): String {
@@ -109,7 +110,7 @@ internal class SafOutputAdapter(
             return JSONObject().put("exists", false).toString()
         }
         return JSONObject().put("exists", true).put("dir", d.isDirectory)
-            .put("size", documentSize(d))
+            .put("size", documentSize(d, path))
             .put("mtime", d.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
             .put("link", false).toString()
     }
@@ -120,8 +121,9 @@ internal class SafOutputAdapter(
         val result = JSONArray()
         for (child in d.listFiles()) {
             val name = child.name ?: continue
+            val childPath = if (path.isEmpty()) name else "$path/$name"
             result.put(JSONObject().put("name", name).put("dir", child.isDirectory)
-                .put("size", documentSize(child))
+                .put("size", documentSize(child, childPath))
                 .put("mtime", child.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
                 .put("link", false).put("special", false).put("bad_name", false))
         }

@@ -615,7 +615,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 sourceCover.visibility = View.VISIBLE
                 sourceCover.setBackgroundColor(Color.rgb(32, 36, 44))
                 statusLabel.text = "Source prête. Lecture de la jaquette…"
-                if (selectedSourceIsPkg) worker.execute {
+                worker.execute {
                     val bitmap = extractPkgIcon(uri)
                     runOnUiThread {
                         if (sourceUri == uri && bitmap != null) {
@@ -624,7 +624,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                             statusLabel.text = "PKG sélectionné • jaquette détectée."
                         } else if (sourceUri == uri) statusLabel.text = "PKG sélectionné • aucune jaquette intégrée détectée."
                     }
-                } else { sourceCover.visibility = View.GONE; statusLabel.text = "Source prête. Détection automatique du format." }
+                }
             }
             REQUEST_SOURCE_FOLDER -> {
                 sourceUri = uri

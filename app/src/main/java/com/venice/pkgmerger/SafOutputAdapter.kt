@@ -89,10 +89,13 @@ internal class SafOutputAdapter(
 
     private fun documentSize(file: DocumentFile): Long {
         if (file.isDirectory) return 0L
-        val descriptorSize = try {
-            resolver.openFileDescriptor(file.uri, "r")?.use { Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L) } ?: 0L
+        val providerSize = file.length().coerceAtLeast(0L)
+        if (providerSize > 0L) return providerSize
+        return try {
+            resolver.openFileDescriptor(file.uri, "r")?.use {
+                Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L)
+            } ?: 0L
         } catch (_: Exception) { 0L }
-        return if (descriptorSize > 0L) descriptorSize else file.length().coerceAtLeast(0L)
     }
 
     fun stat(path: String): String {

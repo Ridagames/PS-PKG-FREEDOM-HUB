@@ -1,0 +1,62 @@
+package com.venice.pkgmerger
+
+import android.content.Context
+import android.net.Uri
+import android.system.Os
+import androidx.documentfile.provider.DocumentFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+/** Lecture seule d'un fichier image sélectionné via SAF. */
+internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val sourcePath: String) {
+    private val app = context.applicationContext
+    private val resolver = app.contentResolver
+    private val source = DocumentFile.fromSingleUri(app, sourceUri)
+        ?: throw IOException("Source SAF inaccessible")
+
+    fun stat(path: String): String {
+        if (path != sourcePath || source.isDirectory) return JSONObject().put("exists", false).toString()
+        val size = try {
+            resolver.openFileDescriptor(source.uri, "r")?.use { Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L) }
+                ?: source.length().coerceAtLeast(0L)
+        } catch (_: Exception) { source.length().coerceAtLeast(0L) }
+        return JSONObject().put("exists", true).put("dir", false).put("size", size)
+            .put("mtime", source.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
+            .put("link", false).toString()
+    }
+
+    fun list(path: String): String = JSONArray().toString()
+
+    fun readAt(path: String, offset: Long, length: Int): ByteArray {
+        if (path != sourcePath || offset < 0L || length < 0 || length > MAX_READ_BYTES)
+            throw IOException("Lecture SAF invalide")
+        val pfd = resolver.openFileDescriptor(source.uri, "r")
+            ?: throw IOException("Ouverture SAF de la source impossible")
+        return pfd.use {
+            val output = ByteArray(length)
+            var done = 0
+            while (done < length) {
+                val count = Os.pread(it.fileDescriptor, output, done, length - done, offset + done)
+                if (count <= 0) break
+                done += count
+            }
+            if (done == output.size) output else output.copyOf(done)
+        }
+    }
+
+    // L'aperçu ne peut jamais modifier la source.
+    fun mkdir(path: String): Unit = throw IOException("Source en lecture seule")
+    fun create(path: String): Long = throw IOException("Source en lecture seule")
+    fun writeAt(id: Long, offset: Long, bytes: ByteArray): Unit = throw IOException("Source en lecture seule")
+    fun sync(id: Long): Unit = throw IOException("Source en lecture seule")
+    fun close(id: Long): Unit = Unit
+    fun reopen(id: Long): Unit = throw IOException("Source en lecture seule")
+    fun renameNoReplace(from: String, to: String): Unit = throw IOException("Source en lecture seule")
+    fun renameReplace(from: String, to: String): Unit = throw IOException("Source en lecture seule")
+    fun remove(path: String): Unit = throw IOException("Source en lecture seule")
+    fun freeSpace(path: String): Long = 0L
+    fun close() = Unit
+
+    private companion object { const val MAX_READ_BYTES = 4 * 1024 * 1024 }
+}

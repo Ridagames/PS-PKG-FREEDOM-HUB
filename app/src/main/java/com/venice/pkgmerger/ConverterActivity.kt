@@ -226,7 +226,12 @@ open class ConverterActivity : Activity() {
             "err_create_named_file" to listOf("Création impossible : ", "Could not create: ", "No se pudo crear: ", "Não foi possível criar: ", "Erstellen fehlgeschlagen: "),
             "err_write_named_file" to listOf("Écriture impossible : ", "Could not write: ", "No se pudo escribir: ", "Não foi possível gravar: ", "Schreiben fehlgeschlagen: "),
             "universe_changed" to listOf("Univers modifié : ", "Universe changed: ", "Universo cambiado: ", "Universo alterado: ", "Universum geändert: "),
-            "canceling" to listOf("Annulation en cours…", "Cancellation in progress…", "Cancelación en curso…", "Cancelamento em andamento…", "Abbruch läuft…")
+            "canceling" to listOf("Annulation en cours…", "Cancellation in progress…", "Cancelación en curso…", "Cancelamento em andamento…", "Abbruch läuft…"),
+            "cancelled" to listOf("Conversion annulée. Les fichiers temporaires sont supprimés.", "Conversion cancelled. Temporary files are being removed.", "Conversión cancelada. Se están eliminando los archivos temporales.", "Conversão cancelada. Os arquivos temporários estão sendo removidos.", "Konvertierung abgebrochen. Temporäre Dateien werden entfernt."),
+            "bus_pop" to listOf("Tout le monde descend !", "Everyone out!", "¡Todo el mundo abajo!", "Todo mundo descendo!", "Alle aussteigen!"),
+            "err_too_many_files" to listOf("Ce dump contient trop de fichiers pour une lecture directe Android (limite actuelle : 384). Aucun fichier n'a été copié.", "This dump contains too many files for direct Android reading (current limit: 384). No files were copied.", "Este dump contiene demasiados archivos para la lectura directa en Android (límite actual: 384). No se copió ningún archivo.", "Este dump contém arquivos demais para leitura direta no Android (limite atual: 384). Nenhum arquivo foi copiado.", "Dieser Dump enthält zu viele Dateien für direktes Lesen unter Android (aktuelles Limit: 384). Es wurden keine Dateien kopiert."),
+            "err_direct_read_prefix" to listOf("Lecture directe impossible pour ", "Direct reading is unavailable for ", "La lectura directa no está disponible para ", "A leitura direta não está disponível para ", "Direktes Lesen ist nicht möglich für "),
+            "err_direct_read_suffix" to listOf(" : le fournisseur Android ne permet pas l'accès aléatoire requis par le moteur.", ": the Android provider does not support the random access required by the engine.", ": el proveedor de Android no permite el acceso aleatorio que necesita el motor.", ": o provedor Android não permite o acesso aleatório exigido pelo mecanismo.", ": der Android-Anbieter unterstützt den vom Motor benötigten wahlfreien Zugriff nicht.")
         )
         val index = when (currentLang) { "en" -> 1; "es" -> 2; "pt" -> 3; "de" -> 4; else -> 0 }
         return translations[key]?.get(index) ?: translations[key]?.firstOrNull() ?: key
@@ -1371,7 +1376,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     },
                     safOutput
                 )
-                if (cancelRequested || result.contains("cancelled", ignoreCase = true)) throw InterruptedException("Conversion annulée")
+                if (cancelRequested || result.contains("cancelled", ignoreCase = true)) throw InterruptedException(tr("cancelled"))
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
                 if (destinationRoot.findFile(finalOutputName) == null) error(tr("err_invalid_output"))
                 checkConversionCancelled()
@@ -1384,7 +1389,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             } catch (error: Exception) {
                 val cancelled = cancelRequested || error is InterruptedException
                 runOnUiThread {
-                    statusLabel.text = if (cancelled) "Conversion annulée. Les fichiers temporaires sont supprimés." else tr("failed") + (error.message ?: error.javaClass.simpleName)
+                    statusLabel.text = if (cancelled) tr("cancelled") else tr("failed") + (error.message ?: error.javaClass.simpleName)
                     (this as? MainActivity)?.showConverterResultNotification(false, statusLabel.text.toString())
                     if (!cancelled) Toast.makeText(this, tr("failed_toast"), Toast.LENGTH_LONG).show()
                 }
@@ -1430,7 +1435,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 createDescriptorTree(child, output, openDescriptors)
             } else {
                 if (openDescriptors.size >= 384) {
-                    error("Ce dump contient trop de fichiers pour une lecture directe Android (limite actuelle : 384). Aucun fichier n'a été copié.")
+                    error(tr("err_too_many_files"))
                 }
                 val descriptor = contentResolver.openFileDescriptor(child.uri, "r")
                     ?: error(tr("err_read_named_file") + rawName)
@@ -1456,7 +1461,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             }
             android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET)
         } catch (error: Exception) {
-            throw IllegalStateException("Lecture directe impossible pour $label : le fournisseur Android ne permet pas l'accès aléatoire requis par le moteur.", error)
+            throw IllegalStateException(tr("err_direct_read_prefix") + label + tr("err_direct_read_suffix"), error)
         }
     }
     private fun copyCancellable(input: java.io.InputStream, output: java.io.OutputStream) {
@@ -1471,7 +1476,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     }
 
     private fun checkConversionCancelled() {
-        if (cancelRequested || Thread.currentThread().isInterrupted) throw InterruptedException("Conversion annulée")
+        if (cancelRequested || Thread.currentThread().isInterrupted) throw InterruptedException(tr("cancelled"))
     }
 
     private fun cancelConversion() {
@@ -1480,7 +1485,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         cancelConversionButton.isEnabled = false
         cancelConversionButton.alpha = 0.55f
         statusLabel.text = tr("canceling")
-        (this as? MainActivity)?.updateConverterProgressNotification("Annulation en cours…", 0)
+        (this as? MainActivity)?.updateConverterProgressNotification(tr("canceling"), 0)
         runCatching { NativeEngine.cancel() }
     }
 

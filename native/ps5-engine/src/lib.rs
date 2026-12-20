@@ -13,6 +13,29 @@ fn inspect_file(source: String) -> Result<String, String> {
     serde_json::to_string(&inspection).map_err(|error| format!("Lecture des métadonnées impossible : {error}"))
 }
 
+fn notify_progress(
+    env: &mut JNIEnv,
+    callback: &JObject,
+    stage: String,
+    done: u64,
+    total: u64,
+) -> Result<(), String> {
+    let stage_string = env.new_string(stage).map_err(|error| error.to_string())?;
+    let stage_object = JObject::from(stage_string);
+    let result = env.call_method(
+        callback,
+        "onProgress",
+        "(Ljava/lang/String;JJ)V",
+        &[
+            JValue::Object(&stage_object),
+            JValue::Long(done as jlong),
+            JValue::Long(total as jlong),
+        ],
+    );
+    let _ = env.delete_local_ref(stage_object);
+    result.map(|_| ()).map_err(|error| error.to_string())
+}
+
 fn convert_file(
     source: String,
     output: String,
@@ -43,30 +66,15 @@ fn convert_file(
     loop {
         match receiver.recv() {
             Ok(Event::Progress { job, stage, done, total, .. }) if job == job_id => {
-                let stage_string = env.new_string(stage).map_err(|error| error.to_string())?;
-                env.call_method(
-                    callback,
-                    "onProgress",
-                    "(Ljava/lang/String;JJ)V",
-                    &[
-                        JValue::Object(&stage_string),
-                        JValue::Long(done as jlong),
-                        JValue::Long(total as jlong),
-                    ],
-                ).map_err(|error| format!("Mise à jour de progression impossible : {error}"))?;
+                notify_progress(env, callback, stage, done, total)
+                    .map_err(|error| format!("Mise à jour de progression impossible : {error}"))?;
             }
             Ok(Event::Stages { job, stages }) if job == job_id => {
                 let stage = stages.first().cloned().unwrap_or_else(|| "Initialisation".to_string());
-                let stage_string = env.new_string(stage).map_err(|error| error.to_string())?;
-                env.call_method(callback, "onProgress", "(Ljava/lang/String;JJ)V", &[
-                    JValue::Object(&stage_string), JValue::Long(0), JValue::Long(0)
-                ]).map_err(|error| error.to_string())?;
+                notify_progress(env, callback, stage, 0, 0)?;
             }
             Ok(Event::Log { job, line }) if job == job_id => {
-                let stage_string = env.new_string(line).map_err(|error| error.to_string())?;
-                env.call_method(callback, "onProgress", "(Ljava/lang/String;JJ)V", &[
-                    JValue::Object(&stage_string), JValue::Long(0), JValue::Long(0)
-                ]).map_err(|error| error.to_string())?;
+                notify_progress(env, callback, line, 0, 0)?;
             }
             Ok(Event::Done { job, result }) if job == job_id => {
                 return result.map(|report| serde_json::to_string(&report)

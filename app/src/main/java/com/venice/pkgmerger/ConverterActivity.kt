@@ -382,6 +382,13 @@ open class ConverterActivity : Activity() {
                 setStroke(dp(1), Color.parseColor(theme.border))
             }
             setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnTouchListener { view, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.92f).scaleY(0.92f).setDuration(60).start()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                }
+                false
+            }
             setOnClickListener { clearSource() }
         }
         sourceDetailsRow.addView(removeSourceButton, LinearLayout.LayoutParams(dp(48), dp(48)))

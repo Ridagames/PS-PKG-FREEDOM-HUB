@@ -321,6 +321,18 @@ class ConverterActivity : Activity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", true).apply()
+        MainActivity.setConverterMediaVisible(true)
+    }
+
+    override fun onStop() {
+        getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
+        MainActivity.setConverterMediaVisible(false)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         if (universeVideo != null) universeVideo?.start()

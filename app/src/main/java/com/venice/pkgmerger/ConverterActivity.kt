@@ -1219,16 +1219,23 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             var stagedSource: File? = null
             var generatedOutput: File? = null
             try {
-                val workDir = File(cacheDir, "converter-work")
-                if (!workDir.exists() && !workDir.mkdirs()) error(tr("err_work_dir"))
                 val sourceBytes = estimateSourceBytes(selectedSource, sourceIsDirectory)
-                if (sourceBytes > 0L) {
-                    val available = StatFs(workDir.absolutePath).availableBytes
-                    val required = sourceBytes.coerceAtMost(Long.MAX_VALUE / 3) * 3L + 512L * 1024L * 1024L
-                    if (available < required) {
-                        error("Espace insuffisant : environ ${fmt(required)} libres nécessaires, ${fmt(available)} disponibles. Choisis un stockage avec plus d'espace.")
-                    }
+                val required = if (sourceBytes > 0L) {
+                    sourceBytes.coerceAtMost((Long.MAX_VALUE - 512L * 1024L * 1024L) / 3L) * 3L + 512L * 1024L * 1024L
+                } else 0L
+                val workDirs = getExternalFilesDirs("converter-work").filterNotNull()
+                val removable = workDirs.drop(1).maxByOrNull { runCatching { StatFs(it.absolutePath).availableBytes }.getOrDefault(0L) }
+                val primary = workDirs.firstOrNull()
+                // Préfère la carte SD si elle dispose de la place nécessaire, pour ne pas saturer le stockage interne.
+                val candidates = listOfNotNull(removable, primary)
+                val workDir = candidates.firstOrNull { required == 0L || runCatching { StatFs(it.absolutePath).availableBytes >= required }.getOrDefault(false) }
+                    ?: candidates.maxByOrNull { runCatching { StatFs(it.absolutePath).availableBytes }.getOrDefault(0L) }
+                    ?: File(cacheDir, "converter-work")
+                val available = runCatching { StatFs(workDir.absolutePath).availableBytes }.getOrDefault(0L)
+                if (required > 0L && available < required) {
+                    error("Espace insuffisant : environ ${fmt(required)} libres nécessaires, ${fmt(available)} disponibles. Libère de l'espace ou insère une carte SD.")
                 }
+                if (!workDir.exists() && !workDir.mkdirs()) error(tr("err_work_dir"))
                 checkConversionCancelled()
                 val stamp = System.currentTimeMillis()
                 val extension = sourceName.substringAfterLast('.', "bin").lowercase(Locale.ROOT)
@@ -1520,7 +1527,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
     private fun cleanupStaleConverterFiles() {
         // Nettoie les restes d'une conversion interrompue par Android ou par un arrêt forcé.
-        runCatching { getExternalFilesDir("converter-work")?.deleteRecursively() }
+        runCatching { getExternalFilesDirs("converter-work").filterNotNull().forEach { it.deleteRecursively() } }
         runCatching { File(cacheDir, "converter-work").deleteRecursively() }
     }
 

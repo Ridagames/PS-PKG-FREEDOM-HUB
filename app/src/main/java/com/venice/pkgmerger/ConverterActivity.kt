@@ -444,7 +444,8 @@ class ConverterActivity : Activity() {
         universeVideo = null
         runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
         universeBusPlayer = null
-        MainActivity.setConverterMediaVisible(false)
+        // MainActivity reprendra ses médias dans onResume ; ne pas les relancer
+        // derrière un sélecteur Android ou lorsque l'application passe en arrière-plan.
         super.onStop()
     }
 

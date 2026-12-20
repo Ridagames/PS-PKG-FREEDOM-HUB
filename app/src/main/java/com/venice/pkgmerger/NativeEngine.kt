@@ -11,6 +11,8 @@ internal object NativeEngine {
 
     external fun inspect(sourcePath: String): String
 
+    external fun extractCover(sourcePath: String, adapter: SafSourceAdapter): String
+
     external fun cancel()
 
     external fun convert(

@@ -78,6 +78,7 @@ open class ConverterActivity : Activity() {
     private var universeBus: ImageView? = null
     private val universeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val universeRandom = java.util.Random()
+    @Volatile private var universeBusRunActive = false
     private var selectedSourceIsPkg = false
     private lateinit var destinationLabel: TextView
     private lateinit var formatLabel: TextView
@@ -525,11 +526,15 @@ open class ConverterActivity : Activity() {
     private fun scheduleUniverseBus() {
         if (currentTheme != "FORTNITE" || universeBus == null || !converterScreenVisible) return
         universeHandler.removeCallbacksAndMessages(null)
+        universeBus?.animate()?.cancel()
+        universeBusRunActive = false
+        universeBus?.visibility = View.GONE
         universeHandler.postDelayed({ runFortniteBus() }, 800L)
     }
 
     private fun scheduleNextUniverseBus() {
-        if (currentTheme != "FORTNITE" || !converterScreenVisible) return
+        if (currentTheme != "FORTNITE" || !converterScreenVisible || universeBusRunActive) return
+        universeHandler.removeCallbacksAndMessages(null)
         val delay = (5000 + universeRandom.nextInt(3500)).toLong()
         universeHandler.postDelayed({ runFortniteBus() }, delay)
     }
@@ -538,6 +543,8 @@ open class ConverterActivity : Activity() {
     private fun runFortniteBus() {
         if (currentTheme != "FORTNITE" || !converterScreenVisible) return
         val bus = universeBus ?: return
+        if (universeBusRunActive) return
+        universeBusRunActive = true
         val parentWidth = rootFrame.width
         val screenWidth = if (parentWidth > 0) parentWidth.toFloat() else resources.displayMetrics.widthPixels.toFloat()
         val rawHeight = rootFrame.height.toFloat()
@@ -580,6 +587,7 @@ open class ConverterActivity : Activity() {
             .translationX(endX)
             .setDuration(5500)
             .withEndAction {
+                universeBusRunActive = false
                 bus.visibility = View.GONE
                 scheduleNextUniverseBus()
             }
@@ -1247,6 +1255,19 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             return
         }
 
+        try {
+            val serviceIntent = Intent(this, ConverterForegroundService::class.java)
+                .setAction(ConverterForegroundService.ACTION_START)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        } catch (error: Exception) {
+            statusLabel.text = "Impossible de démarrer le service de conversion : ${error.message ?: "erreur Android"}"
+            return
+        }
+
         busy = true
         cancelRequested = false
         cancelConversionButton.visibility = View.VISIBLE
@@ -1258,6 +1279,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         progress.isIndeterminate = true
         statusLabel.text = tr("prepare_source")
         (this as? MainActivity)?.updateConverterProgressNotification(tr("prepare_source"), 0)
+        ConverterForegroundService.update(this, tr("prepare_source"), 0)
 
         worker.execute {
             var outputAdapterForCleanup: SafOutputAdapter? = null
@@ -1325,6 +1347,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                                 if (now - lastConverterNotifTime >= 2000L || pct == 100) {
                                     lastConverterNotifTime = now
                                     (this@ConverterActivity as? MainActivity)?.updateConverterProgressNotification(translatedStage, pct)
+                                    ConverterForegroundService.update(this@ConverterActivity, translatedStage, pct)
                                 }
                             }
                         }
@@ -1350,6 +1373,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 }
             } finally {
                 runCatching { outputAdapterForCleanup?.closeSources() }
+                runCatching { stopService(Intent(this@ConverterActivity, ConverterForegroundService::class.java)) }
                 if (!conversionSucceeded) {
                     val adapter = outputAdapterForCleanup
                     val name = cleanupOutputName

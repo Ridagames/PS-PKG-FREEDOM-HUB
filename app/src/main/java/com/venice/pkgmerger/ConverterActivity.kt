@@ -1265,7 +1265,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             var conversionSucceeded = false
             try {
                 checkConversionCancelled()
-                val stamp = System.currentTimeMillis()
                 val extensionOut = when (targetFormat) {
                     "folder" -> ""
                     "exfat" -> ".exfat"
@@ -1499,9 +1498,13 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     }.getOrNull()
 
     private fun cleanupStaleConverterFiles() {
-        // Nettoie les restes d'une conversion interrompue par Android ou par un arrêt forcé.
+        // Nettoie les restes d'anciennes conversions interrompues avant le passage au SAF direct.
         runCatching { getExternalFilesDirs("converter-work").filterNotNull().forEach { it.deleteRecursively() } }
         runCatching { File(cacheDir, "converter-work").deleteRecursively() }
+        runCatching {
+            cacheDir.listFiles()?.filter { it.isDirectory && it.name.startsWith("converter-links-") }
+                ?.forEach { it.deleteRecursively() }
+        }
     }
 
     private fun deleteRecursivelyQuietly(file: File) { runCatching { file.deleteRecursively() } }

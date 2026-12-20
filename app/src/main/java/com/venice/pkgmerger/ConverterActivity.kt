@@ -231,7 +231,8 @@ open class ConverterActivity : Activity() {
             "bus_pop" to listOf("Tout le monde descend !", "Everyone out!", "¡Todo el mundo abajo!", "Todo mundo descendo!", "Alle aussteigen!"),
             "err_too_many_files" to listOf("Ce dump contient trop de fichiers pour une lecture directe Android (limite actuelle : 384). Aucun fichier n'a été copié.", "This dump contains too many files for direct Android reading (current limit: 384). No files were copied.", "Este dump contiene demasiados archivos para la lectura directa en Android (límite actual: 384). No se copió ningún archivo.", "Este dump contém arquivos demais para leitura direta no Android (limite atual: 384). Nenhum arquivo foi copiado.", "Dieser Dump enthält zu viele Dateien für direktes Lesen unter Android (aktuelles Limit: 384). Es wurden keine Dateien kopiert."),
             "err_direct_read_prefix" to listOf("Lecture directe impossible pour ", "Direct reading is unavailable for ", "La lectura directa no está disponible para ", "A leitura direta não está disponível para ", "Direktes Lesen ist nicht möglich für "),
-            "err_direct_read_suffix" to listOf(" : le fournisseur Android ne permet pas l'accès aléatoire requis par le moteur.", ": the Android provider does not support the random access required by the engine.", ": el proveedor de Android no permite el acceso aleatorio que necesita el motor.", ": o provedor Android não permite o acesso aleatório exigido pelo mecanismo.", ": der Android-Anbieter unterstützt den vom Motor benötigten wahlfreien Zugriff nicht.")
+            "err_direct_read_suffix" to listOf(" : le fournisseur Android ne permet pas l'accès aléatoire requis par le moteur.", ": the Android provider does not support the random access required by the engine.", ": el proveedor de Android no permite el acceso aleatorio que necesita el motor.", ": o provedor Android não permite o acesso aleatório exigido pelo mecanismo.", ": der Android-Anbieter unterstützt den vom Motor benötigten wahlfreien Zugriff nicht."),
+            "err_not_regular_file" to listOf("Le fournisseur Android ne fournit pas un fichier classique pour : ", "The Android provider did not return a regular file for: ", "El proveedor de Android no proporcionó un archivo normal para: ", "O provedor Android não forneceu um arquivo comum para: ", "Der Android-Anbieter hat keine reguläre Datei bereitgestellt für: ")
         )
         val index = when (currentLang) { "en" -> 1; "es" -> 2; "pt" -> 3; "de" -> 4; else -> 0 }
         return translations[key]?.get(index) ?: translations[key]?.firstOrNull() ?: key
@@ -1179,7 +1180,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     if (n < 0) break
                     if (n > 0) count += n
                 }
-            } ?: throw IllegalStateException("Lecture impossible")
+            } ?: throw IllegalStateException(tr("err_read_source"))
             if (count < 128) return ConverterPkgInfo("Inconnu", "", "Inconnue", false)
             val magic = data[0] == 0x7F.toByte() && (
                 (data[1] == 'P'.code.toByte() && data[2] == 'K'.code.toByte() && data[3] == 'G'.code.toByte()) ||
@@ -1457,7 +1458,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         try {
             val stat = android.system.Os.fstat(descriptor.fileDescriptor)
             if (!android.system.OsConstants.S_ISREG(stat.st_mode)) {
-                error("Le fournisseur Android ne fournit pas un fichier classique pour : $label")
+                error(tr("err_not_regular_file") + label)
             }
             android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET)
         } catch (error: Exception) {

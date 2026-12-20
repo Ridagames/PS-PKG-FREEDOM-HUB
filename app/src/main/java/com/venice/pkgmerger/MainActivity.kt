@@ -490,6 +490,12 @@ class MainActivity : Activity() {
     }
 
     private fun setupBackgroundMedia() {
+        // Le convertisseur possède son propre fond : ne jamais lancer en parallèle
+        // les vidéos, musiques ou animations de l'écran principal.
+        if (prefs.getBoolean("converter_active", false)) {
+            stopMainMediaForConverter()
+            return
+        }
         try {
             if (musicPlayer != null) {
                 if (!musicPlayer!!.isPlaying) {
@@ -739,11 +745,14 @@ class MainActivity : Activity() {
         prefs.edit().putString("theme", selected).apply()
         rewardChestView?.visibility = View.GONE
         applyTheme()
-        if (prefs.getBoolean("converter_active", false)) stopMainBusForConverter()
+        if (prefs.getBoolean("converter_active", false)) stopMainMediaForConverter()
     }
 
-    private fun stopMainBusForConverter() {
+    private fun stopMainMediaForConverter() {
         stopFortniteBusAnimation()
+        bgVideoView?.pause()
+        try { musicPlayer?.stop(); musicPlayer?.release() } catch (_: Exception) {}
+        musicPlayer = null
         try { fnBusPlayer?.stop(); fnBusPlayer?.release() } catch (_: Exception) {}
         fnBusPlayer = null
     }
@@ -797,7 +806,8 @@ class MainActivity : Activity() {
         menuBtn.text = tr("menu_btn")
         menuBtn.setOnClickListener { showCustomMenu(menuBtn) }
 
-        setupBackgroundMedia()
+        if (prefs.getBoolean("converter_active", false)) stopMainMediaForConverter()
+        else setupBackgroundMedia()
         refresh()
     }
 
@@ -2646,12 +2656,9 @@ class MainActivity : Activity() {
             activeInstance?.get()?.let { activity ->
                 activity.runOnUiThread {
                     if (visible) {
-                        activity.setupBackgroundMedia()
-                        activity.stopMainBusForConverter()
+                        activity.stopMainMediaForConverter()
                     } else {
-                        activity.bgVideoView?.pause()
-                        try { activity.musicPlayer?.pause() } catch (_: Exception) {}
-                        activity.stopFortniteBusAnimation()
+                        activity.setupBackgroundMedia()
                     }
                 }
             }

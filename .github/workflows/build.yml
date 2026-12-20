@@ -1,6 +1,6 @@
 name: Build Android APK (Lite & Full)
 
-on:
+'on':
   workflow_dispatch:
     inputs:
       regenerate:

@@ -1,0 +1,181 @@
+package com.venice.pkgmerger
+
+import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.os.storage.StorageManager
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.system.Os
+import android.util.AtomicFile
+import androidx.documentfile.provider.DocumentFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import android.os.StatFs
+
+/**
+ * Bridges Dump Forge's remote-file interface to the user-selected SAF folder.
+ * Only small bounded buffers cross JNI; the converted image is never staged locally.
+ */
+internal class SafOutputAdapter(context: Context, treeUri: Uri) {
+    private val app = context.applicationContext
+    private val resolver = app.contentResolver
+    private val rootUri = treeUri
+    private val root = DocumentFile.fromTreeUri(app, treeUri)
+        ?: throw IOException("Dossier SAF inaccessible")
+    private data class Handle(val uri: Uri, var pfd: ParcelFileDescriptor?)
+    private val handles = ConcurrentHashMap<Long, Handle>()
+    private val nextHandle = AtomicLong(1)
+
+    private fun document(path: String): DocumentFile {
+        var current = root
+        if (path.isEmpty()) return current
+        for (part in path.split('/')) {
+            if (part.isEmpty() || part == "." || part == ".." || part.contains('/'))
+                throw IOException("Chemin SAF invalide")
+            current = current.findFile(part) ?: throw java.io.FileNotFoundException(path)
+        }
+        return current
+    }
+
+    fun stat(path: String): String {
+        val d = document(path)
+        return JSONObject().put("dir", d.isDirectory)
+            .put("size", if (d.isDirectory) 0L else d.length().coerceAtLeast(0L))
+            .put("mtime", d.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
+            .put("link", false).toString()
+    }
+
+    fun list(path: String): String {
+        val d = document(path)
+        if (!d.isDirectory) throw IOException("Ce chemin n'est pas un dossier")
+        val result = JSONArray()
+        for (child in d.listFiles()) {
+            val name = child.name ?: continue
+            result.put(JSONObject().put("name", name).put("dir", child.isDirectory)
+                .put("size", if (child.isDirectory) 0L else child.length().coerceAtLeast(0L))
+                .put("mtime", child.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
+                .put("link", false).put("special", false).put("bad_name", false))
+        }
+        return result.toString()
+    }
+
+    fun readAt(path: String, offset: Long, length: Int): ByteArray {
+        if (offset < 0 || length < 0) throw IOException("Lecture SAF invalide")
+        val d = document(path)
+        val pfd = resolver.openFileDescriptor(d.uri, "r") ?: throw IOException("Ouverture SAF impossible")
+        pfd.use {
+            val out = ByteArray(length)
+            var done = 0
+            while (done < length) {
+                val n = Os.pread(it.fileDescriptor, out, done, length - done, offset + done)
+                if (n <= 0) break
+                done += n
+            }
+            return if (done == out.size) out else out.copyOf(done)
+        }
+    }
+
+    fun mkdir(path: String) {
+        val parentPath = path.substringBeforeLast('/', "")
+        val name = path.substringAfterLast('/')
+        val parent = document(parentPath)
+        if (!parent.isDirectory || parent.findFile(name) != null ||
+            parent.createDirectory(name) == null) throw IOException("Création du dossier impossible : $path")
+    }
+
+    fun create(path: String): Long {
+        val parentPath = path.substringBeforeLast('/', "")
+        val name = path.substringAfterLast('/')
+        val parent = document(parentPath)
+        if (!parent.isDirectory || parent.findFile(name) != null) throw IOException("Fichier déjà présent : $path")
+        val created = parent.createFile("application/octet-stream", name)
+            ?: throw IOException("Création du fichier impossible : $path")
+        val pfd = resolver.openFileDescriptor(created.uri, "rw")
+            ?: throw IOException("Ouverture du fichier de sortie impossible")
+        val id = nextHandle.getAndIncrement()
+        handles[id] = Handle(created.uri, pfd)
+        return id
+    }
+
+    private fun handle(id: Long): Handle = handles[id] ?: throw IOException("Handle SAF inconnu")
+
+    fun writeAt(id: Long, offset: Long, bytes: ByteArray) {
+        if (offset < 0) throw IOException("Position d'écriture invalide")
+        val pfd = handle(id).pfd ?: throw IOException("Fichier SAF fermé")
+        var done = 0
+        while (done < bytes.size) {
+            val n = Os.pwrite(pfd.fileDescriptor, bytes, done, bytes.size - done, offset + done)
+            if (n <= 0) throw IOException("Écriture SAF interrompue")
+            done += n
+        }
+    }
+
+    fun sync(id: Long) {
+        val pfd = handle(id).pfd ?: throw IOException("Fichier SAF fermé")
+        Os.fsync(pfd.fileDescriptor)
+    }
+
+    fun close(id: Long) {
+        val h = handle(id)
+        h.pfd?.close()
+        h.pfd = null
+    }
+
+    fun reopen(id: Long) {
+        val h = handle(id)
+        if (h.pfd == null) h.pfd = resolver.openFileDescriptor(h.uri, "rw")
+            ?: throw IOException("Réouverture SAF impossible")
+    }
+
+    private fun rename(from: String, to: String, replace: Boolean) {
+        val fromParentPath = from.substringBeforeLast('/', "")
+        val toParentPath = to.substringBeforeLast('/', "")
+        if (fromParentPath != toParentPath) throw IOException("Renommage SAF hors dossier interdit")
+        val parent = document(fromParentPath)
+        val source = parent.findFile(from.substringAfterLast('/'))
+            ?: throw java.io.FileNotFoundException(from)
+        val targetName = to.substringAfterLast('/')
+        val target = parent.findFile(targetName)
+        if (target != null) {
+            if (!replace || target.isDirectory || !target.delete())
+                throw IOException("La destination existe déjà : $to")
+        }
+        val renamed = DocumentsContract.renameDocument(resolver, source.uri, targetName)
+        if (renamed == null) throw IOException("Le fournisseur SAF refuse le renommage final")
+    }
+
+    fun renameNoReplace(from: String, to: String) = rename(from, to, false)
+    fun renameReplace(from: String, to: String) = rename(from, to, true)
+
+    fun remove(path: String) {
+        val d = document(path)
+        if (!d.delete()) throw IOException("Suppression SAF impossible : $path")
+    }
+
+    fun freeSpace(path: String): Long {
+        // Only report capacity when the SAF tree maps to a known local storage volume.
+        val docId = DocumentsContract.getTreeDocumentId(rootUri)
+        val volumeId = docId.substringBefore(':')
+        val storage = app.getSystemService(StorageManager::class.java)
+        val volumeDir = if (volumeId.equals("primary", true)) {
+            Environment.getExternalStorageDirectory()
+        } else {
+            storage.storageVolumes.firstOrNull { it.uuid.equals(volumeId, true) }?.directory
+        } ?: throw IOException("Espace libre indisponible pour ce fournisseur SAF")
+        return StatFs(volumeDir.absolutePath).availableBytes
+    }
+
+    fun cleanupOutput(name: String) {
+        val item = root.findFile(name) ?: return
+        fun deleteTree(d: DocumentFile) {
+            if (d.isDirectory) d.listFiles().forEach { deleteTree(it) }
+            d.delete()
+        }
+        deleteTree(item)
+    }
+}

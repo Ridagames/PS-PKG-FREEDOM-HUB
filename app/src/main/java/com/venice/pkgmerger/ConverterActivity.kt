@@ -115,7 +115,8 @@ open class ConverterActivity : Activity() {
     protected fun hideConverterScreen() {
         if (busy) { toast(tr("busy")); return }
         converterScreenVisible = false
-        getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
+        // Ne pas effacer converter_active ici : lors d'un redémarrage,
+        // le nouveau MainActivity peut déjà avoir réactivé l'écran convertisseur.
         universeHandler.removeCallbacksAndMessages(null)
         runCatching { universeVideo?.stopPlayback() }
         universeVideo = null

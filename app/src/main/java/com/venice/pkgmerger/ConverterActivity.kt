@@ -1217,7 +1217,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
         worker.execute {
             var stagedSource: File? = null
-            var generatedOutput: File? = null
             var outputAdapterForCleanup: SafOutputAdapter? = null
             var cleanupOutputName: String? = null
             var conversionSucceeded = false
@@ -1306,9 +1305,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 if (cancelRequested || result.contains("cancelled", ignoreCase = true)) throw InterruptedException("Conversion annulée")
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
                 if (destinationRoot.findFile(finalOutputName) == null) error(tr("err_invalid_output"))
-                conversionSucceeded = true
-
                 checkConversionCancelled()
+                conversionSucceeded = true
                 runOnUiThread {
                     statusLabel.text = tr("success") + finalOutputName
                     (this as? MainActivity)?.showConverterResultNotification(true, tr("success") + finalOutputName)
@@ -1330,7 +1328,6 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     val name = cleanupOutputName
                     if (adapter != null && name != null) runCatching { adapter.cleanupOutput(name) }
                 }
-                generatedOutput?.let { deleteRecursivelyQuietly(it) }
                 runOnUiThread {
                     progress.visibility = View.GONE
                     busy = false

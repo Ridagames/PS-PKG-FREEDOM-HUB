@@ -969,8 +969,18 @@ jobs:
                   
                   createNotificationChannel()
                   checkPermissions()
-                  showMergerScreen()
-                  applyTheme()
+                  val reopenConverter = prefs.getBoolean("reopen_converter_after_restart", false)
+                  if (reopenConverter) {
+                      prefs.edit()
+                          .remove("reopen_converter_after_restart")
+                          .putBoolean("converter_active", true)
+                          .apply()
+                      stopMainMediaForConverter()
+                      showConverterScreen()
+                  } else {
+                      showMergerScreen()
+                      applyTheme()
+                  }
           
                   checkFirstRunWelcome()
               }
@@ -2348,7 +2358,10 @@ jobs:
                   }
               }
           
-              internal fun showRestartPrompt(onLater: (() -> Unit)? = null) {
+              internal fun showRestartPrompt(
+                  onLater: (() -> Unit)? = null,
+                  reopenConverter: Boolean = false
+              ) {
                   val cfg = getThemeConfig(currentTheme)
                   val restartMsg = when (currentLang) {
                       "en" -> "Please restart the application to apply changes."
@@ -2431,8 +2444,9 @@ jobs:
                       if (onLater != null) onLater() else applyTheme()
                   }
                   btnRestart.setOnClickListener {
+                      prefs.edit().putBoolean("reopen_converter_after_restart", reopenConverter).apply()
                       val intent = baseContext.packageManager.getLaunchIntentForPackage(baseContext.packageName)
-                      intent?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+                      intent?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
                       startActivity(intent)
                       finish()
                   }

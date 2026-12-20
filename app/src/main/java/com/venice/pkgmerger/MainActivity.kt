@@ -112,6 +112,7 @@ class MainActivity : ConverterActivity() {
 
     private val busHandler = Handler(Looper.getMainLooper())
     private val random = Random()
+    @Volatile private var busRunActive = false
 
     private val NOTIF_ID_PROGRESS = 101
     private val NOTIF_ID_RESULT = 102
@@ -565,11 +566,14 @@ class MainActivity : ConverterActivity() {
 
     private fun stopFortniteBusAnimation() {
         busHandler.removeCallbacksAndMessages(null)
+        busImageView?.animate()?.cancel()
+        busRunActive = false
         busImageView?.visibility = View.GONE
     }
 
     private fun scheduleNextBusRun() {
-        if (currentTheme != "FORTNITE") return
+        if (currentTheme != "FORTNITE" || busRunActive) return
+        busHandler.removeCallbacksAndMessages(null)
         val delay = (5000 + random.nextInt(3500)).toLong()
         busHandler.postDelayed({
             runFortniteBus()
@@ -580,6 +584,8 @@ class MainActivity : ConverterActivity() {
     private fun runFortniteBus() {
         if (currentTheme != "FORTNITE") return
         val bus = busImageView ?: return
+        if (busRunActive) return
+        busRunActive = true
         val parentWidth = rootFrameLayout.width
         val screenWidth = if (parentWidth > 0) parentWidth.toFloat() else resources.displayMetrics.widthPixels.toFloat()
         val rawHeight = rootFrameLayout.height.toFloat()
@@ -622,6 +628,7 @@ class MainActivity : ConverterActivity() {
             .translationX(endX)
             .setDuration(5500)
             .withEndAction {
+                busRunActive = false
                 bus.visibility = View.GONE
                 scheduleNextBusRun()
             }

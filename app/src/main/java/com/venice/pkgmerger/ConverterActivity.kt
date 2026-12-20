@@ -1273,6 +1273,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 } else {
                     directSourcePfd = contentResolver.openFileDescriptor(selectedSource, "r")
                         ?: error(tr("err_read_source"))
+                    ensureSeekableDescriptor(directSourcePfd!!, sourceName)
                     val sourceLinkRoot = File(cacheDir, "converter-links-$stamp")
                     if (!sourceLinkRoot.mkdirs()) error(tr("err_work_dir"))
                     stagedSource = sourceLinkRoot
@@ -1398,6 +1399,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 val descriptor = contentResolver.openFileDescriptor(child.uri, "r")
                     ?: error(tr("err_read_named_file") + rawName)
                 try {
+                    ensureSeekableDescriptor(descriptor, rawName)
                     val fdPath = "/proc/self/fd/${descriptor.fd}"
                     android.system.Os.symlink(fdPath, output.absolutePath)
                     openDescriptors.add(descriptor)
@@ -1409,6 +1411,18 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         }
     }
 
+    /** Vérifie avant conversion que le fournisseur SAF expose un vrai fichier repositionnable. */
+    private fun ensureSeekableDescriptor(descriptor: ParcelFileDescriptor, label: String) {
+        try {
+            val stat = android.system.Os.fstat(descriptor.fileDescriptor)
+            if (!android.system.OsConstants.S_ISREG(stat.st_mode)) {
+                error("Le fournisseur Android ne fournit pas un fichier classique pour : $label")
+            }
+            android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET)
+        } catch (error: Exception) {
+            throw IllegalStateException("Lecture directe impossible pour $label : le fournisseur Android ne permet pas l'accès aléatoire requis par le moteur.", error)
+        }
+    }
     private fun copyDocumentTree(source: DocumentFile, target: File) {
         checkConversionCancelled()
         if (!source.isDirectory) error(tr("err_not_folder"))

@@ -140,10 +140,17 @@ jobs:
               for f in "$dir"/*; do
                 if [ -f "$f" ]; then
                   filename=$(basename "$f")
-                  if echo "$filename" | grep -qE '^(fn_|gow_|universe|bus_sound)'; then
+                  # Normalise d'abord les noms, y compris les caractères invisibles
+                  # présents dans certains anciens assets Fortnite.
+                  clean_name=$(printf '%s' "$filename" | sed 's/\.png\.png$/.png/g' | sed 's/\.mp3\.mp3$/.mp3/g' | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_.-')
+                  case "$clean_name" in
+                    chest_closed_fn.*) clean_name="fn_chest_closed.${clean_name##*.}" ;;
+                    chest_open_fn.*) clean_name="fn_chest_open.${clean_name##*.}" ;;
+                  esac
+                  if echo "$clean_name" | grep -qE '^(fn_|gow_|universe|bus_sound|chest_.*_fn)'; then
                     sub=$(basename "$dir")
                     echo "Basculement de $filename vers Full (exclu de Lite)"
-                    mv "$f" "app/src/full/res/$sub/"
+                    mv "$f" "app/src/full/res/$sub/$clean_name"
                   fi
                 fi
               done

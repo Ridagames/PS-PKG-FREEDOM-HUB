@@ -60,6 +60,7 @@ open class ConverterActivity : Activity() {
     private var targetFormat = "ffpfsc"
     private var innerFormat = "exfat"
     private var busy = false
+    private var lastConverterNotifTime = 0L
     private var converterScreenVisible = false
 
     private lateinit var rootFrame: FrameLayout
@@ -1188,6 +1189,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         progress.progress = 0
         progress.isIndeterminate = true
         statusLabel.text = tr("prepare_source")
+        (this as? MainActivity)?.updateConverterProgressNotification(tr("prepare_source"), 0)
 
         worker.execute {
             var stagedSource: File? = null
@@ -1208,11 +1210,14 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     if (stagedSource!!.listFiles().isNullOrEmpty()) error(tr("err_empty_source"))
                 } else {
                     contentResolver.openInputStream(selectedSource)?.use { input ->
-                        FileOutputStream(stagedSource!!).use { output -> input.copyTo(output) }
+                        FileOutputStream(stagedSource!!).buffered(1024 * 1024).use { output -> input.copyTo(output, 1024 * 1024) }
                     } ?: error(tr("err_read_source"))
                 }
 
-                runOnUiThread { statusLabel.text = tr("converting") }
+                runOnUiThread {
+                    statusLabel.text = tr("converting")
+                    (this as? MainActivity)?.updateConverterProgressNotification(tr("converting"), 0)
+                }
                 val extensionOut = when (targetFormat) {
                     "folder" -> ""
                     "exfat" -> ".exfat"
@@ -1268,7 +1273,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                         ?: error(tr("err_create_output_file"))
                     try {
                         contentResolver.openOutputStream(targetFile.uri, "w")?.use { output ->
-                            FileInputStream(generatedOutput!!).use { input -> input.copyTo(output) }
+                            FileInputStream(generatedOutput!!).use { input -> input.copyTo(output, 1024 * 1024) }
                         } ?: error(tr("err_write_output"))
                     } catch (error: Exception) {
                         runCatching { targetFile.delete() }
@@ -1305,7 +1310,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             val output = File(target, File(name).name)
             if (child.isDirectory) copyDocumentTree(child, output)
             else contentResolver.openInputStream(child.uri)?.use { input ->
-                FileOutputStream(output).use { stream -> input.copyTo(stream) }
+                FileOutputStream(output).buffered(1024 * 1024).use { stream -> input.copyTo(stream, 1024 * 1024) }
             } ?: error(tr("err_read_named_file") + name)
         }
     }
@@ -1448,7 +1453,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
-        worker.shutdownNow()
+        // Le traitement reste actif si l'écran disparaît, comme Fusion et Splitter.
         converterScreenVisible = false
         getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
         universeHandler.removeCallbacksAndMessages(null)

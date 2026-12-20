@@ -80,6 +80,7 @@ internal class SafOutputAdapter(
         val relative = if (path == "__source__") "" else if (sourcePath) path.removePrefix("__source__/") else path
         var current = if (sourcePath) sourceRoot else root
         if (relative.isEmpty()) return current
+        if (sourcePath && !current.isDirectory && !relative.contains('/')) return current
         if (!current.isDirectory) throw IOException("La source SAF n'est pas un dossier")
         for (part in relative.split('/')) {
             if (part.isEmpty() || part == "." || part == ".." || part.contains('/'))

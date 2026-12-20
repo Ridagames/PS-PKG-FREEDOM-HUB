@@ -63,6 +63,8 @@ class ConverterActivity : Activity() {
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var sourceLabel: TextView
+    private lateinit var sourceInfoLabel: TextView
+    private lateinit var removeSourceButton: View
     private lateinit var sourceCover: ImageView
     private lateinit var sourceCoverFrame: FrameLayout
     private var coverGlowAnimator: ValueAnimator? = null
@@ -281,6 +283,12 @@ class ConverterActivity : Activity() {
         sourceCard.addView(chooseFolderButton, lp())
         sourceLabel = bodyText(tr("no_source"))
         sourceCard.addView(sourceLabel)
+        val sourceDetailsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(8), 0, 0)
+        }
         sourceCoverFrame = FrameLayout(this).apply {
             visibility = View.GONE
             setPadding(dp(3), dp(3), dp(3), dp(3))
@@ -292,7 +300,7 @@ class ConverterActivity : Activity() {
             elevation = dp(5).toFloat()
         }
         sourceCover = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 setColor(Color.TRANSPARENT)
                 cornerRadius = dp(9).toFloat()
@@ -301,7 +309,30 @@ class ConverterActivity : Activity() {
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         }
         sourceCoverFrame.addView(sourceCover, FrameLayout.LayoutParams(dp(96), dp(96), Gravity.CENTER))
-        sourceCard.addView(sourceCoverFrame, LinearLayout.LayoutParams(dp(102), dp(102)).apply { topMargin = dp(8) })
+        sourceDetailsRow.addView(sourceCoverFrame, LinearLayout.LayoutParams(dp(102), dp(102)))
+        sourceInfoLabel = bodyText("").apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 10f
+            setPadding(dp(10), 0, dp(4), 0)
+        }
+        sourceDetailsRow.addView(sourceInfoLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        removeSourceButton = TextView(this).apply {
+            text = "🗑️"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#334155"), Color.parseColor("#1E293B"))
+            ).apply {
+                cornerRadius = dp(9).toFloat()
+                setStroke(dp(1), Color.parseColor(theme.border))
+            }
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener { clearSource() }
+        }
+        sourceDetailsRow.addView(removeSourceButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        sourceCard.addView(sourceDetailsRow, lp())
 
         addSection(root, tr("output_format"))
         val formatCard = createCard(root)
@@ -375,6 +406,7 @@ class ConverterActivity : Activity() {
             sourceCoverFrame.visibility = View.VISIBLE
             startCoverGlow()
         } ?: run { sourceCoverFrame.visibility = View.GONE }
+        updateSourceDetails()
         setContentView(rootFrame)
         scheduleUniverseBus()
     }
@@ -936,6 +968,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 sourceName = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: tr("source_file")
                 selectedSourceIsPkg = sourceName.endsWith(".pkg", true)
                 sourceLabel.text = tr("file") + sourceName
+                updateSourceDetails()
                 chooseDestinationButton.isEnabled = true
                 chooseDestinationButton.alpha = 1f
                 sourceCoverBitmap = null
@@ -951,9 +984,11 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                                 sourceCover.setImageBitmap(bitmap)
                                 sourceCoverFrame.visibility = View.VISIBLE
                                 startCoverGlow()
+                                updateSourceDetails()
                                 statusLabel.text = tr("pkg_cover_found")
                             } else if (sourceUri == uri) {
                                 sourceCoverFrame.visibility = View.GONE
+                                updateSourceDetails()
                                 statusLabel.text = tr("pkg_cover_missing")
                             }
                         }
@@ -974,6 +1009,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 sourceCoverBitmap = null
                 sourceCover.setImageDrawable(null)
                 sourceLabel.text = tr("folder") + sourceName
+                updateSourceDetails()
                 chooseDestinationButton.isEnabled = true
                 chooseDestinationButton.alpha = 1f
                 statusLabel.text = tr("dump_cover_search")
@@ -985,9 +1021,11 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                             sourceCover.setImageBitmap(bitmap)
                             sourceCoverFrame.visibility = View.VISIBLE
                             startCoverGlow()
+                            updateSourceDetails()
                             statusLabel.text = tr("dump_cover_found")
                         } else if (sourceUri == uri) {
                             sourceCoverFrame.visibility = View.GONE
+                            updateSourceDetails()
                             statusLabel.text = tr("folder_cover_missing")
                         }
                     }
@@ -1003,6 +1041,103 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 statusLabel.text = tr("destination_ready")
             }
         }
+    }
+
+
+    private data class ConverterPkgInfo(val platform: String, val contentId: String, val region: String, val valid: Boolean)
+
+    private fun inspectConverterPkg(uri: Uri): ConverterPkgInfo {
+        return try {
+            val data = ByteArray(4 * 1024 * 1024)
+            var count = 0
+            contentResolver.openInputStream(uri)?.use { input ->
+                while (count < data.size) {
+                    val n = input.read(data, count, data.size - count)
+                    if (n < 0) break
+                    if (n > 0) count += n
+                }
+            } ?: throw IllegalStateException("Lecture impossible")
+            if (count < 128) return ConverterPkgInfo("Inconnu", "", "Inconnue", false)
+            val magic = data[0] == 0x7F.toByte() && (
+                (data[1] == 'P'.code.toByte() && data[2] == 'K'.code.toByte() && data[3] == 'G'.code.toByte()) ||
+                (data[1] == 'C'.code.toByte() && data[2] == 'N'.code.toByte() && data[3] == 'T'.code.toByte()) ||
+                (data[1] == 'F'.code.toByte() && data[2] == 'I'.code.toByte() && data[3] == 'H'.code.toByte())
+            )
+            val raw = String(data, 0, count, Charsets.ISO_8859_1)
+            val idPattern = Regex("""(?:CUSA|PPSA|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""", RegexOption.IGNORE_CASE)
+            val cid = idPattern.find(raw)?.value?.uppercase(Locale.ROOT).orEmpty()
+            val platform = when {
+                cid.startsWith("PPSA") -> "PS5"
+                cid.startsWith("CUSA") || cid.startsWith("LAPY") -> "PS4"
+                cid.isNotEmpty() -> "PS3"
+                else -> "Inconnue"
+            }
+            val prefix = Regex("""([A-Z]{2}\d{4})-(?:CUSA|PPSA|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""", RegexOption.IGNORE_CASE)
+                .find(raw)?.groupValues?.getOrNull(1)?.take(2)?.uppercase(Locale.ROOT)
+            val region = when (prefix) {
+                "EP", "BP" -> "Europe"
+                "UP", "HP" -> "États-Unis"
+                "JP", "AP" -> "Japon / Asie"
+                else -> "Inconnue"
+            }
+            ConverterPkgInfo(platform, cid, region, magic)
+        } catch (_: Exception) {
+            ConverterPkgInfo("Inconnue", "", "Inconnue", false)
+        }
+    }
+
+    private fun updateSourceDetails() {
+        if (!::sourceInfoLabel.isInitialized) return
+        val selected = sourceUri
+        val row = sourceInfoLabel.parent as? LinearLayout
+        if (selected == null) { row?.visibility = View.GONE; return }
+        val details = if (sourceIsDirectory) {
+            val id = Regex("""(?:CUSA|PPSA|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""", RegexOption.IGNORE_CASE)
+                .find(sourceName)?.value?.uppercase(Locale.ROOT).orEmpty()
+            val platform = when {
+                id.startsWith("PPSA") -> "PS5"
+                id.startsWith("CUSA") || id.startsWith("LAPY") -> "PS4"
+                id.isNotEmpty() -> "PS3"
+                else -> "DUMP"
+            }
+            buildString {
+                append("► ").append(platform).append(" • DUMP")
+                if (id.isNotEmpty()) append("\n• ID: ").append(id)
+                append("\n• REGION: —")
+            }
+        } else if (selectedSourceIsPkg) {
+            val info = inspectConverterPkg(selected)
+            if (info.valid) buildString {
+                append("► PKG ").append(info.platform).append(" DETECTED")
+                if (info.contentId.isNotEmpty()) append("\n• CID: ").append(info.contentId)
+                append("\n• REGION: ").append(info.region)
+            } else "► PKG • EN-TÊTE NON RECONNU"
+        } else "► FICHIER SOURCE\n• " + sourceName
+        sourceInfoLabel.text = details
+        row?.visibility = View.VISIBLE
+    }
+
+    private fun clearSource() {
+        if (busy) {
+            Toast.makeText(this, tr("busy"), Toast.LENGTH_SHORT).show()
+            return
+        }
+        sourceUri = null
+        destinationUri = null
+        sourceName = ""
+        sourceIsDirectory = false
+        selectedSourceIsPkg = false
+        sourceCoverBitmap = null
+        sourceCover.setImageDrawable(null)
+        sourceCoverFrame.visibility = View.GONE
+        sourceLabel.text = tr("no_source")
+        destinationLabel.text = tr("no_destination")
+        chooseDestinationButton.isEnabled = false
+        chooseDestinationButton.alpha = 0.45f
+        statusLabel.text = tr("auto_detect")
+        updateSourceDetails()
+        coverGlowAnimator?.cancel()
+        coverGlowAnimator = null
     }
 
     private fun startConversion() {

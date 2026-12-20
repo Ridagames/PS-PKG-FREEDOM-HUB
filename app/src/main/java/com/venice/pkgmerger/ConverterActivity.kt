@@ -51,6 +51,7 @@ class ConverterActivity : Activity() {
     private lateinit var currentTheme: String
     private val worker = Executors.newSingleThreadExecutor()
     private var clickPlayer: MediaPlayer? = null
+    private var universeBusPlayer: MediaPlayer? = null
     private var sourceUri: Uri? = null
     private var sourceIsDirectory = false
     private var destinationUri: Uri? = null
@@ -250,6 +251,7 @@ class ConverterActivity : Activity() {
             sourceCoverFrame.visibility = View.VISIBLE
         }
         setContentView(rootFrame)
+        scheduleUniverseBus()
     }
 
     private fun setupUniverseBackground() {
@@ -285,7 +287,6 @@ class ConverterActivity : Activity() {
                 }
                 universeBus = bus
                 rootFrame.addView(bus, FrameLayout.LayoutParams(dp(170), dp(105), Gravity.TOP or Gravity.START))
-                scheduleUniverseBus()
             }
         }
     }
@@ -301,6 +302,15 @@ class ConverterActivity : Activity() {
             bus.translationY = dp(25) + universeRandom.nextFloat() * (height * 0.4f)
             bus.scaleX = if (right) 1.2f else -1.2f
             bus.visibility = View.VISIBLE
+            if (BuildConfig.FLAVOR != "lite") {
+                runCatching {
+                    universeBusPlayer?.release()
+                    val soundId = resources.getIdentifier("bus_sound", "raw", packageName)
+                    if (soundId != 0) {
+                        universeBusPlayer = MediaPlayer.create(this, soundId)?.apply { start() }
+                    }
+                }
+            }
             bus.animate().translationX(if (right) width + dp(190).toFloat() else -dp(190).toFloat())
                 .setDuration(5500L).withEndAction {
                     bus.visibility = View.GONE
@@ -338,6 +348,8 @@ class ConverterActivity : Activity() {
         universeHandler.removeCallbacksAndMessages(null)
         universeBus?.animate()?.cancel()
         universeBus?.visibility = View.GONE
+        runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
+        universeBusPlayer = null
         MainActivity.setConverterMediaVisible(false)
         super.onStop()
     }
@@ -1100,6 +1112,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         universeHandler.removeCallbacksAndMessages(null)
         universeVideo?.stopPlayback()
         universeBus?.animate()?.cancel()
+        runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
+        universeBusPlayer = null
         coverGlowAnimator?.cancel()
         coverGlowAnimator = null
         runCatching { clickPlayer?.release() }

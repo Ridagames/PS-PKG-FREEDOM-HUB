@@ -13,8 +13,8 @@ android {
         applicationId = "com.venice.pkgmerger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 23
-        versionName = "3.2"
+        versionCode = 220
+        versionName = "2.2.0"
     }
 
     buildFeatures {

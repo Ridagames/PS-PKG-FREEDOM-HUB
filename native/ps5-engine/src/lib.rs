@@ -74,6 +74,9 @@ impl Remote for AndroidSafRemote {
     fn stat(&self, path: &FlinkPath) -> io::Result<RemoteStat> {
         let json = self.call_string("stat", &path.path)?;
         let value: serde_json::Value = serde_json::from_str(&json).map_err(io::Error::other)?;
+        if value["exists"].as_bool() == Some(false) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         Ok(RemoteStat {
             dir: value["dir"].as_bool().unwrap_or(false),
             size: value["size"].as_u64().unwrap_or(0),

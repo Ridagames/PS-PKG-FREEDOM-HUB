@@ -688,6 +688,12 @@ class MainActivity : ConverterActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Si le convertisseur est l'écran actif, ne pas synchroniser/reconstruire
+        // Fusion-Splitter par-dessus lui après un redémarrage ou un retour d'écran.
+        if (prefs.getBoolean("converter_active", false)) {
+            stopMainMediaForConverter()
+            return
+        }
         syncAppModeFromPreferences()
         syncThemeFromPreferences()
         setupBackgroundMedia()
@@ -1725,7 +1731,7 @@ class MainActivity : ConverterActivity() {
         }
     }
 
-    internal fun showRestartPrompt(onLater: (() -> Unit)? = null) {
+    internal fun showRestartPrompt(onLater: (() -> Unit)? = null, reopenConverter: Boolean = isConverterScreenVisible()) {
         val cfg = getThemeConfig(currentTheme)
         val restartMsg = when (currentLang) {
             "en" -> "Please restart the application to apply changes."
@@ -1810,7 +1816,7 @@ class MainActivity : ConverterActivity() {
         btnRestart.setOnClickListener {
             // Mémoriser l'écran avant de relancer l'application.
             // Le nouveau MainActivity consommera ce marqueur une seule fois.
-            prefs.edit().putBoolean("reopen_converter_after_restart", isConverterScreenVisible()).apply()
+            prefs.edit().putBoolean("reopen_converter_after_restart", reopenConverter).apply()
             val intent = baseContext.packageManager.getLaunchIntentForPackage(baseContext.packageName)
             if (intent != null) {
                 intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)

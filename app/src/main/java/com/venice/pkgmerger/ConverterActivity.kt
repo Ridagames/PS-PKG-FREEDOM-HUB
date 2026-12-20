@@ -623,7 +623,8 @@ open class ConverterActivity : Activity() {
 
     override fun onStop() {
         if (converterScreenVisible) {
-            getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
+            // L'écran reste actif lorsqu'on ouvre un dialogue système ou qu'on passe
+            // momentanément en arrière-plan. Seule hideConverterScreen() le désactive.
             universeHandler.removeCallbacksAndMessages(null)
             coverGlowAnimator?.cancel()
             coverGlowAnimator = null
@@ -698,18 +699,12 @@ open class ConverterActivity : Activity() {
             onUniverse = { showConverterUniversePicker() },
             onLanguage = { showConverterLanguagePicker() },
             onUpdates = {
-                startActivity(Intent(this, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra("open_update_check", true)
-                    putExtra("return_to_converter", true)
-                })
+                (this as? MainActivity)?.checkUpdatesFromConverter()
+                    ?: toast(tr("busy"))
             },
             onBug = {
-                startActivity(Intent(this, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra("open_bug_report", true)
-                    putExtra("return_to_converter", true)
-                })
+                (this as? MainActivity)?.openBugReportFromConverter()
+                    ?: toast(tr("busy"))
             },
             onAbout = { toast(tr("about_toast")) }
         )

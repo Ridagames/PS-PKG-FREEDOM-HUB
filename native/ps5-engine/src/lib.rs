@@ -1,13 +1,175 @@
-use jni::objects::{JObject, JString, JValue};
+use jni::objects::{GlobalRef, JObject, JByteArray, JString, JValue};
 use jni::sys::{jlong, jstring};
 use jni::JNIEnv;
 use ps5_dump_forge_core::{ConvertRequest, Event, Jobs};
 use serde_json::json;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
-use std::sync::{mpsc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::io;
+use std::time::{Duration, SystemTime};
+use ps5_dump_forge_core::remote::{self, FlinkPath, Remote, RemoteEntry, RemoteStat};
 
 static ACTIVE_JOB: OnceLock<Mutex<Option<(Jobs, u64)>>> = OnceLock::new();
+
+const SAF_KEY: &str = "8f31a9d2c4e647b0a15d9c3e7f2a6b40";
+
+struct AndroidSafRemote {
+    vm: jni::JavaVM,
+    adapter: GlobalRef,
+}
+
+impl AndroidSafRemote {
+    fn with_env<T>(&self, f: impl FnOnce(&mut JNIEnv) -> Result<T, String>) -> io::Result<T> {
+        let mut env = self.vm.attach_current_thread()
+            .map_err(|e| io::Error::other(e.to_string()))?;
+        f(&mut env).map_err(io::Error::other)
+    }
+
+    fn call_string(&self, method: &str, path: &str) -> io::Result<String> {
+        self.with_env(|env| {
+            let value = env.new_string(path).map_err(|e| e.to_string())?;
+            let object = JObject::from(value);
+            let result = env.call_method(
+                self.adapter.as_obj(), method,
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&object)],
+            ).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+            let value = JString::from(result);
+            env.get_string(&value).map(|s| s.into()).map_err(|e| e.to_string())
+        })
+    }
+
+    fn call_void_path(&self, method: &str, path: &str) -> io::Result<()> {
+        self.with_env(|env| {
+            let value = env.new_string(path).map_err(|e| e.to_string())?;
+            let object = JObject::from(value);
+            env.call_method(
+                self.adapter.as_obj(), method, "(Ljava/lang/String;)V",
+                &[JValue::Object(&object)],
+            ).map(|_| ()).map_err(|e| e.to_string())
+        })
+    }
+
+    fn call_void_two_paths(&self, method: &str, from: &str, to: &str) -> io::Result<()> {
+        self.with_env(|env| {
+            let from_value = env.new_string(from).map_err(|e| e.to_string())?;
+            let from_object = JObject::from(from_value);
+            let to_value = env.new_string(to).map_err(|e| e.to_string())?;
+            let to_object = JObject::from(to_value);
+            env.call_method(
+                self.adapter.as_obj(), method,
+                "(Ljava/lang/String;Ljava/lang/String;)V",
+                &[JValue::Object(&from_object), JValue::Object(&to_object)],
+            ).map(|_| ()).map_err(|e| e.to_string())
+        })
+    }
+}
+
+fn remote_mtime(value: &serde_json::Value) -> Option<SystemTime> {
+    value.as_u64().map(|millis| SystemTime::UNIX_EPOCH + Duration::from_millis(millis))
+}
+
+impl Remote for AndroidSafRemote {
+    fn stat(&self, path: &FlinkPath) -> io::Result<RemoteStat> {
+        let json = self.call_string("stat", &path.path)?;
+        let value: serde_json::Value = serde_json::from_str(&json).map_err(io::Error::other)?;
+        Ok(RemoteStat {
+            dir: value["dir"].as_bool().unwrap_or(false),
+            size: value["size"].as_u64().unwrap_or(0),
+            mtime: remote_mtime(&value["mtime"]),
+            link: value["link"].as_bool().unwrap_or(false),
+        })
+    }
+
+    fn list(&self, path: &FlinkPath) -> io::Result<Vec<RemoteEntry>> {
+        let json = self.call_string("list", &path.path)?;
+        let values: Vec<serde_json::Value> = serde_json::from_str(&json).map_err(io::Error::other)?;
+        Ok(values.into_iter().map(|v| RemoteEntry {
+            name: v["name"].as_str().unwrap_or_default().to_string(),
+            dir: v["dir"].as_bool().unwrap_or(false),
+            size: v["size"].as_u64().unwrap_or(0),
+            mtime: remote_mtime(&v["mtime"]),
+            link: v["link"].as_bool().unwrap_or(false),
+            special: v["special"].as_bool().unwrap_or(false),
+            bad_name: v["bad_name"].as_bool().unwrap_or(false),
+        }).collect())
+    }
+
+    fn read_at(&self, path: &FlinkPath, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+        self.with_env(|env| {
+            let path_value = env.new_string(&path.path).map_err(|e| e.to_string())?;
+            let path_object = JObject::from(path_value);
+            let result = env.call_method(
+                self.adapter.as_obj(), "readAt", "(Ljava/lang/String;JI)[B",
+                &[JValue::Object(&path_object), JValue::Long(offset as jlong), JValue::Int(len as i32)],
+            ).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+            env.convert_byte_array(JByteArray::from(result)).map_err(|e| e.to_string())
+        })
+    }
+
+    fn mkdir(&self, path: &FlinkPath) -> io::Result<()> {
+        self.call_void_path("mkdir", &path.path)
+    }
+
+    fn create(&self, path: &FlinkPath) -> io::Result<u64> {
+        self.with_env(|env| {
+            let value = env.new_string(&path.path).map_err(|e| e.to_string())?;
+            let object = JObject::from(value);
+            env.call_method(self.adapter.as_obj(), "create", "(Ljava/lang/String;)J",
+                &[JValue::Object(&object)])
+                .and_then(|v| v.j()).map(|v| v as u64).map_err(|e| e.to_string())
+        })
+    }
+
+    fn write_at(&self, handle: u64, offset: u64, bytes: &[u8]) -> io::Result<()> {
+        self.with_env(|env| {
+            let array = env.byte_array_from_slice(bytes).map_err(|e| e.to_string())?;
+            let object = JObject::from(array);
+            env.call_method(self.adapter.as_obj(), "writeAt", "(JJ[B)V",
+                &[JValue::Long(handle as jlong), JValue::Long(offset as jlong), JValue::Object(&object)])
+                .map(|_| ()).map_err(|e| e.to_string())
+        })
+    }
+
+    fn sync(&self, handle: u64) -> io::Result<()> {
+        self.with_env(|env| env.call_method(self.adapter.as_obj(), "sync", "(J)V",
+            &[JValue::Long(handle as jlong)]).map(|_| ()).map_err(|e| e.to_string()))
+    }
+
+    fn close(&self, handle: u64) -> io::Result<()> {
+        self.with_env(|env| env.call_method(self.adapter.as_obj(), "close", "(J)V",
+            &[JValue::Long(handle as jlong)]).map(|_| ()).map_err(|e| e.to_string()))
+    }
+
+    fn reopen(&self, handle: u64) -> io::Result<()> {
+        self.with_env(|env| env.call_method(self.adapter.as_obj(), "reopen", "(J)V",
+            &[JValue::Long(handle as jlong)]).map(|_| ()).map_err(|e| e.to_string()))
+    }
+
+    fn rename_no_replace(&self, from: &FlinkPath, to: &FlinkPath) -> io::Result<()> {
+        self.call_void_two_paths("renameNoReplace", &from.path, &to.path)
+    }
+
+    fn rename_replace(&self, from: &FlinkPath, to: &FlinkPath) -> io::Result<()> {
+        self.call_void_two_paths("renameReplace", &from.path, &to.path)
+    }
+
+    fn remove(&self, path: &FlinkPath) -> io::Result<()> {
+        self.call_void_path("remove", &path.path)
+    }
+
+    fn free_space(&self, dir: &FlinkPath) -> io::Result<u64> {
+        self.with_env(|env| {
+            let value = env.new_string(&dir.path).map_err(|e| e.to_string())?;
+            let object = JObject::from(value);
+            env.call_method(self.adapter.as_obj(), "freeSpace", "(Ljava/lang/String;)J",
+                &[JValue::Object(&object)])
+                .and_then(|v| v.j()).map(|v| v as u64).map_err(|e| e.to_string())
+        })
+    }
+}
+
 
 fn inspect_file(source: String) -> Result<String, String> {
     let inspection = ps5_dump_forge_core::inspect(Path::new(&source))
@@ -61,7 +223,7 @@ fn convert_file(
     if !patch_base.trim().is_empty() {
         request_json["patch_base"] = json!(patch_base);
     }
-    let request: ConvertRequest = serde_json::from_value(request_json)
+    let vm = env.get_java_vm().map_err(|e| e.to_string())?;\n    let global_adapter = env.new_global_ref(adapter).map_err(|e| e.to_string())?;\n    remote::set(Arc::new(AndroidSafRemote { vm, adapter: global_adapter }));\n    let request: ConvertRequest = serde_json::from_value(request_json)
         .map_err(|error| format!("Requête de conversion invalide : {error}"))?;
     let (sender, receiver) = mpsc::channel();
     let jobs = Jobs::new(move |event| { let _ = sender.send(event); });
@@ -134,7 +296,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_inspect(
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
     mut env: JNIEnv, _object: JObject, source: JString, output: JString,
-    target: JString, inner: JString, patch_base: JString, callback: JObject,
+    target: JString, inner: JString, patch_base: JString, callback: JObject, adapter: JObject,
 ) -> jstring {
     let source: String = match env.get_string(&source) {
         Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
@@ -152,7 +314,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
         Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
     let result = catch_unwind(AssertUnwindSafe(|| {
-        convert_file(source, output, target, inner, patch_base, &mut env, &callback)
+        convert_file(source, output, target, inner, patch_base, &mut env, &callback, &adapter)
     }));
     let message = match result {
         Ok(Ok(report)) => format!("OK: {report}"),

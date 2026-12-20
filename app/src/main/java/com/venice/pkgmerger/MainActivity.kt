@@ -312,7 +312,19 @@ class MainActivity : ConverterActivity() {
         
         createNotificationChannel()
         checkPermissions()
-        showMergerScreen()
+
+        // Après un changement de langue, le redémarrage doit rouvrir
+        // l'écran qui était actif au lieu de revenir systématiquement au Fusion/Splitter.
+        val reopenConverter = prefs.getBoolean("reopen_converter_after_restart", false)
+        if (reopenConverter) {
+            prefs.edit()
+                .remove("reopen_converter_after_restart")
+                .putBoolean("converter_active", true)
+                .apply()
+            showConverterScreen()
+        } else {
+            showMergerScreen()
+        }
         applyTheme()
 
         checkFirstRunWelcome()
@@ -1780,10 +1792,18 @@ class MainActivity : ConverterActivity() {
             if (onLater != null) onLater() else applyTheme()
         }
         btnRestart.setOnClickListener {
+            // Mémoriser l'écran avant de relancer l'application.
+            // Le nouveau MainActivity consommera ce marqueur une seule fois.
+            prefs.edit().putBoolean("reopen_converter_after_restart", isConverterScreenVisible()).apply()
             val intent = baseContext.packageManager.getLaunchIntentForPackage(baseContext.packageName)
-            intent?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(intent)
-            finish()
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                finish()
+            } else {
+                prefs.edit().remove("reopen_converter_after_restart").apply()
+                toast("Impossible de redémarrer l'application.")
+            }
         }
         dialog.show()
     }

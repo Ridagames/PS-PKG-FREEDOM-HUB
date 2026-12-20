@@ -352,6 +352,18 @@ class ConverterActivity : Activity() {
         super.onPause()
     }
 
+    private fun fmt(bytes: Long): String {
+        if (bytes < 1024L) return "$bytes B"
+        val units = arrayOf("KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var index = -1
+        do {
+            value /= 1024.0
+            index++
+        } while (value >= 1024.0 && index < units.lastIndex)
+        return String.format(Locale.FRANCE, "%.2f %s", value, units[index])
+    }
+
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }

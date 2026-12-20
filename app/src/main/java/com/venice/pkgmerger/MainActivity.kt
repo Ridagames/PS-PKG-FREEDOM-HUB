@@ -278,7 +278,7 @@ class MainActivity : ConverterActivity() {
             "menu_lang" to mapOf("fr" to "🌐 Changer la Langue / Language", "en" to "🌐 Change Language", "es" to "🌐 Cambiar Idioma", "pt" to "🌐 Mudar Idioma", "de" to "🌐 Sprache ändern"),
             "menu_update" to mapOf("fr" to "🔄 Vérifier les mises à jour", "en" to "🔄 Check for Updates", "es" to "🔄 Buscar actualizaciones", "pt" to "🔄 Verificar atualizações", "de" to "🔄 Nach Updates suchen"),
             "menu_converter" to mapOf("fr" to "🔄 Convertisseur", "en" to "🔄 Converter", "es" to "🔄 Convertidor", "pt" to "🔄 Conversor", "de" to "🔄 Konverter"),
-            "menu_about" to mapOf("fr" to "ℹ️ À propos (v2.1.0)", "en" to "ℹ️ About (v2.1.0)", "es" to "ℹ️ Acerca de (v2.1.0)", "pt" to "ℹ️ Sobre (v2.1.0)", "de" to "ℹ️ Über (v2.1.0)"),
+            "menu_about" to mapOf("fr" to "ℹ️ À propos (v2.2.0)", "en" to "ℹ️ About (v2.2.0)", "es" to "ℹ️ Acerca de (v2.2.0)", "pt" to "ℹ️ Sobre (v2.2.0)", "de" to "ℹ️ Über (v2.2.0)"),
             "menu_bug" to mapOf("fr" to "🐞 Signaler un bug", "en" to "🐞 Report a bug", "es" to "🐞 Informar de un error", "pt" to "🐞 Reportar um erro", "de" to "🐞 Fehler melden"),
             "bug_title" to mapOf("fr" to "Signaler un bug", "en" to "Report a bug", "es" to "Informar de un error", "pt" to "Reportar um erro", "de" to "Fehler melden"),
             "bug_hint" to mapOf("fr" to "Décris le problème rencontré…", "en" to "Describe the problem…", "es" to "Describe el problema…", "pt" to "Descreva o problema…", "de" to "Beschreibe das Problem…"),
@@ -287,7 +287,7 @@ class MainActivity : ConverterActivity() {
             "dialog_universe_title" to mapOf("fr" to "🌟 CHOISIS TON UNIVERS GAMING", "en" to "🌟 CHOOSE YOUR GAMING UNIVERSE", "es" to "🌟 ELIGE TU UNIVERSO GAMING", "pt" to "🌟 ESCOLHA SEU UNIVERSO GAMER", "de" to "🌟 WÄHLE DEIN GAMING-UNIVERSUM"),
             "dialog_lang_title" to mapOf("fr" to "🌐 CHOISIR LA LANGUE / LANGUAGE", "en" to "🌐 CHOOSE LANGUAGE", "es" to "🌐 SELECCIONAR IDIOMA", "pt" to "🌐 SELECIONAR IDIOMA", "de" to "🌐 SPRACHE AUSWÄHLEN"),
             "toast_checking_updates" to mapOf("fr" to "🔍 Recherche de mises à jour...", "en" to "🔍 Checking for updates...", "es" to "🔍 Buscando actualizaciones...", "pt" to "🔍 Procurando atualizações...", "de" to "🔍 Suche nach Updates..."),
-            "toast_already_up_to_date" to mapOf("fr" to "✅ Ton application est déjà à jour (v2.1.0) !", "en" to "✅ Your application is already up to date (v2.1.0) !", "es" to "✅ ¡Tu aplicación ya está actualizada (v2.1.0)!", "pt" to "✅ Seu aplicativo já está atualizado (v2.1.0)!", "de" to "✅ Deine App ist bereits auf dem neuesten Stand (v2.1.0)!"),
+            "toast_already_up_to_date" to mapOf("fr" to "✅ Ton application est déjà à jour (v2.2.0) !", "en" to "✅ Your application is already up to date (v2.2.0) !", "es" to "✅ ¡Tu aplicación ya está actualizada (v2.2.0)!", "pt" to "✅ Seu aplicativo já está atualizado (v2.2.0)!", "de" to "✅ Deine App ist bereits auf dem neuesten Stand (v2.2.0)!"),
             "toast_no_apk_found" to mapOf("fr" to "⚠️ Aucun fichier APK trouvé dans la dernière release.", "en" to "⚠️ No APK file found in the latest release.", "es" to "⚠️ No se encontró ningún archivo APK en la última versión.", "pt" to "⚠️ Nenhum arquivo APK encontrado na versão mais recente.", "de" to "⚠️ Keine APK-Datei im neuesten Release gefunden."),
             "toast_server_error" to mapOf("fr" to "❌ Erreur serveur GitHub", "en" to "❌ GitHub server error", "es" to "❌ Error del servidor de GitHub", "pt" to "❌ Erro no servidor do GitHub", "de" to "❌ GitHub-Serverfehler"),
             "toast_check_failed" to mapOf("fr" to "❌ Échec de la vérification", "en" to "❌ Check failed", "es" to "❌ Falló la verificación", "pt" to "❌ Falha na verificação", "de" to "❌ Überprüfung fehlgeschlagen"),
@@ -628,7 +628,7 @@ class MainActivity : ConverterActivity() {
             .start()
     }
 
-    private fun showInteractivePopup(message: String) {
+    internal fun showInteractivePopup(message: String) {
         val cfg = getThemeConfig(currentTheme)
         val dialogView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1182,12 +1182,17 @@ class MainActivity : ConverterActivity() {
         setContentView(rootFrameLayout)
     }
 
+    internal fun syncLanguageFromConverter(selectedLang: String) {
+        currentLang = selectedLang
+    }
+
     internal fun returnFromConverterScreen() {
         if (!::rootFrameLayout.isInitialized) return
+        currentLang = prefs.getString("lang", "fr") ?: "fr"
         setContentView(rootFrameLayout)
         syncAppModeFromPreferences()
         syncThemeFromPreferences()
-        setupBackgroundMedia()
+        applyTheme()
     }
 
     private fun showCustomMenu(anchor: View) {
@@ -1487,7 +1492,7 @@ class MainActivity : ConverterActivity() {
 
                     if (tagMatch != null) {
                         val latestTag = tagMatch.groupValues[1].replace("v", "")
-                        val currentVersion = "2.1.0"
+                        val currentVersion = "2.2.0"
 
                         ui.post {
                             if (isVersionNewer(latestTag, currentVersion)) {
@@ -1685,7 +1690,7 @@ class MainActivity : ConverterActivity() {
         }
     }
 
-    private fun showRestartPrompt() {
+    internal fun showRestartPrompt(onLater: (() -> Unit)? = null) {
         val cfg = getThemeConfig(currentTheme)
         val restartMsg = when (currentLang) {
             "en" -> "Please restart the application to apply changes."
@@ -1765,7 +1770,7 @@ class MainActivity : ConverterActivity() {
 
         btnCancel.setOnClickListener {
             dialog.dismiss()
-            applyTheme()
+            if (onLater != null) onLater() else applyTheme()
         }
         btnRestart.setOnClickListener {
             val intent = baseContext.packageManager.getLaunchIntentForPackage(baseContext.packageName)

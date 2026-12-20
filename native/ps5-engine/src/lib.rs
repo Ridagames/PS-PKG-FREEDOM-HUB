@@ -5,7 +5,9 @@ use ps5_dump_forge_core::{ConvertRequest, Event, Jobs};
 use serde_json::json;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex, OnceLock};
+
+static ACTIVE_JOB: OnceLock<Mutex<Option<(Jobs, u64)>>> = OnceLock::new();
 
 fn inspect_file(source: String) -> Result<String, String> {
     let inspection = ps5_dump_forge_core::inspect(Path::new(&source))
@@ -64,6 +66,8 @@ fn convert_file(
     let (sender, receiver) = mpsc::channel();
     let jobs = Jobs::new(move |event| { let _ = sender.send(event); });
     let job_id = jobs.start(request);
+    let active = ACTIVE_JOB.get_or_init(|| Mutex::new(None));
+    if let Ok(mut slot) = active.lock() { *slot = Some((jobs, job_id)); }
 
     loop {
         match receiver.recv() {
@@ -79,6 +83,7 @@ fn convert_file(
             // Les journaux détaillés sont ignorés dans l'interface Android :
             // seuls les noms d'étapes normalisés alimentent le statut traduit.
             Ok(Event::Done { job, result }) if job == job_id => {
+                if let Ok(mut slot) = active.lock() { *slot = None; }
                 return result.map(|report| serde_json::to_string(&report)
                     .unwrap_or_else(|_| "Conversion terminée.".to_string()));
             }
@@ -92,6 +97,20 @@ fn into_java_string(env: &mut JNIEnv, value: String) -> jstring {
     match env.new_string(value) {
         Ok(value) => value.into_raw(),
         Err(_) => std::ptr::null_mut(),
+    }
+}
+
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_cancel(
+    _env: JNIEnv, _object: JObject,
+) {
+    if let Some(active) = ACTIVE_JOB.get() {
+        if let Ok(slot) = active.lock() {
+            if let Some((jobs, job_id)) = slot.as_ref() {
+                jobs.cancel(*job_id);
+            }
+        }
     }
 }
 

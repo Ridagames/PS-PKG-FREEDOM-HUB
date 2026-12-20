@@ -137,6 +137,50 @@ internal object HubSharedMenu {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }
 
+    fun showLanguagePicker(
+        activity: Activity,
+        cardColor: Int,
+        borderColor: String,
+        primaryColor: Int,
+        currentLanguage: String,
+        onSelect: (String) -> Unit
+    ) {
+        val names = arrayOf("Français 🇫🇷", "English 🇺🇸", "Español 🇪🇸", "Português 🇧🇷", "Deutsch 🇩🇪")
+        val codes = arrayOf("fr", "en", "es", "pt", "de")
+        val panel = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 16))
+            background = GradientDrawable().apply {
+                setColor(cardColor)
+                cornerRadius = dp(activity, 10).toFloat()
+                setStroke(dp(activity, 2), Color.parseColor(borderColor))
+            }
+        }
+        panel.addView(android.widget.TextView(activity).apply {
+            text = "🌐 CHOISIR LA LANGUE / LANGUAGE"
+            textSize = 14f
+            setTextColor(primaryColor)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(activity, 8))
+        })
+        val dialog = AlertDialog.Builder(activity).setView(panel).create()
+        names.forEachIndexed { index, name ->
+            panel.addView(Button(activity).apply {
+                text = if (codes[index] == currentLanguage) "▶ $name" else "   $name"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener {
+                    dialog.dismiss()
+                    onSelect(codes[index])
+                }
+            }, LinearLayout.LayoutParams(-1, dp(activity, 38)))
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+    }
+
     private fun dp(activity: Activity, value: Int) =
         (value * activity.resources.displayMetrics.density).toInt()
 }

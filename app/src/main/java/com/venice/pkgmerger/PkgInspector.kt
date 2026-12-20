@@ -20,7 +20,7 @@ internal object PkgInspector {
     )
 
     private val idPattern = Regex(
-        """(?:(EP|BP|UP|HP|JP|AP|AS|KP|KO|HK|TW|CN)\d{4}-)?((?:CUSA|CUSX|PPSA|PPSH|PPSM|PPSL|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5})""",
+        """(?:([A-Z]{2}\d{4})-)?((?:CUSA|CUSX|PPSA|PPSH|PPSM|PPSL|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5})""",
         RegexOption.IGNORE_CASE
     )
 
@@ -58,7 +58,12 @@ internal object PkgInspector {
                 if (totalSize in 1L..127L) return@use Info(false, "Inconnu", "", "Inconnue", totalSize)
 
                 val header = ByteArray(0x1000)
-                val read = Os.pread(fd, header, 0, header.size, 0L)
+                var read = 0
+                while (read < header.size) {
+                    val count = Os.pread(fd, header, read, header.size - read, read.toLong())
+                    if (count <= 0) break
+                    read += count
+                }
                 if (read < 128) return@use Info(false, "Inconnu", "", "Inconnue", totalSize)
 
                 val magic = header[0] == 0x7F.toByte() && (
@@ -100,8 +105,8 @@ internal object PkgInspector {
                     contentId.startsWith("BLJM") || contentId.startsWith("NPJA") ||
                         contentId.startsWith("NPEJ") -> "Japon"
                     contentId.startsWith("BLAS") || contentId.startsWith("NPUA") -> "Asie"
-                    regionPrefix in setOf("EP", "BP") -> "Europe"
-                    regionPrefix == "UP" -> "États-Unis"
+                    regionPrefix in setOf("EP", "BP", "EU") -> "Europe"
+                    regionPrefix in setOf("UP", "US") -> "États-Unis"
                     regionPrefix == "HP" -> "Asie"
                     regionPrefix == "JP" -> "Japon"
                     regionPrefix in setOf("AP", "AS", "HK", "TW") -> "Asie"

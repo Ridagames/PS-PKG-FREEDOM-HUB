@@ -45,11 +45,13 @@ fn convert_file(
     env: &mut JNIEnv,
     callback: &JObject,
 ) -> Result<String, String> {
+    // Utilise la vérification rapide échantillonnée du moteur : elle contrôle des zones réparties
+    // dans le résultat et les coutures UFS2 sans relire intégralement des dizaines de Go.
     let mut request_json = json!({
         "source": source,
         "output": output,
         "format": target,
-        "full_verify": true
+        "full_verify": false
     });
     if target == "ffpfsc" {
         request_json["inner"] = json!(inner);

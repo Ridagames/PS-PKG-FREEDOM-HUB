@@ -93,7 +93,10 @@ internal class SafOutputAdapter(
         if (providerSize > 0L) return providerSize
         return try {
             resolver.openFileDescriptor(file.uri, "r")?.use {
-                Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L)
+                val statSize = Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L)
+                if (statSize > 0L) statSize
+                else runCatching { Os.lseek(it.fileDescriptor, 0L, android.system.OsConstants.SEEK_END) }
+                    .getOrDefault(0L).coerceAtLeast(0L)
             } ?: 0L
         } catch (_: Exception) { 0L }
     }

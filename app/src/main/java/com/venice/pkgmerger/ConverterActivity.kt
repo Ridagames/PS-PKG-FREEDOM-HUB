@@ -1223,6 +1223,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             var directOutputPfd: ParcelFileDescriptor? = null
             var directTargetFile: DocumentFile? = null
             var directTargetPath: String? = null
+            var directOutputCommitted = false
             try {
                 checkConversionCancelled()
                 val stamp = System.currentTimeMillis()
@@ -1321,6 +1322,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     else if (targetFormat == "folder") generatedOutput!!.isDirectory
                     else generatedOutput!!.isFile && generatedOutput!!.length() > 0L
                 if (!valid) error(tr("err_invalid_output"))
+                if (directFileMode) directOutputCommitted = true
 
                 runOnUiThread {
                     statusLabel.text = tr("exporting")
@@ -1359,7 +1361,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             } finally {
                 runCatching { directSourcePfd?.close() }
                 runCatching { directOutputPfd?.close() }
-                if (cancelRequested) runCatching { directTargetFile?.delete() }
+                if (directFileMode && !directOutputCommitted) runCatching { directTargetFile?.delete() }
                 stagedSource?.let { deleteRecursivelyQuietly(it) }
                 generatedOutput?.let { deleteRecursivelyQuietly(it) }
                 runOnUiThread {

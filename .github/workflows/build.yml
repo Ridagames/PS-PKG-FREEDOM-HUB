@@ -899,6 +899,7 @@ jobs:
                               musicPlayer?.start()
                           }
                           bgVideoView?.start()
+                          if (currentTheme == "FORTNITE") startFortniteBusAnimation()
                           return
                       }
           

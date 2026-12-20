@@ -325,6 +325,8 @@ class MainActivity : ConverterActivity() {
             // applyTheme() reconstruirait Fusion/Splitter par-dessus et casserait son fond.
             showConverterScreen()
         } else {
+            // Si le convertisseur n'est pas restauré, nettoyer tout ancien état bloqué.
+            prefs.edit().putBoolean("converter_active", false).apply()
             showMergerScreen()
             applyTheme()
         }

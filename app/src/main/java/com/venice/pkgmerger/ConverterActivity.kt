@@ -618,8 +618,7 @@ open class ConverterActivity : Activity() {
             universeBus?.visibility = View.GONE
             runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
             universeBusPlayer = null
-            runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
-            universeMusicPlayer = null
+            runCatching { universeMusicPlayer?.pause() }
         }
         super.onStop()
     }

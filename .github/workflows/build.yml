@@ -2462,60 +2462,18 @@ jobs:
               private fun analyzePkg(u: Uri): PkgInfo {
                   val key = u.toString()
                   pkgInfoCache[key]?.let { return it }
-                  val info = try {
-                      val data = ByteArray(4 * 1024 * 1024)
-                      var count = 0
-                      contentResolver.openInputStream(u)?.use { input ->
-                          while (count < data.size) {
-                              val n = input.read(data, count, data.size - count)
-                              if (n < 0) break
-                              if (n > 0) count += n
-                          }
-                      } ?: throw IllegalStateException("Lecture impossible")
-                      if (count < 128) {
-                          PkgInfo("Invalide", false, "", "Inconnue")
-                      } else {
-                          val pkgMagic = data[0] == 0x7F.toByte() && (
-                              (data[1] == 'P'.code.toByte() && data[2] == 'K'.code.toByte() && data[3] == 'G'.code.toByte()) ||
-                              (data[1] == 'C'.code.toByte() && data[2] == 'N'.code.toByte() && data[3] == 'T'.code.toByte()) ||
-                              (data[1] == 'F'.code.toByte() && data[2] == 'I'.code.toByte() && data[3] == 'H'.code.toByte())
-                          )
-                          val text = String(data, 0, count, Charsets.ISO_8859_1)
-                          val cidPattern = Regex(
-                              """(?:CUSA|PPSA|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""",
-                              RegexOption.IGNORE_CASE
-                          )
-                          val cid = cidPattern.find(text)?.value?.uppercase(Locale.ROOT).orEmpty()
-                          val platform = when {
-                              !pkgMagic -> "Inconnu"
-                              cid.startsWith("PPSA") -> "PS5"
-                              cid.startsWith("CUSA") || cid.startsWith("LAPY") -> "PS4"
-                              cid.matches(Regex("""(?:BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""")) -> "PS3"
-                              else -> "Inconnu"
-                          }
-                          val regionPrefix = Regex(
-                              """([A-Z]{2}\d{4})-(?:CUSA|PPSA|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""",
-                              RegexOption.IGNORE_CASE
-                          ).find(text)?.groupValues?.getOrNull(1)?.take(2)?.uppercase(Locale.ROOT)
-                          val region = when (regionPrefix) {
-                              "EP", "BP" -> "Europe"
-                              "UP", "HP" -> "États-Unis"
-                              "JP", "AP" -> "Japon / Asie"
-                              else -> "Inconnue"
-                          }
-                          // La signature PKG valide le conteneur. Le Content ID sert uniquement
-                          // à identifier la console : son absence ne doit pas invalider le fichier.
-                          if (!pkgMagic) PkgInfo("Invalide", false, cid, region)
-                          else PkgInfo(platform, true, cid, region, extractPkgIcon(u))
-                      }
-                  } catch (_: Exception) {
-                      PkgInfo("Invalide", false, "", "Inconnue")
-                  }
-                  pkgInfoCache[key] = info
-                  return info
+                  val info = PkgInspector.inspect(this, u)
+                  val result = PkgInfo(
+                      if (info.valid) info.platform else "Invalide",
+                      info.valid,
+                      info.contentId,
+                      info.region,
+                      if (info.valid) extractPkgIcon(u) else null
+                  )
+                  pkgInfoCache[key] = result
+                  return result
               }
-          
-              private fun requestPkgIcon(uri: Uri, target: ImageView) {
+private fun requestPkgIcon(uri: Uri, target: ImageView) {
                   val key = uri.toString()
                   synchronized(pkgIconCache) {
                       if (pkgIconCache.containsKey(key) || !pkgIconLoading.add(key)) return
@@ -3136,20 +3094,8 @@ jobs:
                   toast("SHA-256 copié")
               }
           
-              private fun size(u: Uri): Long {
-                  val queried = try {
-                      contentResolver.query(u, null, null, null, null)?.use { c ->
-                          val i = c.getColumnIndex(OpenableColumns.SIZE)
-                          if (c.moveToFirst() && i >= 0 && !c.isNull(i)) c.getLong(i) else 0L
-                      } ?: 0L
-                  } catch (_: Exception) { 0L }
-                  if (queried > 0L) return queried
-                  return try {
-                      contentResolver.openFileDescriptor(u, "r")?.use { it.statSize.takeIf { value -> value > 0L } ?: 0L } ?: 0L
-                  } catch (_: Exception) { 0L }
-              }
-          
-              private fun fmt(b: Long): String {
+              private fun size(u: Uri): Long = PkgInspector.size(this, u)
+private fun fmt(b: Long): String {
                   if (b <= 0.toLong()) return "0 o"
                   val u = arrayOf("o", "Ko", "Mo", "Go", "To")
                   var v = b.toDouble()

@@ -2705,7 +2705,6 @@ jobs:
                           synchronized(pkgIconCache) { pkgIconLoading.remove(key) }
                           if (bitmap != null && target.parent != null) {
                               target.setImageBitmap(bitmap)
-                              target.background = null
                           }
                       }
                   }

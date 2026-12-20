@@ -1341,6 +1341,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     if (!cancelled) Toast.makeText(this, tr("failed_toast"), Toast.LENGTH_LONG).show()
                 }
             } finally {
+                runCatching { outputAdapterForCleanup?.closeSources() }
                 if (!conversionSucceeded) {
                     val adapter = outputAdapterForCleanup
                     val name = cleanupOutputName

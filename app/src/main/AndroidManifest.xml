@@ -12,10 +12,6 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         
         <activity
-            android:name=".ConverterActivity"
-            android:exported="false"
-            android:label="Convertisseur" />
-        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="PS5 PKG Merger">

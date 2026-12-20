@@ -50,6 +50,7 @@ import android.widget.Toast
 import android.widget.VideoView
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
+import java.lang.ref.WeakReference
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -719,6 +720,16 @@ class MainActivity : Activity() {
         clickPlayer?.release()
         fnBusPlayer?.release()
         stopFortniteBusAnimation()
+    }
+
+    private fun applySharedThemeFromConverter(selected: String) {
+        if (BuildConfig.FLAVOR == "lite" || selected == currentTheme) return
+        try { musicPlayer?.stop(); musicPlayer?.release() } catch (_: Exception) {}
+        musicPlayer = null
+        currentTheme = selected
+        prefs.edit().putString("theme", selected).apply()
+        rewardChestView?.visibility = View.GONE
+        applyTheme()
     }
 
     private fun applyTheme() {
@@ -2630,5 +2641,15 @@ class MainActivity : Activity() {
         var base = m?.groupValues?.get(1)?.trimEnd('.', '_', '-', ' ') ?: first
         if (base.lowercase().endsWith(".pkg")) base = base.substringBeforeLast(".")
         return base
+    }
+
+    companion object {
+        private var activeInstance: WeakReference<MainActivity>? = null
+
+        fun applyThemeFromConverter(selected: String) {
+            activeInstance?.get()?.let { activity ->
+                activity.runOnUiThread { activity.applySharedThemeFromConverter(selected) }
+            }
+        }
     }
 }

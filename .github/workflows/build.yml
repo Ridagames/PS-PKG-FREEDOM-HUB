@@ -1855,12 +1855,15 @@ jobs:
               }
 
               internal fun returnFromConverterScreen() {
+                  // Le convertisseur n'est plus l'écran actif : réactiver les médias principaux.
+                  prefs.edit().putBoolean("converter_active", false).apply()
                   if (!::rootFrameLayout.isInitialized) return
                   currentLang = prefs.getString("lang", "fr") ?: "fr"
                   setContentView(rootFrameLayout)
                   syncAppModeFromPreferences()
                   syncThemeFromPreferences()
                   applyTheme()
+                  setupBackgroundMedia()
               }
           
               private fun showCustomMenu(anchor: View) {

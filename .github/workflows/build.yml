@@ -116,14 +116,20 @@ jobs:
                     .is_some_and(|target| target.to_string_lossy().starts_with("/proc/self/fd/"));
                 #[cfg(not(target_os = "android"))]
                 let descriptor_link = false;
-                if descriptor_link && meta.is_file() {
-                    match links(&entry.path(), &meta) {
-                        Err(e) => self.unreadable.push((path, e.to_string())),
-                        Ok(count) if count > 1 => self.hard_links.push(path),
-                        Ok(_) => {
-                            let stamp = Stamp::of(&meta);
-                            self.files.push((SourceFile { path, size: stamp.size }, stamp));
+                if descriptor_link {
+                    match std::fs::metadata(entry.path()) {
+                        Ok(target_meta) if target_meta.is_file() => {
+                            match links(&entry.path(), &target_meta) {
+                                Err(e) => self.unreadable.push((path, e.to_string())),
+                                Ok(count) if count > 1 => self.hard_links.push(path),
+                                Ok(_) => {
+                                    let stamp = Stamp::of(&target_meta);
+                                    self.files.push((SourceFile { path, size: stamp.size }, stamp));
+                                }
+                            }
                         }
+                        Ok(_) => self.symlinks.push(path),
+                        Err(e) => self.unreadable.push((path, e.to_string())),
                     }
                 } else {
                     self.symlinks.push(path);

@@ -182,6 +182,11 @@ class ConverterActivity : Activity() {
             "stage_pack" to listOf("Empaquetage", "Packing", "Empaquetando", "Empacotando", "Paketierung"),
             "stage_verify" to listOf("Vérification complète", "Full verification", "Verificación completa", "Verificação completa", "Vollständige Prüfung"),
             "stage_finalize" to listOf("Finalisation", "Finalizing", "Finalizando", "Finalizando", "Abschluss"),
+            "inner_label" to listOf("interne", "inner", "interno", "interno", "intern"),
+            "err_read_named_file" to listOf("Lecture impossible : ", "Could not read: ", "No se pudo leer: ", "Não foi possível ler: ", "Lesen fehlgeschlagen: "),
+            "err_create_named_folder" to listOf("Création impossible : ", "Could not create: ", "No se pudo crear: ", "Não foi possível criar: ", "Erstellen fehlgeschlagen: "),
+            "err_create_named_file" to listOf("Création impossible : ", "Could not create: ", "No se pudo crear: ", "Não foi possível criar: ", "Erstellen fehlgeschlagen: "),
+            "err_write_named_file" to listOf("Écriture impossible : ", "Could not write: ", "No se pudo escribir: ", "Não foi possível gravar: ", "Schreiben fehlgeschlagen: "),
             "universe_changed" to listOf("Univers modifié : ", "Universe changed: ", "Universo cambiado: ", "Universo alterado: ", "Universum geändert: ")
         )
         val index = when (currentLang) { "en" -> 1; "es" -> 2; "pt" -> 3; "de" -> 4; else -> 0 }
@@ -554,7 +559,14 @@ class ConverterActivity : Activity() {
     }
 
     private fun showConverterUniversePicker() {
-        HubSharedMenu.showUniversePicker(this, theme.card, theme.border, theme.primary, currentTheme) { selected ->
+        HubSharedMenu.showUniversePicker(
+            activity = this,
+            cardColor = theme.card,
+            borderColor = theme.border,
+            primaryColor = theme.primary,
+            currentTheme = currentTheme,
+            currentLanguage = currentLang
+        ) { selected ->
             if (selected != currentTheme) {
                 currentTheme = selected
                 getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("theme", selected).apply()
@@ -883,7 +895,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             "exfat" -> "exFAT"
             "ffpkg" -> "FFPKG"
             "ffpfs" -> "FFPFS"
-            "ffpfsc" -> "FFPFSC (inner: $innerFormat)"
+            "ffpfsc" -> "FFPFSC (${tr("inner_label")}: $innerFormat)"
             "pkg" -> tr("pkg_debug")
             else -> targetFormat
         }
@@ -1132,7 +1144,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             if (child.isDirectory) copyDocumentTree(child, output)
             else contentResolver.openInputStream(child.uri)?.use { input ->
                 FileOutputStream(output).use { stream -> input.copyTo(stream) }
-            } ?: error("Lecture impossible : $name")
+            } ?: error(tr("err_read_named_file") + name)
         }
     }
 
@@ -1221,14 +1233,14 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         val children = source.listFiles() ?: error(tr("err_read_output_folder"))
         for (child in children) {
             if (child.isDirectory) {
-                val dir = target.createDirectory(child.name ?: "dossier") ?: error("Création impossible : ${child.name}")
+                val dir = target.createDirectory(child.name ?: "dossier") ?: error(tr("err_create_named_folder") + (child.name ?: "dossier"))
                 copyLocalTreeToDocument(child, dir)
             } else {
                 val file = target.createFile("application/octet-stream", child.name ?: "fichier.bin")
-                    ?: error("Création impossible : ${child.name}")
+                    ?: error(tr("err_create_named_file") + (child.name ?: "fichier.bin"))
                 contentResolver.openOutputStream(file.uri, "w")?.use { output ->
                     FileInputStream(child).use { input -> input.copyTo(output) }
-                } ?: error("Écriture impossible : ${child.name}")
+                } ?: error(tr("err_write_named_file") + (child.name ?: "fichier.bin"))
             }
         }
     }
@@ -1243,10 +1255,11 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         return "$stem ($index)$ext"
     }
 
-    private fun displayName(uri: Uri): String? =
+    private fun displayName(uri: Uri): String? = runCatching {
         contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
         }
+    }.getOrNull()
 
     private fun deleteRecursivelyQuietly(file: File) { runCatching { file.deleteRecursively() } }
 

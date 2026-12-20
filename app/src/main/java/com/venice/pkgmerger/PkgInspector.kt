@@ -49,7 +49,7 @@ internal object PkgInspector {
             resolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 val fd = pfd.fileDescriptor
                 val stat = Os.fstat(fd)
-                val totalSize = stat.st_size.coerceAtLeast(0L)
+                val totalSize = stat.st_size.coerceAtLeast(0L).takeIf { it > 0L } ?: size(context, uri)
                 if (totalSize < 128L) return@use Info(false, "Inconnu", "", "Inconnue", totalSize)
 
                 val header = ByteArray(0x1000)
@@ -88,12 +88,6 @@ internal object PkgInspector {
                 }
 
                 val region = when {
-                    regionPrefix in setOf("EP", "BP") -> "Europe"
-                    regionPrefix == "UP" -> "États-Unis"
-                    regionPrefix == "HP" -> "Asie"
-                    regionPrefix == "JP" -> "Japon"
-                    regionPrefix in setOf("AP", "AS", "HK", "TW") -> "Asie"
-                    regionPrefix == "KO" -> "Corée"
                     contentId.startsWith("BLES") || contentId.startsWith("BCES") ||
                         contentId.startsWith("NPEA") || contentId.startsWith("NPEB") -> "Europe"
                     contentId.startsWith("BLUS") || contentId.startsWith("BCUS") ||
@@ -101,6 +95,12 @@ internal object PkgInspector {
                     contentId.startsWith("BLJM") || contentId.startsWith("NPJA") ||
                         contentId.startsWith("NPEJ") -> "Japon"
                     contentId.startsWith("BLAS") || contentId.startsWith("NPUA") -> "Asie"
+                    regionPrefix in setOf("EP", "BP") -> "Europe"
+                    regionPrefix == "UP" -> "États-Unis"
+                    regionPrefix == "HP" -> "Asie"
+                    regionPrefix == "JP" -> "Japon"
+                    regionPrefix in setOf("AP", "AS", "HK", "TW") -> "Asie"
+                    regionPrefix == "KO" -> "Corée"
                     else -> "Inconnue"
                 }
                 Info(true, platform, contentId, region, totalSize)

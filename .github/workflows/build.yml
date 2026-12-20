@@ -810,8 +810,8 @@ jobs:
               private lateinit var section2Title: TextView
               private lateinit var section3Title: TextView
               private lateinit var pkgIconView: ImageView
-      private lateinit var pkgIconFrame: FrameLayout
-      private var pkgIconGlowAnimator: ValueAnimator? = null
+              private lateinit var pkgIconFrame: FrameLayout
+              private var pkgIconGlowAnimator: ValueAnimator? = null
               private lateinit var infoLayout: LinearLayout
           
               private val cardViews = ArrayList<LinearLayout>()

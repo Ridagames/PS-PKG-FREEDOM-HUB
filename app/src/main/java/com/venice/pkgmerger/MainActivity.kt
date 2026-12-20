@@ -2046,19 +2046,19 @@ class MainActivity : Activity() {
                 )
                 val text = String(data, 0, count, Charsets.ISO_8859_1)
                 val cidPattern = Regex(
-                    """(?:CUSA|PPSA|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""",
+                    """(?:CUSA|PPSA|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""",
                     RegexOption.IGNORE_CASE
                 )
                 val cid = cidPattern.find(text)?.value?.uppercase(Locale.ROOT).orEmpty()
                 val platform = when {
                     !pkgMagic -> "Inconnu"
                     cid.startsWith("PPSA") -> "PS5"
-                    cid.startsWith("CUSA") -> "PS4"
+                    cid.startsWith("CUSA") || cid.startsWith("LAPY") -> "PS4"
                     cid.matches(Regex("""(?:BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""")) -> "PS3"
                     else -> "Inconnu"
                 }
                 val regionPrefix = Regex(
-                    """([A-Z]{2}\d{4})-(?:CUSA|PPSA|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""",
+                    """([A-Z]{2}\d{4})-(?:CUSA|PPSA|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""",
                     RegexOption.IGNORE_CASE
                 ).find(text)?.groupValues?.getOrNull(1)?.take(2)?.uppercase(Locale.ROOT)
                 val region = when (regionPrefix) {

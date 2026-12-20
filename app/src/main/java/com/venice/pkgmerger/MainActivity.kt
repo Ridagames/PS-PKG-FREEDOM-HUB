@@ -1605,58 +1605,19 @@ class MainActivity : Activity() {
 
     private fun showLanguageDialog() {
         val cfg = getThemeConfig(currentTheme)
-        val langs = arrayOf("Français 🇫🇷", "English 🇺🇸", "Español 🇪🇸", "Português 🇧🇷", "Deutsch 🇩🇪")
-        val codes = arrayOf("fr", "en", "es", "pt", "de")
-        val checkedItem = codes.indexOf(currentLang).coerceAtLeast(0)
-
-        val dialogView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = GradientDrawable().apply {
-                setColor(cfg.card)
-                cornerRadius = dp(10).toFloat()
-                setStroke(dp(2), Color.parseColor(cfg.border))
+        HubSharedMenu.showLanguagePicker(
+            activity = this,
+            cardColor = cfg.card,
+            borderColor = cfg.border,
+            primaryColor = cfg.primaryText,
+            currentLanguage = currentLang
+        ) { selectedLang ->
+            if (selectedLang != currentLang) {
+                prefs.edit().putString("lang", selectedLang).apply()
+                currentLang = selectedLang
+                showRestartPrompt()
             }
         }
-
-        val titleViewDialog = TextView(this).apply {
-            text = tr("dialog_lang_title")
-            textSize = 14f
-            setTextColor(cfg.primaryText)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(8))
-        }
-        dialogView.addView(titleViewDialog)
-
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .create()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        val listLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        langs.forEachIndexed { index, langName ->
-            val btn = Button(this).apply {
-                text = if (index == checkedItem) "▶ $langName" else "   $langName"
-                setTextColor(Color.WHITE)
-                textSize = 12f
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.TRANSPARENT)
-                setOnClickListener {
-                    dialog.dismiss()
-                    val selectedLang = codes[index]
-                    prefs.edit().putString("lang", selectedLang).apply()
-                    currentLang = selectedLang
-                    showRestartPrompt()
-                }
-            }
-            listLayout.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(38)))
-        }
-        dialogView.addView(listLayout)
-
-        dialog.show()
     }
 
     private fun showRestartPrompt() {

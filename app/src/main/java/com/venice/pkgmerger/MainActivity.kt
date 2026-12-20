@@ -161,6 +161,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     private val pkgInfoCache = HashMap<String, PkgInfo>()
     private val pkgIconCache = HashMap<String, Bitmap>()
     private val pkgIconLoading = HashSet<String>()
+    private val pkgIconTargets = HashMap<String, MutableList<WeakReference<ImageView>>>()
     private val pkgIconWorker = Executors.newSingleThreadExecutor()
     private var bugScreenshotUri: Uri? = null
     private var bugScreenshotLabel: TextView? = null
@@ -2081,16 +2082,33 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     }
     private fun requestPkgIcon(uri: Uri, target: ImageView) {
         val key = uri.toString()
+        var cached: Bitmap? = null
+        var startLoading = false
         synchronized(pkgIconCache) {
-            if (pkgIconCache.containsKey(key) || !pkgIconLoading.add(key)) return
+            cached = pkgIconCache[key]
+            if (cached == null) {
+                val targets = pkgIconTargets.getOrPut(key) { ArrayList() }
+                if (targets.none { it.get() === target }) targets.add(WeakReference(target))
+                startLoading = pkgIconLoading.add(key)
+            }
         }
+        if (cached != null) {
+            target.setImageBitmap(cached)
+            return
+        }
+        if (!startLoading) return
         pkgIconWorker.execute {
             val bitmap = extractPkgIcon(uri)
-            if (bitmap != null) synchronized(pkgIconCache) { pkgIconCache[key] = bitmap }
+            val targets = synchronized(pkgIconCache) {
+                if (bitmap != null) pkgIconCache[key] = bitmap
+                pkgIconLoading.remove(key)
+                pkgIconTargets.remove(key)?.mapNotNull { it.get() } ?: emptyList()
+            }
             ui.post {
-                synchronized(pkgIconCache) { pkgIconLoading.remove(key) }
-                if (bitmap != null && target.parent != null) {
-                    target.setImageBitmap(bitmap)
+                if (bitmap != null) {
+                    targets.forEach { imageView ->
+                        if (imageView.parent != null) imageView.setImageBitmap(bitmap)
+                    }
                 }
             }
         }
@@ -2243,7 +2261,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             }
             listContainer.addView(text(emptyMsg, 11f, cfg.dim).apply { typeface = Typeface.MONOSPACE })
             checkView.text = ""
-            pkgIconView.visibility = View.GONE
+            pkgIconGlowAnimator?.cancel()
+            pkgIconGlowAnimator = null
+            pkgIconView.setImageDrawable(null)
+            pkgIconFrame.visibility = View.GONE
             return
         }
 
@@ -2315,9 +2336,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             listContainer.addView(row, marginLp)
         }
 
-        if (info.icon != null) {
-            pkgIconView.setImageBitmap(info.icon)
+        if (info.valid) {
+            pkgIconView.setImageDrawable(null)
             pkgIconFrame.visibility = View.VISIBLE
+            requestPkgIcon(uris[order[0]], pkgIconView)
             pkgIconGlowAnimator?.cancel()
             pkgIconGlowAnimator = ValueAnimator.ofArgb(Color.parseColor(cfg.border), Color.WHITE).apply {
                 duration = 950L
@@ -2332,6 +2354,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         } else {
             pkgIconGlowAnimator?.cancel()
             pkgIconGlowAnimator = null
+            pkgIconView.setImageDrawable(null)
             pkgIconFrame.visibility = View.GONE
         }
 

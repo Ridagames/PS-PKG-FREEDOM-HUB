@@ -375,6 +375,7 @@ class ConverterActivity : Activity() {
             if (selected != currentTheme) {
                 currentTheme = selected
                 getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("theme", selected).apply()
+                MainActivity.applyThemeFromConverter(selected)
                 theme = resolveTheme(selected)
                 rebuildForUniverseChange()
                 toast("Univers modifié : " + selected)

@@ -49,6 +49,7 @@ class ConverterActivity : Activity() {
 
     private lateinit var theme: ConverterTheme
     private lateinit var currentTheme: String
+    private var currentLang: String = "fr"
     private val worker = Executors.newSingleThreadExecutor()
     private var clickPlayer: MediaPlayer? = null
     private var universeBusPlayer: MediaPlayer? = null
@@ -88,10 +89,72 @@ class ConverterActivity : Activity() {
         val prefs = getSharedPreferences("pkg_prefs", MODE_PRIVATE)
         currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
             else prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
+        currentLang = prefs.getString("lang", "fr") ?: "fr"
         theme = resolveTheme(currentTheme)
         buildScreen()
     }
 
+
+    private fun tr(key: String): String {
+        val translations = mapOf(
+            "converter" to listOf("CONVERTISSEUR", "CONVERTER", "CONVERTIDOR", "CONVERSOR", "KONVERTER"),
+            "source" to listOf("1. SOURCE", "1. SOURCE", "1. ORIGEN", "1. ORIGEM", "1. QUELLE"),
+            "choose_files" to listOf("CHOISIR LES FICHIERS", "CHOOSE FILES", "ELEGIR ARCHIVOS", "ESCOLHER ARQUIVOS", "DATEIEN AUSWÄHLEN"),
+            "choose_folder" to listOf("📁  CHOISIR UN DOSSIER COMPLET", "📁  CHOOSE ENTIRE FOLDER", "📁  ELEGIR CARPETA COMPLETA", "📁  ESCOLHER UMA PASTA COMPLETA", "📁  GANZEN ORDNER WÄHLEN"),
+            "no_source" to listOf("Aucune source sélectionnée", "No source selected", "Ninguna fuente seleccionada", "Nenhuma origem selecionada", "Keine Quelle ausgewählt"),
+            "output_format" to listOf("2. FORMAT DE SORTIE", "2. OUTPUT FORMAT", "2. FORMATO DE SALIDA", "2. FORMATO DE SAÍDA", "2. AUSGABEFORMAT"),
+            "choose_format" to listOf("CHOISIR LE FORMAT", "CHOOSE FORMAT", "ELEGIR FORMATO", "ESCOLHER FORMATO", "FORMAT WÄHLEN"),
+            "destination" to listOf("3. DESTINATION", "3. DESTINATION", "3. DESTINO", "3. DESTINO", "3. ZIEL"),
+            "choose_destination" to listOf("📂  CHOISIR LE DOSSIER DE DESTINATION", "📂  CHOOSE DESTINATION FOLDER", "📂  ELEGIR CARPETA DE DESTINO", "📂  ESCOLHER PASTA DE DESTINO", "📂  ZIELORDNER WÄHLEN"),
+            "no_destination" to listOf(tr("no_destination"), "No destination folder selected", "Ninguna carpeta de destino seleccionada", "Nenhuma pasta de destino selecionada", "Kein Zielordner ausgewählt"),
+            "conversion" to listOf("4. CONVERSION", "4. CONVERSION", "4. CONVERSIÓN", "4. CONVERSÃO", "4. KONVERTIERUNG"),
+            "auto_detect" to listOf("Le moteur détectera automatiquement le format de la source.", "The engine will automatically detect the source format.", "El motor detectará automáticamente el formato de origen.", "O motor detectará automaticamente o formato de origem.", "Die Engine erkennt das Quellformat automatisch."),
+            "version" to listOf("Version du moteur : 0.7.0 • La source originale n'est jamais modifiée.", "Engine version: 0.7.0 • The original source is never modified.", "Versión del motor: 0.7.0 • La fuente original nunca se modifica.", "Versão do motor: 0.7.0 • A origem original nunca é modificada.", "Engine-Version: 0.7.0 • Die Originalquelle wird nie verändert."),
+            "menu_title" to listOf("⚙️ OPTIONS & MENU", "⚙️ OPTIONS & MENU", "⚙️ OPCIONES Y MENÚ", "⚙️ OPÇÕES E MENU", "⚙️ OPTIONEN & MENÜ"),
+            "switch_split" to listOf("📂 Basculer en Mode Splitter", "📂 Switch to Splitter Mode", "📂 Cambiar al modo Splitter", "📂 Mudar para o modo Splitter", "📂 Zum Splitter-Modus wechseln"),
+            "switch_merge" to listOf("🔗 Basculer en Mode Fusion", "🔗 Switch to Merger Mode", "🔗 Cambiar al modo Fusion", "🔗 Mudar para o modo Fusion", "🔗 Zum Fusion-Modus wechseln"),
+            "menu_converter" to listOf("🔄 Convertisseur", "🔄 Converter", "🔄 Convertidor", "🔄 Conversor", "🔄 Konverter"),
+            "menu_universe" to listOf("🎨 Changer d'Univers", "🎨 Change Universe", "🎨 Cambiar de universo", "🎨 Mudar de universo", "🎨 Universum wechseln"),
+            "menu_language" to listOf("🌐 Changer la Langue / Language", "🌐 Change Language", "🌐 Cambiar idioma", "🌐 Mudar idioma", "🌐 Sprache ändern"),
+            "menu_updates" to listOf("🔄 Vérifier les mises à jour", "🔄 Check for updates", "🔄 Buscar actualizaciones", "🔄 Verificar atualizações", "🔄 Nach Updates suchen"),
+            "menu_bug" to listOf("🐞 Signaler un bug", "🐞 Report a bug", "🐞 Informar de un error", "🐞 Relatar um erro", "🐞 Fehler melden"),
+            "menu_about" to listOf("ℹ️ À propos (v2.2.0)", "ℹ️ About (v2.2.0)", "ℹ️ Acerca de (v2.2.0)", "ℹ️ Sobre (v2.2.0)", "ℹ️ Über (v2.2.0)"),
+            "busy" to listOf("⚠️ Traitement en cours !", "⚠️ Processing in progress!", "⚠️ ¡Proceso en curso!", "⚠️ Processamento em andamento!", "⚠️ Verarbeitung läuft!"),
+            "already_converter" to listOf("Tu es déjà dans le convertisseur.", "You are already in the converter.", "Ya estás en el convertidor.", "Você já está no conversor.", "Du bist bereits im Konverter."),
+            "language_saved" to listOf("Langue enregistrée.", "Language saved.", "Idioma guardado.", "Idioma salvo.", "Sprache gespeichert."),
+            "choose_destination_first" to listOf("Sélectionne d’abord une source.", "Select a source first.", "Primero selecciona una fuente.", "Selecione uma origem primeiro.", "Wähle zuerst eine Quelle aus."),
+            "select_source" to listOf(tr("select_source"), "Select a source file or folder.", "Selecciona un archivo o carpeta de origen.", "Selecione um arquivo ou pasta de origem.", "Wähle eine Quelldatei oder einen Quellordner."),
+            "select_destination" to listOf(tr("select_destination"), "Select a destination folder.", "Selecciona una carpeta de destino.", "Selecione uma pasta de destino.", "Wähle einen Zielordner."),
+            "prepare_source" to listOf(tr("prepare_source"), "Preparing source…", "Preparando el origen…", "Preparando a origem…", "Quelle wird vorbereitet…"),
+            "converting" to listOf(tr("converting"), "Engine 0.7.0 is converting the source… Full verification enabled.", "El motor 0.7.0 está convirtiendo el origen… Verificación completa activada.", "O motor 0.7.0 está convertendo a origem… Verificação completa ativada.", "Engine 0.7.0 konvertiert die Quelle… Vollständige Prüfung aktiviert."),
+            "exporting" to listOf(tr("exporting"), "Conversion complete. Exporting result…", "Conversión terminada. Exportando el resultado…", "Conversão concluída. Exportando o resultado…", "Konvertierung abgeschlossen. Ergebnis wird exportiert…"),
+            "success" to listOf("✓ Conversion et export terminés : ", "✓ Conversion and export complete: ", "✓ Conversión y exportación completadas: ", "✓ Conversão e exportação concluídas: ", "✓ Konvertierung und Export abgeschlossen: "),
+            "success_toast" to listOf(tr("success_toast"), "Conversion completed successfully.", "Conversión completada correctamente.", "Conversão concluída com sucesso.", "Konvertierung erfolgreich abgeschlossen."),
+            "failed" to listOf("Échec : ", "Failed: ", "Error: ", "Falha: ", "Fehler: "),
+            "failed_toast" to listOf(tr("failed_toast"), "Conversion failed.", "La conversión ha fallado.", "Falha na conversão.", "Konvertierung fehlgeschlagen."),
+            "choose_output_title" to listOf("FORMAT DE DESTINATION", "OUTPUT FORMAT", "FORMATO DE DESTINO", "FORMATO DE DESTINO", "AUSGABEFORMAT"),
+            "choose_inner_title" to listOf("FORMAT INTERNE DU FFPFSC", "FFPFSC INNER FORMAT", "FORMATO INTERNO DE FFPFSC", "FORMATO INTERNO DO FFPFSC", "FFPFSC-INNENFORMAT"),
+            "game_folder" to listOf(tr("game_folder"), "Game folder", "Carpeta del juego", "Pasta do jogo", "Spielordner"),
+            "compressed_container" to listOf(tr("compressed_container"), "FFPFSC (compressed container)", "FFPFSC (contenedor comprimido)", "FFPFSC (contêiner compactado)", "FFPFSC (komprimierter Container)"),
+            "pkg_debug" to listOf(tr("pkg_debug"), "Debug PKG / FPKG", tr("pkg_debug"), "PKG de depuração / FPKG", "Debug-PKG / FPKG"),
+            "cancel" to listOf("ANNULER", "CANCEL", "CANCELAR", "CANCELAR", "ABBRECHEN"),
+            "modify_format" to listOf("Modifier le format : ", "Change format: ", "Modificar formato: ", "Alterar formato: ", "Format ändern: "),
+            "file" to listOf("Fichier : ", "File: ", "Archivo: ", "Arquivo: ", "Datei: "),
+            "folder" to listOf("Dossier complet : ", "Full folder: ", "Carpeta completa: ", "Pasta completa: ", "Vollständiger Ordner: "),
+            "destination_prefix" to listOf("Destination : ", "Destination: ", "Destino: ", "Destino: ", "Ziel: "),
+            "selected_folder" to listOf("Dossier sélectionné", "Selected folder", "Carpeta seleccionada", "Pasta selecionada", "Ausgewählter Ordner"),
+            "source_ready_cover" to listOf(tr("source_ready_cover"), "Source ready. Reading cover art…", "Fuente lista. Leyendo la portada…", "Origem pronta. Lendo a capa…", "Quelle bereit. Cover wird gelesen…"),
+            "pkg_cover_found" to listOf(tr("pkg_cover_found"), "PKG selected • cover art detected.", "PKG seleccionado • portada detectada.", "PKG selecionado • capa detectada.", "PKG ausgewählt • Cover gefunden."),
+            "pkg_cover_missing" to listOf(tr("pkg_cover_missing"), "PKG selected • no embedded cover art found.", "PKG seleccionado • no se encontró portada integrada.", "PKG selecionado • nenhuma capa incorporada encontrada.", "PKG ausgewählt • kein eingebettetes Cover gefunden."),
+            "dump_cover_search" to listOf(tr("dump_cover_search"), "Searching for dump cover art…", "Buscando la portada del dump…", "Procurando a capa do dump…", "Suche nach Dump-Cover…"),
+            "dump_cover_found" to listOf(tr("dump_cover_found"), "Dump cover art detected.", "Portada del dump detectada.", "Capa do dump detectada.", "Dump-Cover gefunden."),
+            "folder_cover_missing" to listOf(tr("folder_cover_missing"), "Source folder ready. No cover art found.", "Carpeta de origen lista. No se encontró portada.", "Pasta de origem pronta. Nenhuma capa encontrada.", "Quellordner bereit. Kein Cover gefunden."),
+            "destination_ready" to listOf(tr("destination_ready"), "Destination folder ready.", "Carpeta de destino lista.", "Pasta de destino pronta.", "Zielordner bereit."),
+            "universe_changed" to listOf("Univers modifié : ", "Universe changed: ", "Universo cambiado: ", "Universo alterado: ", "Universum geändert: ")
+        )
+        val index = when (currentLang) { "en" -> 1; "es" -> 2; "pt" -> 3; "de" -> 4; else -> 0 }
+        return translations[key]?.get(index) ?: translations[key]?.firstOrNull() ?: key
+    }
 
     private fun resolveTheme(key: String): ConverterTheme = when (key) {
         "FORTNITE" -> ConverterTheme(
@@ -145,7 +208,7 @@ class ConverterActivity : Activity() {
             setTextColor(theme.primary)
         })
         titles.addView(TextView(this).apply {
-            text = "CONVERTISSEUR • UNIVERS : " + when (currentTheme) { "FORTNITE" -> "FORTNITE"; "GOW" -> "GOD OF WAR"; else -> "SOMBRE CLASSIQUE" }
+            text = tr("converter") + " • " + when (currentTheme) { "FORTNITE" -> "FORTNITE"; "GOW" -> "GOD OF WAR"; else -> "CLASSIC" }
             textSize = 9f
             typeface = Typeface.MONOSPACE
             setTextColor(theme.secondary)
@@ -156,13 +219,13 @@ class ConverterActivity : Activity() {
         header.addView(menuButton, LinearLayout.LayoutParams(-2, -2))
         root.addView(header)
 
-        addSection(root, "1. SOURCE")
+        addSection(root, tr("source"))
         val sourceCard = createCard(root)
-        chooseFileButton = customButton("CHOISIR LES FICHIERS", theme.pick.first, theme.pick.second, 1) { pickFile() }
+        chooseFileButton = customButton(tr("choose_files"), theme.pick.first, theme.pick.second, 1) { pickFile() }
         sourceCard.addView(chooseFileButton, lp())
-        chooseFolderButton = customButton("📁  CHOISIR UN DOSSIER COMPLET", theme.folder.first, theme.folder.second, 2) { pickSourceFolder() }
+        chooseFolderButton = customButton(tr("choose_folder"), theme.folder.first, theme.folder.second, 2) { pickSourceFolder() }
         sourceCard.addView(chooseFolderButton, lp())
-        sourceLabel = bodyText("Aucune source sélectionnée")
+        sourceLabel = bodyText(tr("no_source"))
         sourceCard.addView(sourceLabel)
         sourceCoverFrame = FrameLayout(this).apply {
             visibility = View.GONE
@@ -187,23 +250,23 @@ class ConverterActivity : Activity() {
         sourceCard.addView(sourceCoverFrame, LinearLayout.LayoutParams(dp(102), dp(102)).apply { topMargin = dp(8) })
         startCoverGlow()
 
-        addSection(root, "2. FORMAT DE SORTIE")
+        addSection(root, tr("output_format"))
         val formatCard = createCard(root)
-        chooseFormatButton = customButton("CHOISIR LE FORMAT", theme.output.first, theme.output.second, 2) { showFormatPicker() }
+        chooseFormatButton = customButton(tr("choose_format")), theme.output.first, theme.output.second, 2) { showFormatPicker() }
         formatCard.addView(chooseFormatButton, lp())
         formatLabel = bodyText("FFPFSC (interne : exFAT)")
         formatCard.addView(formatLabel)
 
-        addSection(root, "3. DESTINATION")
+        addSection(root, tr("destination"))
         val destinationCard = createCard(root)
-        chooseDestinationButton = customButton("📂  CHOISIR LE DOSSIER DE DESTINATION", theme.output.first, theme.output.second, 2) { pickDestination() }
+        chooseDestinationButton = customButton(tr("choose_destination"), theme.output.first, theme.output.second, 2) { pickDestination() }
         chooseDestinationButton.isEnabled = false
         chooseDestinationButton.alpha = 0.45f
         destinationCard.addView(chooseDestinationButton, lp())
-        destinationLabel = bodyText("Aucun dossier de destination sélectionné")
+        destinationLabel = bodyText(tr("no_destination"))
         destinationCard.addView(destinationLabel)
 
-        addSection(root, "4. CONVERSION")
+        addSection(root, tr("conversion"))
         val actionCard = createCard(root)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -214,13 +277,13 @@ class ConverterActivity : Activity() {
             }
         }
         actionCard.addView(progress, lp())
-        statusLabel = bodyText("Le moteur détectera automatiquement le format de la source.")
+        statusLabel = bodyText(tr("auto_detect"))
         actionCard.addView(statusLabel)
         startButton = customButton("▶  LANCER LA CONVERSION", theme.action.first, theme.action.second, 0) { startConversion() }
         actionCard.addView(startButton, lp())
 
         root.addView(TextView(this).apply {
-            text = "Version du moteur : 0.7.0 • La source originale n'est jamais modifiée."
+            text = tr("version")
             textSize = 10f
             setTextColor(theme.dim)
             setPadding(dp(2), dp(12), dp(2), dp(8))
@@ -241,7 +304,7 @@ class ConverterActivity : Activity() {
             sourceIsDirectory -> "Dossier complet : " + sourceName
             else -> "Fichier : " + sourceName
         }
-        destinationLabel.text = if (destinationUri == null) "Aucun dossier de destination sélectionné"
+        destinationLabel.text = if (destinationUri == null) tr("no_destination")
             else "Destination : " + (DocumentFile.fromTreeUri(this, destinationUri!!)?.name ?: "Dossier sélectionné")
         chooseDestinationButton.isEnabled = sourceUri != null
         chooseDestinationButton.alpha = if (sourceUri != null) 1f else 0.45f
@@ -382,7 +445,7 @@ class ConverterActivity : Activity() {
 
 
     private fun openMainMenu() {
-        if (busy) { toast("⚠️ Traitement en cours !"); return }
+        if (busy) { toast(tr("busy")); return }
         val prefs = getSharedPreferences("pkg_prefs", MODE_PRIVATE)
         val mode = if (prefs.getString("app_mode", "MERGE") == "SPLIT") "SPLIT" else "MERGE"
         HubSharedMenu.show(
@@ -391,14 +454,14 @@ class ConverterActivity : Activity() {
             borderColor = theme.border,
             primaryColor = theme.primary,
             labels = HubSharedMenu.Labels(
-                title = "⚙️ OPTIONS & MENU",
-                mode = if (mode == "MERGE") "📂 Basculer en Mode Splitter" else "🔗 Basculer en Mode Fusion",
-                converter = "🔄 Convertisseur",
-                universe = "🎨 Changer d'Univers",
-                language = "🌐 Changer la Langue / Language",
-                updates = "🔄 Vérifier les mises à jour",
-                bug = "🐞 Signaler un bug",
-                about = "ℹ️ À propos (V2.2.0)"
+                title = tr("menu_title"),
+                mode = if (mode == "MERGE") tr("switch_split") else tr("switch_merge"),
+                converter = tr("menu_converter"),
+                universe = tr("menu_universe"),
+                language = tr("menu_language"),
+                updates = tr("menu_updates"),
+                bug = tr("menu_bug"),
+                about = tr("menu_about")
             ),
             includeUniverse = BuildConfig.FLAVOR != "lite",
             onMode = {
@@ -407,7 +470,7 @@ class ConverterActivity : Activity() {
                 // Retourne réellement à l'écran principal ; MainActivity relit le mode dans onResume().
                 finish()
             },
-            onConverter = { toast("Tu es déjà dans le convertisseur.") },
+            onConverter = { toast(tr("already_converter")) },
             onUniverse = { showConverterUniversePicker() },
             onLanguage = { showConverterLanguagePicker() },
             onUpdates = {
@@ -436,7 +499,7 @@ class ConverterActivity : Activity() {
                 MainActivity.applyThemeFromConverter(selected)
                 theme = resolveTheme(selected)
                 rebuildForUniverseChange()
-                toast("Univers modifié : " + selected)
+                toast(tr("universe_changed") + selected)
             }
         }
     }
@@ -452,7 +515,9 @@ class ConverterActivity : Activity() {
             currentLanguage = currentLanguage
         ) { selected ->
             prefs.edit().putString("lang", selected).apply()
-            toast("Langue enregistrée.")
+            currentLang = selected
+            rebuildForUniverseChange()
+            toast(tr("language_saved"))
         }
     }
 
@@ -527,7 +592,7 @@ class ConverterActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(54), dp(78)).apply { leftMargin = dp(8) })
         }
         content.setOnClickListener {
-            if (busy) { toast("⚠️ Traitement en cours, veuillez patienter..."); return@setOnClickListener }
+            if (busy) { toast(tr("busy")); return@setOnClickListener }
             runCatching { (getSystemService(VIBRATOR_SERVICE) as? Vibrator)?.vibrate(
                 VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE)) }
             if (currentTheme == "GOW") playClickSound("gow_click")
@@ -722,20 +787,20 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 onChoose(index)
             }, lp())
         }
-        panel.addView(customButton("ANNULER", theme.cancel.first, theme.cancel.second) { dialog.dismiss() }, lp())
+        panel.addView(customButton(tr("cancel"), theme.cancel.first, theme.cancel.second) { dialog.dismiss() }, lp())
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }
 
     private fun showFormatPicker() {
-        val labels = listOf("Dossier de jeu", "exFAT", "FFPKG", "FFPFS", "FFPFSC (conteneur compressé)", "PKG debug / FPKG")
+        val labels = listOf(tr("game_folder"), "exFAT", "FFPKG", "FFPFS", tr("compressed_container"), tr("pkg_debug"))
         val values = listOf("folder", "exfat", "ffpkg", "ffpfs", "ffpfsc", "pkg")
-        showThemedChoice("FORMAT DE DESTINATION", labels, values.indexOf(targetFormat)) { index ->
+        showThemedChoice(tr("choose_output_title"), labels, values.indexOf(targetFormat)) { index ->
             targetFormat = values[index]
             if (targetFormat == "ffpfsc") {
                 val innerLabels = listOf("exFAT", "FFPKG", "FFPFS")
                 val innerValues = listOf("exfat", "ffpkg", "ffpfs")
-                showThemedChoice("FORMAT INTERNE DU FFPFSC", innerLabels, innerValues.indexOf(innerFormat)) { innerIndex ->
+                showThemedChoice(tr("choose_inner_title"), innerLabels, innerValues.indexOf(innerFormat)) { innerIndex ->
                     innerFormat = innerValues[innerIndex]
                     updateFormatLabel()
                 }
@@ -745,16 +810,16 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
     private fun updateFormatLabel() {
         val label = when (targetFormat) {
-            "folder" -> "Dossier de jeu"
+            "folder" -> tr("game_folder")
             "exfat" -> "exFAT"
             "ffpkg" -> "FFPKG"
             "ffpfs" -> "FFPFS"
             "ffpfsc" -> "FFPFSC (interne : $innerFormat)"
-            "pkg" -> "PKG debug / FPKG"
+            "pkg" -> tr("pkg_debug")
             else -> targetFormat
         }
         formatLabel.text = label
-        (chooseFormatButton as? View)?.contentDescription = "Modifier le format : $label"
+        (chooseFormatButton as? View)?.contentDescription = tr("modify_format") + label
     }
 
     private fun pickFile() {
@@ -772,7 +837,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     }
 
     private fun pickDestination() {
-        if (sourceUri == null) { statusLabel.text = "Sélectionne d’abord une source."; return }
+        if (sourceUri == null) { statusLabel.text = tr("choose_destination_first"); return }
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }, REQUEST_DESTINATION)
@@ -787,33 +852,33 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             REQUEST_SOURCE_FILE -> {
                 sourceUri = uri
                 destinationUri = null
-                destinationLabel.text = "Aucun dossier de destination sélectionné"
+                destinationLabel.text = tr("no_destination")
                 sourceIsDirectory = false
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 sourceName = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Fichier source"
                 selectedSourceIsPkg = sourceName.endsWith(".pkg", true)
-                sourceLabel.text = "Fichier : $sourceName"
+                sourceLabel.text = tr("file") + sourceName
                 chooseDestinationButton.isEnabled = true
                 chooseDestinationButton.alpha = 1f
                 sourceCoverBitmap = null
                 sourceCover.setImageDrawable(null)
                 sourceCoverFrame.visibility = View.VISIBLE
-                statusLabel.text = "Source prête. Lecture de la jaquette…"
+                statusLabel.text = tr("source_ready_cover")
                 worker.execute {
                     val bitmap = extractPkgIcon(uri)
                     runOnUiThread {
                         if (sourceUri == uri && bitmap != null) {
                             sourceCoverBitmap = bitmap
                             sourceCover.setImageBitmap(bitmap)
-                            statusLabel.text = "PKG sélectionné • jaquette détectée."
-                        } else if (sourceUri == uri) statusLabel.text = "PKG sélectionné • aucune jaquette intégrée détectée."
+                            statusLabel.text = tr("pkg_cover_found")
+                        } else if (sourceUri == uri) statusLabel.text = tr("pkg_cover_missing")
                     }
                 }
             }
             REQUEST_SOURCE_FOLDER -> {
                 sourceUri = uri
                 destinationUri = null
-                destinationLabel.text = "Aucun dossier de destination sélectionné"
+                destinationLabel.text = tr("no_destination")
                 sourceIsDirectory = true
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 sourceName = DocumentFile.fromTreeUri(this, uri)?.name ?: "Dossier source"
@@ -821,20 +886,20 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 sourceCoverFrame.visibility = View.VISIBLE
                 sourceCoverBitmap = null
                 sourceCover.setImageDrawable(null)
-                sourceLabel.text = "Dossier complet : $sourceName"
+                sourceLabel.text = tr("folder") + sourceName
                 chooseDestinationButton.isEnabled = true
                 chooseDestinationButton.alpha = 1f
-                statusLabel.text = "Recherche de la jaquette du dump…"
+                statusLabel.text = tr("dump_cover_search")
                 worker.execute {
                     val bitmap = findFolderCover(uri)
                     runOnUiThread {
                         if (sourceUri == uri && bitmap != null) {
                             sourceCoverBitmap = bitmap
                             sourceCover.setImageBitmap(bitmap)
-                            statusLabel.text = "Jaquette du dump détectée."
+                            statusLabel.text = tr("dump_cover_found")
                         } else if (sourceUri == uri) {
                             sourceCoverFrame.visibility = View.GONE
-                            statusLabel.text = "Dossier source prêt. Aucune jaquette trouvée."
+                            statusLabel.text = tr("folder_cover_missing")
                         }
                     }
                 }
@@ -845,8 +910,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     contentResolver.takePersistableUriPermission(uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 }
-                destinationLabel.text = "Destination : " + (DocumentFile.fromTreeUri(this, uri)?.name ?: "Dossier sélectionné")
-                statusLabel.text = "Dossier de destination prêt."
+                destinationLabel.text = tr("destination_prefix") + (DocumentFile.fromTreeUri(this, uri)?.name ?: tr("selected_folder"))
+                statusLabel.text = tr("destination_ready")
             }
         }
     }
@@ -855,11 +920,11 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         val selectedSource = sourceUri
         val selectedDestination = destinationUri
         if (selectedSource == null) {
-            statusLabel.text = "Sélectionne un fichier ou un dossier source."
+            statusLabel.text = tr("select_source")
             return
         }
         if (selectedDestination == null) {
-            statusLabel.text = "Sélectionne un dossier de destination."
+            statusLabel.text = tr("select_destination")
             return
         }
 
@@ -867,7 +932,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         setControlsEnabled(false)
         progress.visibility = View.VISIBLE
         progress.isIndeterminate = true
-        statusLabel.text = "Préparation de la source…"
+        statusLabel.text = tr("prepare_source")
 
         worker.execute {
             var stagedSource: File? = null
@@ -892,7 +957,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     } ?: error("Impossible de lire le fichier source.")
                 }
 
-                runOnUiThread { statusLabel.text = "Le moteur 0.7.0 convertit la source… Vérification complète activée." }
+                runOnUiThread { statusLabel.text = tr("converting") }
                 val extensionOut = when (targetFormat) {
                     "folder" -> ""
                     "exfat" -> ".exfat"
@@ -928,7 +993,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     else generatedOutput!!.isFile && generatedOutput!!.length() > 0L
                 if (!valid) error("Le moteur n'a pas produit une sortie valide.")
 
-                runOnUiThread { statusLabel.text = "Conversion terminée. Export du résultat…" }
+                runOnUiThread { statusLabel.text = tr("exporting") }
                 val destinationRoot = DocumentFile.fromTreeUri(this, selectedDestination)
                     ?: error("Impossible d'ouvrir le dossier de destination.")
                 if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error("Le dossier de destination n'est pas accessible en écriture.")
@@ -946,13 +1011,13 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 }
 
                 runOnUiThread {
-                    statusLabel.text = "✓ Conversion et export terminés : $outputName"
-                    Toast.makeText(this, "Conversion terminée avec succès.", Toast.LENGTH_LONG).show()
+                    statusLabel.text = tr("success") + outputName
+                    Toast.makeText(this, tr("success_toast"), Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    statusLabel.text = "Échec : " + (error.message ?: error.javaClass.simpleName)
-                    Toast.makeText(this, "Échec de la conversion.", Toast.LENGTH_LONG).show()
+                    statusLabel.text = tr("failed") + (error.message ?: error.javaClass.simpleName)
+                    Toast.makeText(this, tr("failed_toast"), Toast.LENGTH_LONG).show()
                 }
             } finally {
                 stagedSource?.let { deleteRecursivelyQuietly(it) }

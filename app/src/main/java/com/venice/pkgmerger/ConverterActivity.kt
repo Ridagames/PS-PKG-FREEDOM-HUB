@@ -1167,46 +1167,17 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     }
 
 
-    private data class ConverterPkgInfo(val platform: String, val contentId: String, val region: String, val valid: Boolean)
+    private data class ConverterPkgInfo(
+        val platform: String,
+        val contentId: String,
+        val region: String,
+        val valid: Boolean,
+        val size: Long
+    )
 
     private fun inspectConverterPkg(uri: Uri): ConverterPkgInfo {
-        return try {
-            val data = ByteArray(4 * 1024 * 1024)
-            var count = 0
-            contentResolver.openInputStream(uri)?.use { input ->
-                while (count < data.size) {
-                    val n = input.read(data, count, data.size - count)
-                    if (n < 0) break
-                    if (n > 0) count += n
-                }
-            } ?: throw IllegalStateException(tr("err_read_source"))
-            if (count < 128) return ConverterPkgInfo("Inconnu", "", "Inconnue", false)
-            val magic = data[0] == 0x7F.toByte() && (
-                (data[1] == 'P'.code.toByte() && data[2] == 'K'.code.toByte() && data[3] == 'G'.code.toByte()) ||
-                (data[1] == 'C'.code.toByte() && data[2] == 'N'.code.toByte() && data[3] == 'T'.code.toByte()) ||
-                (data[1] == 'F'.code.toByte() && data[2] == 'I'.code.toByte() && data[3] == 'H'.code.toByte())
-            )
-            val raw = String(data, 0, count, Charsets.ISO_8859_1)
-            val idPattern = Regex("""(?:CUSA|PPSA|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""", RegexOption.IGNORE_CASE)
-            val cid = idPattern.find(raw)?.value?.uppercase(Locale.ROOT).orEmpty()
-            val platform = when {
-                cid.startsWith("PPSA") -> "PS5"
-                cid.startsWith("CUSA") || cid.startsWith("LAPY") -> "PS4"
-                cid.isNotEmpty() -> "PS3"
-                else -> "Inconnue"
-            }
-            val prefix = Regex("""([A-Z]{2}\d{4})-(?:CUSA|PPSA|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""", RegexOption.IGNORE_CASE)
-                .find(raw)?.groupValues?.getOrNull(1)?.take(2)?.uppercase(Locale.ROOT)
-            val region = when (prefix) {
-                "EP", "BP" -> "Europe"
-                "UP", "HP" -> "États-Unis"
-                "JP", "AP" -> "Japon / Asie"
-                else -> "Inconnue"
-            }
-            ConverterPkgInfo(platform, cid, region, magic)
-        } catch (_: Exception) {
-            ConverterPkgInfo("Inconnue", "", "Inconnue", false)
-        }
+        val info = PkgInspector.inspect(this, uri)
+        return ConverterPkgInfo(info.platform, info.contentId, info.region, info.valid, info.size)
     }
 
     private fun updateSourceDetails() {
@@ -1234,8 +1205,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 append("► PKG ").append(info.platform).append(" DETECTED")
                 if (info.contentId.isNotEmpty()) append("\n• CID: ").append(info.contentId)
                 append("\n• REGION: ").append(info.region)
-                val pkgSize = runCatching { DocumentFile.fromSingleUri(this@ConverterActivity, selected)?.length() ?: 0L }.getOrDefault(0L)
-                if (pkgSize > 0L) append("\n• SIZE: ").append(fmt(pkgSize))
+                if (info.size > 0L) append("\n• SIZE: ").append(fmt(info.size))
             } else "► PKG • EN-TÊTE NON RECONNU"
         } else "► FICHIER SOURCE\n• " + sourceName
         sourceInfoLabel.text = details

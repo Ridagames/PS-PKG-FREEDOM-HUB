@@ -1987,7 +1987,7 @@ class MainActivity : ConverterActivity() {
         pkgInfoCache[key] = result
         return result
     }
-private fun requestPkgIcon(uri: Uri, target: ImageView) {
+    private fun requestPkgIcon(uri: Uri, target: ImageView) {
         val key = uri.toString()
         synchronized(pkgIconCache) {
             if (pkgIconCache.containsKey(key) || !pkgIconLoading.add(key)) return
@@ -2609,7 +2609,7 @@ private fun requestPkgIcon(uri: Uri, target: ImageView) {
     }
 
     private fun size(u: Uri): Long = PkgInspector.size(this, u)
-private fun fmt(b: Long): String {
+    private fun fmt(b: Long): String {
         if (b <= 0.toLong()) return "0 o"
         val u = arrayOf("o", "Ko", "Mo", "Go", "To")
         var v = b.toDouble()

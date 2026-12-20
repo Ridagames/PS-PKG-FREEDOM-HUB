@@ -127,8 +127,6 @@ open class ConverterActivity : Activity() {
         universeBusPlayer = null
         runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
         universeMusicPlayer = null
-        runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
-        universeMusicPlayer = null
         coverGlowAnimator?.cancel()
         coverGlowAnimator = null
         (this as? MainActivity)?.returnFromConverterScreen()
@@ -444,6 +442,8 @@ open class ConverterActivity : Activity() {
         universeVideo = null
         runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
         universeBusPlayer = null
+        runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
+        universeMusicPlayer = null
         universeBus = null
         buildScreen()
         sourceLabel.text = when {
@@ -551,7 +551,7 @@ open class ConverterActivity : Activity() {
         bus.bringToFront()
 
         bus.setOnClickListener {
-            val vibrator = getSystemService(VIBRATOR_SERVICE) as? Vibrator
+            val vibrator = getSystemService(android.content.Context.VIBRATOR_SERVICE) as? Vibrator
             vibrator?.vibrate(VibrationEffect.createOneShot(100, VibrationEffect.DEFAULT_AMPLITUDE))
             bus.animate().scaleX(if (goRight) 1.4f else -1.4f).scaleY(1.4f).setDuration(80).withEndAction {
                 bus.animate().scaleX(if (goRight) 1.25f else -1.25f).scaleY(1.25f).setDuration(80).start()

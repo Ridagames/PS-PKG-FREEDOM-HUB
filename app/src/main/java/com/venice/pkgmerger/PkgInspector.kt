@@ -5,7 +5,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.system.Os
 import java.util.Locale
-import java.util.regex.Pattern
 
 /**
  * Lit les métadonnées PKG dans l'en-tête, sans charger plusieurs Mo en mémoire.
@@ -21,7 +20,7 @@ internal object PkgInspector {
     )
 
     private val idPattern = Regex(
-        """(?:(EP|BP|UP|HP|JP|AP|AS|KO|HK|TW|CN)\\d{4}-)?((?:CUSA|CUSX|PPSA|PPSH|PPSM|PPSL|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\\d{5})""",
+        """(?:(EP|BP|UP|HP|JP|AP|AS|KO|HK|TW|CN)\d{4}-)?((?:CUSA|CUSX|PPSA|PPSH|PPSM|PPSL|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5})""",
         RegexOption.IGNORE_CASE
     )
 

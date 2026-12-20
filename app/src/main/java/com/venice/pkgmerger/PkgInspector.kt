@@ -1,0 +1,113 @@
+package com.venice.pkgmerger
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.system.Os
+import java.util.Locale
+import java.util.regex.Pattern
+
+/**
+ * Lit les métadonnées PKG dans l'en-tête, sans charger plusieurs Mo en mémoire.
+ * La taille provient d'abord du descripteur réellement ouvert, puis des métadonnées SAF.
+ */
+internal object PkgInspector {
+    internal data class Info(
+        val valid: Boolean,
+        val platform: String,
+        val contentId: String,
+        val region: String,
+        val size: Long
+    )
+
+    private val idPattern = Regex(
+        """(?:(EP|BP|UP|HP|JP|AP|AS|KO|HK|TW|CN)\\d{4}-)?((?:CUSA|CUSX|PPSA|PPSH|PPSM|PPSL|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\\d{5})""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun size(context: Context, uri: Uri): Long {
+        val resolver = context.contentResolver
+        val descriptorSize = try {
+            resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
+            } ?: 0L
+        } catch (_: Exception) { 0L }
+        if (descriptorSize > 0L) return descriptorSize
+
+        return try {
+            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (cursor.moveToFirst() && column >= 0 && !cursor.isNull(column))
+                    cursor.getLong(column).coerceAtLeast(0L)
+                else 0L
+            } ?: 0L
+        } catch (_: Exception) { 0L }
+    }
+
+    fun inspect(context: Context, uri: Uri): Info {
+        val resolver = context.contentResolver
+        return try {
+            resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                val fd = pfd.fileDescriptor
+                val stat = Os.fstat(fd)
+                val totalSize = stat.st_size.coerceAtLeast(0L)
+                if (totalSize < 128L) return@use Info(false, "Inconnu", "", "Inconnue", totalSize)
+
+                val header = ByteArray(0x1000)
+                val read = Os.pread(fd, header, 0, header.size, 0L)
+                if (read < 128) return@use Info(false, "Inconnu", "", "Inconnue", totalSize)
+
+                val magic = header[0] == 0x7F.toByte() && (
+                    header[1] == 'P'.code.toByte() && header[2] == 'K'.code.toByte() && header[3] == 'G'.code.toByte() ||
+                    header[1] == 'C'.code.toByte() && header[2] == 'N'.code.toByte() && header[3] == 'T'.code.toByte() ||
+                    header[1] == 'F'.code.toByte() && header[2] == 'I'.code.toByte() && header[3] == 'H'.code.toByte()
+                )
+                if (!magic) return@use Info(false, "Invalide", "", "Inconnue", totalSize)
+
+                // Le Content ID se trouve dans l'en-tête PKG (offset 0x30). Le scan limité
+                // de l'en-tête élargie sert de secours aux variantes qui déplacent ce champ.
+                val fixedId = if (read > 0x30) {
+                    String(header, 0x30, minOf(0x50, read - 0x30), Charsets.ISO_8859_1)
+                } else ""
+                val text = String(header, 0, read, Charsets.ISO_8859_1)
+                val match = idPattern.find(fixedId) ?: idPattern.find(text)
+                val contentId = match?.groupValues?.getOrNull(2)?.uppercase(Locale.ROOT).orEmpty()
+                val regionPrefix = match?.groupValues?.getOrNull(1)?.uppercase(Locale.ROOT).orEmpty()
+
+                val platform = when {
+                    contentId.startsWith("PPSA") || contentId.startsWith("PPSH") ||
+                        contentId.startsWith("PPSM") || contentId.startsWith("PPSL") -> "PS5"
+                    contentId.startsWith("CUSA") || contentId.startsWith("CUSX") ||
+                        contentId.startsWith("LAPY") -> "PS4"
+                    contentId.startsWith("BLES") || contentId.startsWith("BLUS") ||
+                        contentId.startsWith("BLJM") || contentId.startsWith("BLAS") ||
+                        contentId.startsWith("BCES") || contentId.startsWith("BCUS") ||
+                        contentId.startsWith("NPEA") || contentId.startsWith("NPEB") ||
+                        contentId.startsWith("NPEJ") || contentId.startsWith("NPJA") ||
+                        contentId.startsWith("NPUB") || contentId.startsWith("NPUA") -> "PS3"
+                    else -> "Inconnue"
+                }
+
+                val region = when {
+                    regionPrefix in setOf("EP", "BP") -> "Europe"
+                    regionPrefix == "UP" -> "États-Unis"
+                    regionPrefix == "HP" -> "Asie"
+                    regionPrefix == "JP" -> "Japon"
+                    regionPrefix in setOf("AP", "AS", "HK", "TW") -> "Asie"
+                    regionPrefix == "KO" -> "Corée"
+                    contentId.startsWith("BLES") || contentId.startsWith("BCES") ||
+                        contentId.startsWith("NPEA") || contentId.startsWith("NPEB") -> "Europe"
+                    contentId.startsWith("BLUS") || contentId.startsWith("BCUS") ||
+                        contentId.startsWith("NPUB") -> "États-Unis"
+                    contentId.startsWith("BLJM") || contentId.startsWith("NPJA") ||
+                        contentId.startsWith("NPEJ") -> "Japon"
+                    contentId.startsWith("BLAS") || contentId.startsWith("NPUA") -> "Asie"
+                    else -> "Inconnue"
+                }
+                Info(true, platform, contentId, region, totalSize)
+            } ?: Info(false, "Invalide", "", "Inconnue", 0L)
+        } catch (_: Exception) {
+            Info(false, "Invalide", "", "Inconnue", size(context, uri))
+        }
+    }
+}

@@ -1207,12 +1207,12 @@ class MainActivity : ConverterActivity() {
 
     // Actions exécutées dans l'instance actuelle : ne jamais relancer MainActivity
     // depuis le convertisseur, car le convertisseur est déjà affiché par cette activité.
-    internal fun openBugReportFromConverter() {
+    override fun onConverterOpenBugReport() {
         returnToConverterAfterAction = false
         showBugReportDialog()
     }
 
-    internal fun checkUpdatesFromConverter() {
+    override fun onConverterCheckUpdates() {
         returnToConverterAfterAction = false
         checkForUpdates()
     }

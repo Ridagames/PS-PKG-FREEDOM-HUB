@@ -2604,12 +2604,27 @@ jobs:
                       val iconUri = uris[idx]
                       val iconKey = iconUri.toString()
                       val cachedIcon = synchronized(pkgIconCache) { pkgIconCache[iconKey] } ?: itemInfo.icon
+                      val coverFrame = FrameLayout(this).apply {
+                          setPadding(dp(3), dp(3), dp(3), dp(3))
+                          background = GradientDrawable().apply {
+                              setColor(cfg.bg)
+                              cornerRadius = dp(10).toFloat()
+                              setStroke(dp(2), Color.parseColor(cfg.border))
+                          }
+                          elevation = dp(3).toFloat()
+                      }
                       val cover = ImageView(this).apply {
                           scaleType = ImageView.ScaleType.CENTER_CROP
+                          background = GradientDrawable().apply {
+                              setColor(Color.parseColor("#20242C"))
+                              cornerRadius = dp(7).toFloat()
+                          }
+                          clipToOutline = true
+                          outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                           if (cachedIcon != null) setImageBitmap(cachedIcon)
-                          else setBackgroundColor(Color.parseColor("#20242C"))
                       }
-                      row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
+                      coverFrame.addView(cover, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
+                      row.addView(coverFrame, LinearLayout.LayoutParams(dp(62), dp(62)).apply { rightMargin = dp(10) })
                       if (cachedIcon == null) requestPkgIcon(iconUri, cover)
                       val itemText = TextView(this).apply {
                           val platform = if (itemInfo.valid) " • ${itemInfo.console}" else ""
@@ -2623,7 +2638,15 @@ jobs:
                       val deleteBtn = Button(this).apply {
                           text = "🚫"
                           textSize = 12f
-                          setBackgroundColor(Color.TRANSPARENT)
+                          setTextColor(Color.WHITE)
+                          background = GradientDrawable(
+                              GradientDrawable.Orientation.TOP_BOTTOM,
+                              intArrayOf(Color.parseColor("#334155"), Color.parseColor("#1E293B"))
+                          ).apply {
+                              cornerRadius = dp(8).toFloat()
+                              setStroke(dp(1), Color.parseColor(cfg.border))
+                          }
+                          setPadding(dp(7), dp(5), dp(7), dp(5))
                           setOnClickListener {
                               if (processing) { toast("⚠️ Traitement en cours !"); return@setOnClickListener }
                               removeAt(idx)

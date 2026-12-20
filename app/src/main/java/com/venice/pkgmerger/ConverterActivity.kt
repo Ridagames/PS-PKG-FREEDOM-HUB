@@ -402,12 +402,14 @@ class ConverterActivity : Activity() {
                 startActivity(Intent(this, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     putExtra("open_update_check", true)
+                    putExtra("return_to_converter", true)
                 })
             },
             onBug = {
                 startActivity(Intent(this, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     putExtra("open_bug_report", true)
+                    putExtra("return_to_converter", true)
                 })
             },
             onAbout = { toast("PS PKG Freedom Hub v2.2.0") }

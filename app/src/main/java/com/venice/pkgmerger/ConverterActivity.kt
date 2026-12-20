@@ -713,7 +713,16 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     generatedOutput!!.absolutePath,
                     targetFormat,
                     innerFormat,
-                    ""
+                    "",
+                    object : NativeProgressCallback {
+                        override fun onProgress(stage: String, done: Long, total: Long) {
+                            runOnUiThread {
+                                statusLabel.text = if (total > 0L) "$stage : ${fmt(done)} / ${fmt(total)} (${(done * 100L / total).coerceIn(0L, 100L)}%)" else stage
+                                progress.isIndeterminate = total <= 0L
+                                if (total > 0L) progress.progress = ((done.toDouble() / total.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
+                            }
+                        }
+                    }
                 )
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
                 val valid = if (targetFormat == "folder") generatedOutput!!.isDirectory

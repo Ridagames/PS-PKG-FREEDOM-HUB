@@ -93,6 +93,7 @@ open class ConverterActivity : Activity() {
 
     protected fun showConverterScreen() {
         if (busy) return
+        cleanupStaleConverterFiles()
         val prefs = getSharedPreferences("pkg_prefs", MODE_PRIVATE)
         currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
             else prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
@@ -1223,7 +1224,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 val sourceBytes = estimateSourceBytes(selectedSource, sourceIsDirectory)
                 if (sourceBytes > 0L) {
                     val available = StatFs(workDir.absolutePath).availableBytes
-                    val required = sourceBytes.coerceAtMost(Long.MAX_VALUE / 2) * 2L + 512L * 1024L * 1024L
+                    val required = sourceBytes.coerceAtMost(Long.MAX_VALUE / 3) * 3L + 512L * 1024L * 1024L
                     if (available < required) {
                         error("Espace insuffisant : environ ${fmt(required)} libres nécessaires, ${fmt(available)} disponibles. Choisis un stockage avec plus d'espace.")
                     }
@@ -1493,7 +1494,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 val file = target.createFile("application/octet-stream", child.name ?: "fichier.bin")
                     ?: error(tr("err_create_named_file") + (child.name ?: "fichier.bin"))
                 contentResolver.openOutputStream(file.uri, "w")?.use { output ->
-                    FileInputStream(child).use { input -> input.copyTo(output, 1024 * 1024) }
+                    FileInputStream(child).use { input -> copyCancellable(input, output) }
                 } ?: error(tr("err_write_named_file") + (child.name ?: "fichier.bin"))
             }
         }
@@ -1514,6 +1515,12 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             if (cursor.moveToFirst()) cursor.getString(0) else null
         }
     }.getOrNull()
+
+    private fun cleanupStaleConverterFiles() {
+        // Nettoie les restes d'une conversion interrompue par Android ou par un arrêt forcé.
+        runCatching { getExternalFilesDir("converter-work")?.deleteRecursively() }
+        runCatching { File(cacheDir, "converter-work").deleteRecursively() }
+    }
 
     private fun deleteRecursivelyQuietly(file: File) { runCatching { file.deleteRecursively() } }
 

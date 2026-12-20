@@ -748,11 +748,16 @@ open class ConverterActivity : Activity() {
             if (selected != currentLang) {
                 prefs.edit().putString("lang", selected).apply()
                 currentLang = selected
-                // La langue du convertisseur peut être appliquée immédiatement.
-                // Ne pas demander un redémarrage de MainActivity : cela ferait
-                // quitter l'écran convertisseur et couperait les médias de l'univers.
-                (this as? MainActivity)?.syncLanguageFromConverter(selected)
-                rebuildForUniverseChange()
+                val host = this as? MainActivity
+                if (host != null) {
+                    host.syncLanguageFromConverter(selected)
+                    // Conserver la confirmation de redémarrage.
+                    // Si l'utilisateur choisit « Plus tard », actualiser quand même
+                    // le convertisseur sans quitter son univers.
+                    host.showRestartPrompt { rebuildForUniverseChange() }
+                } else {
+                    rebuildForUniverseChange()
+                }
             }
         }
     }

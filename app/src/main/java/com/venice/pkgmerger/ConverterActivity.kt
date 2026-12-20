@@ -330,10 +330,14 @@ class ConverterActivity : Activity() {
         super.onStart()
         getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", true).apply()
         MainActivity.setConverterMediaVisible(true)
+        scheduleUniverseBus()
     }
 
     override fun onStop() {
         getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putBoolean("converter_active", false).apply()
+        universeHandler.removeCallbacksAndMessages(null)
+        universeBus?.animate()?.cancel()
+        universeBus?.visibility = View.GONE
         MainActivity.setConverterMediaVisible(false)
         super.onStop()
     }

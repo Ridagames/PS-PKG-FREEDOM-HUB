@@ -23,7 +23,15 @@ impl AndroidSafRemote {
     fn with_env<T>(&self, f: impl FnOnce(&mut JNIEnv) -> Result<T, String>) -> io::Result<T> {
         let mut env = self.vm.attach_current_thread()
             .map_err(|e| io::Error::other(e.to_string()))?;
-        f(&mut env).map_err(io::Error::other)
+        match f(&mut env) {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                if env.exception_check().unwrap_or(false) {
+                    let _ = env.exception_clear();
+                }
+                Err(io::Error::other(error))
+            }
+        }
     }
 
     fn call_string(&self, method: &str, path: &str) -> io::Result<String> {

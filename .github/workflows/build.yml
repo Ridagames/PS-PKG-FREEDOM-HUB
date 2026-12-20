@@ -978,6 +978,8 @@ jobs:
                       stopMainMediaForConverter()
                       showConverterScreen()
                   } else {
+                      // Aucun écran convertisseur n'est restauré : purger un ancien état bloqué.
+                      prefs.edit().putBoolean("converter_active", false).apply()
                       showMergerScreen()
                       applyTheme()
                   }

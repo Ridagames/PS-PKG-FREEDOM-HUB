@@ -739,6 +739,13 @@ class MainActivity : Activity() {
         prefs.edit().putString("theme", selected).apply()
         rewardChestView?.visibility = View.GONE
         applyTheme()
+        if (prefs.getBoolean("converter_active", false)) stopMainBusForConverter()
+    }
+
+    private fun stopMainBusForConverter() {
+        stopFortniteBusAnimation()
+        try { fnBusPlayer?.stop(); fnBusPlayer?.release() } catch (_: Exception) {}
+        fnBusPlayer = null
     }
 
     private fun applyTheme() {
@@ -2640,6 +2647,7 @@ class MainActivity : Activity() {
                 activity.runOnUiThread {
                     if (visible) {
                         activity.setupBackgroundMedia()
+                        activity.stopMainBusForConverter()
                     } else {
                         activity.bgVideoView?.pause()
                         try { activity.musicPlayer?.pause() } catch (_: Exception) {}

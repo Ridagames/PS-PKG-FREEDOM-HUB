@@ -368,7 +368,7 @@ jobs:
                   <activity
                       android:name=".ConverterActivity"
                       android:exported="false"
-                      android:label="Convertisseur Dump Forge" />
+                      android:label="Convertisseur" />
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
@@ -680,7 +680,7 @@ jobs:
                       "menu_lang" to mapOf("fr" to "🌐 Changer la Langue / Language", "en" to "🌐 Change Language", "es" to "🌐 Cambiar Idioma", "pt" to "🌐 Mudar Idioma", "de" to "🌐 Sprache ändern"),
                       "menu_update" to mapOf("fr" to "🔄 Vérifier les mises à jour", "en" to "🔄 Check for Updates", "es" to "🔄 Buscar actualizaciones", "pt" to "🔄 Verificar atualizações", "de" to "🔄 Nach Updates suchen"),
                       "menu_converter" to mapOf("fr" to "🔄 Convertisseur", "en" to "🔄 Converter", "es" to "🔄 Convertidor", "pt" to "🔄 Conversor", "de" to "🔄 Konverter"),
-                      "menu_about" to mapOf("fr" to "ℹ️ À propos (v2.2.0)", "en" to "ℹ️ About (v2.2.0)", "es" to "ℹ️ Acerca de (v2.2.0)", "pt" to "ℹ️ Sobre (v2.2.0)", "de" to "ℹ️ Über (v2.2.0)"),
+                      "menu_about" to mapOf("fr" to "ℹ️ À propos (v2.1.0)", "en" to "ℹ️ About (v2.1.0)", "es" to "ℹ️ Acerca de (v2.1.0)", "pt" to "ℹ️ Sobre (v2.1.0)", "de" to "ℹ️ Über (v2.1.0)"),
                       "menu_bug" to mapOf("fr" to "🐞 Signaler un bug", "en" to "🐞 Report a bug", "es" to "🐞 Informar de un error", "pt" to "🐞 Reportar um erro", "de" to "🐞 Fehler melden"),
                       "bug_title" to mapOf("fr" to "Signaler un bug", "en" to "Report a bug", "es" to "Informar de un error", "pt" to "Reportar um erro", "de" to "Fehler melden"),
                       "bug_hint" to mapOf("fr" to "Décris le problème rencontré…", "en" to "Describe the problem…", "es" to "Describe el problema…", "pt" to "Descreva o problema…", "de" to "Beschreibe das Problem…"),
@@ -689,7 +689,7 @@ jobs:
                       "dialog_universe_title" to mapOf("fr" to "🌟 CHOISIS TON UNIVERS GAMING", "en" to "🌟 CHOOSE YOUR GAMING UNIVERSE", "es" to "🌟 ELIGE TU UNIVERSO GAMING", "pt" to "🌟 ESCOLHA SEU UNIVERSO GAMER", "de" to "🌟 WÄHLE DEIN GAMING-UNIVERSUM"),
                       "dialog_lang_title" to mapOf("fr" to "🌐 CHOISIR LA LANGUE / LANGUAGE", "en" to "🌐 CHOOSE LANGUAGE", "es" to "🌐 SELECCIONAR IDIOMA", "pt" to "🌐 SELECIONAR IDIOMA", "de" to "🌐 SPRACHE AUSWÄHLEN"),
                       "toast_checking_updates" to mapOf("fr" to "🔍 Recherche de mises à jour...", "en" to "🔍 Checking for updates...", "es" to "🔍 Buscando actualizaciones...", "pt" to "🔍 Procurando atualizações...", "de" to "🔍 Suche nach Updates..."),
-                      "toast_already_up_to_date" to mapOf("fr" to "✅ Ton application est déjà à jour (v2.2.0) !", "en" to "✅ Your application is already up to date (v2.2.0) !", "es" to "✅ ¡Tu aplicación ya está actualizada (v2.2.0)!", "pt" to "✅ Seu aplicativo já está atualizado (v2.2.0)!", "de" to "✅ Deine App ist bereits auf dem neuesten Stand (v2.2.0)!"),
+                      "toast_already_up_to_date" to mapOf("fr" to "✅ Ton application est déjà à jour (v2.1.0) !", "en" to "✅ Your application is already up to date (v2.1.0) !", "es" to "✅ ¡Tu aplicación ya está actualizada (v2.1.0)!", "pt" to "✅ Seu aplicativo já está atualizado (v2.1.0)!", "de" to "✅ Deine App ist bereits auf dem neuesten Stand (v2.1.0)!"),
                       "toast_no_apk_found" to mapOf("fr" to "⚠️ Aucun fichier APK trouvé dans la dernière release.", "en" to "⚠️ No APK file found in the latest release.", "es" to "⚠️ No se encontró ningún archivo APK en la última versión.", "pt" to "⚠️ Nenhum arquivo APK encontrado na versão mais recente.", "de" to "⚠️ Keine APK-Datei im neuesten Release gefunden."),
                       "toast_server_error" to mapOf("fr" to "❌ Erreur serveur GitHub", "en" to "❌ GitHub server error", "es" to "❌ Error del servidor de GitHub", "pt" to "❌ Erro no servidor do GitHub", "de" to "❌ GitHub-Serverfehler"),
                       "toast_check_failed" to mapOf("fr" to "❌ Échec de la vérification", "en" to "❌ Check failed", "es" to "❌ Falló la verificación", "pt" to "❌ Falha na verificação", "de" to "❌ Überprüfung fehlgeschlagen"),
@@ -1063,9 +1063,20 @@ jobs:
               override fun onResume() {
                   super.onResume()
                   syncAppModeFromPreferences()
+                  syncThemeFromPreferences()
                   setupBackgroundMedia()
               }
-
+          
+              private fun syncThemeFromPreferences() {
+                  val savedTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
+                      else prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
+                  if (savedTheme == currentTheme) return
+                  try { musicPlayer?.release() } catch (_: Exception) {}
+                  musicPlayer = null
+                  currentTheme = savedTheme
+                  if (::rootFrameLayout.isInitialized) applyTheme()
+              }
+          
               private fun syncAppModeFromPreferences() {
                   val savedMode = if (prefs.getString("app_mode", "MERGE") == "SPLIT") "SPLIT" else "MERGE"
                   if (savedMode == appMode) return
@@ -1086,7 +1097,7 @@ jobs:
                       rebuildButtons()
                   }
               }
-
+          
               override fun onNewIntent(intent: Intent) {
                   super.onNewIntent(intent)
                   setIntent(intent)
@@ -1100,6 +1111,7 @@ jobs:
           
               override fun onPause() {
                   super.onPause()
+                  if (prefs.getBoolean("converter_active", false)) return
                   bgVideoView?.pause()
                   try { musicPlayer?.pause() } catch (_: Exception) {}
                   stopFortniteBusAnimation()
@@ -1520,101 +1532,50 @@ jobs:
               }
           
               private fun showCustomMenu(anchor: View) {
-                  if (processing) {
-                      toast("⚠️ Traitement en cours !")
-                      return
-                  }
+                  if (processing) { toast("⚠️ Traitement en cours !"); return }
                   val cfg = getThemeConfig(currentTheme)
-                  
-                  val dialogView = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(dp(16), dp(16), dp(16), dp(16))
-                      background = GradientDrawable().apply {
-                          setColor(cfg.card)
-                          cornerRadius = dp(10).toFloat()
-                          setStroke(dp(2), Color.parseColor(cfg.border))
-                      }
-                  }
-          
-                  val titleMenu = TextView(this).apply {
-                      text = tr("menu_options")
-                      textSize = 14f
-                      setTextColor(cfg.primaryText)
-                      setTypeface(null, Typeface.BOLD)
-                      setPadding(0, 0, 0, dp(12))
-                  }
-                  dialogView.addView(titleMenu)
-          
-                  val dialog = AlertDialog.Builder(this)
-                      .setView(dialogView)
-                      .create()
-          
-                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-          
-                  fun addMenuOption(text: String, action: () -> Unit) {
-                      val btn = Button(this).apply {
-                          this.text = text
-                          setTextColor(Color.WHITE)
-                          textSize = 12f
-                          gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                          setBackgroundColor(Color.TRANSPARENT)
-                          setOnClickListener { action() }
-                      }
-                      dialogView.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
-                  }
-          
-                  val toggleModeText = if (appMode == "MERGE") tr("mode_split") else tr("mode_merge")
-                  addMenuOption(toggleModeText) {
-                      dialog.dismiss()
-                      appMode = if (appMode == "MERGE") "SPLIT" else "MERGE"
-                      prefs.edit().putString("app_mode", appMode).apply()
-                      if (appMode == "SPLIT") {
-                          titleView.text = "⚡ PKG SPLITTER"
-                          section1Title.text = tr("sec1_split")
-                          statusView.text = tr("status_split_ready")
-                      } else {
-                          titleView.text = tr("app_title")
-                          section1Title.text = tr("sec1")
-                          statusView.text = tr("status_ready")
-                      }
-                      output = null
-                      outView.text = tr("out_lbl")
-                      rebuildButtons()
-                  }
-
-
-                  addMenuOption(tr("menu_converter")) {
-                      dialog.dismiss()
-                      startActivity(Intent(this, ConverterActivity::class.java))
-                  }          
-                  if (BuildConfig.FLAVOR != "lite") {
-                      addMenuOption(tr("menu_universe")) {
-                          dialog.dismiss()
-                          showThemeDialog()
-                      }
-                  }
-          
-                  addMenuOption(tr("menu_lang")) {
-                      dialog.dismiss()
-                      showLanguageDialog()
-                  }
-          
-                  addMenuOption(tr("menu_update")) {
-                      dialog.dismiss()
-                      checkForUpdates()
-                  }
-          
-                  addMenuOption(tr("menu_bug")) {
-                      dialog.dismiss()
-                      showBugReportDialog()
-                  }
-          
-                  addMenuOption(tr("menu_about")) {
-                      dialog.dismiss()
-                      toast("PS PKG Freedom Hub v2.2.0")
-                  }
-          
-                  dialog.show()
+                  HubSharedMenu.show(
+                      activity = this,
+                      cardColor = cfg.card,
+                      borderColor = cfg.border,
+                      primaryColor = cfg.primaryText,
+                      labels = HubSharedMenu.Labels(
+                          title = tr("menu_options"),
+                          mode = if (appMode == "MERGE") tr("mode_split") else tr("mode_merge"),
+                          converter = tr("menu_converter"),
+                          universe = tr("menu_universe"),
+                          language = tr("menu_lang"),
+                          updates = tr("menu_update"),
+                          bug = tr("menu_bug"),
+                          about = tr("menu_about")
+                      ),
+                      includeUniverse = BuildConfig.FLAVOR != "lite",
+                      onMode = {
+                          appMode = if (appMode == "MERGE") "SPLIT" else "MERGE"
+                          prefs.edit().putString("app_mode", appMode).apply()
+                          if (appMode == "SPLIT") {
+                              titleView.text = "⚡ PKG SPLITTER"
+                              section1Title.text = tr("sec1_split")
+                              statusView.text = tr("status_split_ready")
+                          } else {
+                              titleView.text = tr("app_title")
+                              section1Title.text = tr("sec1")
+                              statusView.text = tr("status_ready")
+                          }
+                          output = null
+                          outView.text = tr("out_lbl")
+                          rebuildButtons()
+                      },
+                      onConverter = {
+                          prefs.edit().putBoolean("converter_active", true).apply()
+                          startActivity(Intent(this, ConverterActivity::class.java))
+                      },
+                      onUniverse = { showThemeDialog() },
+                      onLanguage = { showLanguageDialog() },
+                      onUpdates = { checkForUpdates() },
+                      onBug = { showBugReportDialog() },
+                      onAbout = { toast("PS PKG Freedom Hub v2.2.0") }
+                  )
               }
           
               private fun showBugReportDialog() {
@@ -1864,7 +1825,7 @@ jobs:
           
                               if (tagMatch != null) {
                                   val latestTag = tagMatch.groupValues[1].replace("v", "")
-                                  val currentVersion = "2.2.0"
+                                  val currentVersion = "2.1.0"
           
                                   ui.post {
                                       if (isVersionNewer(latestTag, currentVersion)) {
@@ -2016,76 +1977,16 @@ jobs:
           
               private fun showThemeDialog() {
                   val cfg = getThemeConfig(currentTheme)
-                  val themes = arrayOf(
-                      "🔵 Sombre Classique",
-                      "⚡ Fortnite Battle Royale", 
-                      "🪓 God of War Ragnarök", 
-                      "🌿 The Last of Us Part II (En cours)", 
-                      "🌌 Genshin Impact Teyvat (En cours)", 
-                      "🚗 GTA V Los Santos (En cours)",
-                      "🌐 Cyberpunk Neo Hub (En cours)",
-                      "🌴 GTA VI Vice City (En cours)"
-                  )
-                  val keys = arrayOf("CLASSIC", "FORTNITE", "GOW", "TLOU", "GENSHIN", "GTA", "CYBERPUNK", "GTA6")
-                  val enabledStatus = arrayOf(true, true, true, false, false, false, false, false)
-                  val checkedItem = keys.indexOf(currentTheme).coerceAtLeast(0)
-          
-                  val dialogView = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(dp(16), dp(16), dp(16), dp(16))
-                      background = GradientDrawable().apply {
-                          setColor(cfg.card)
-                          cornerRadius = dp(10).toFloat()
-                          setStroke(dp(2), Color.parseColor(cfg.border))
+                  HubSharedMenu.showUniversePicker(this, cfg.card, cfg.border, cfg.primaryText, currentTheme) { selected ->
+                      if (selected != currentTheme) {
+                          try { musicPlayer?.stop(); musicPlayer?.release() } catch (_: Exception) {}
+                          musicPlayer = null
+                          currentTheme = selected
+                          prefs.edit().putString("theme", currentTheme).apply()
+                          rewardChestView?.visibility = View.GONE
+                          applyTheme()
                       }
                   }
-          
-                  val titleViewDialog = TextView(this).apply {
-                      text = tr("dialog_universe_title")
-                      textSize = 14f
-                      setTextColor(cfg.primaryText)
-                      setTypeface(null, Typeface.BOLD)
-                      setPadding(0, 0, 0, dp(8))
-                  }
-                  dialogView.addView(titleViewDialog)
-          
-                  val dialog = AlertDialog.Builder(this)
-                      .setView(dialogView)
-                      .create()
-                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-          
-                  val listLayout = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                  }
-          
-                  themes.forEachIndexed { index, themeName ->
-                      val isEnabled = enabledStatus[index]
-                      val btn = Button(this).apply {
-                          text = if (index == checkedItem) "▶ $themeName" else "   $themeName"
-                          setTextColor(if (isEnabled) Color.WHITE else Color.parseColor("#64748B"))
-                          textSize = 12f
-                          gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                          setBackgroundColor(Color.TRANSPARENT)
-                          setOnClickListener {
-                              if (isEnabled) {
-                                  dialog.dismiss()
-                                  musicPlayer?.stop()
-                                  musicPlayer?.release()
-                                  musicPlayer = null
-                                  currentTheme = keys[index]
-                                  prefs.edit().putString("theme", currentTheme).apply()
-                                  rewardChestView?.visibility = View.GONE
-                                  applyTheme()
-                              } else {
-                                  toast("⚠️ Bientôt disponible (En cours de développement)")
-                              }
-                          }
-                      }
-                      listLayout.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, dp(38)))
-                  }
-                  dialogView.addView(listLayout)
-          
-                  dialog.show()
               }
           
               private fun showLanguageDialog() {
@@ -3135,6 +3036,152 @@ jobs:
                   return base
               }
           }
+          EOF
+
+          write app/src/main/java/com/venice/pkgmerger/HubSharedMenu.kt <<'EOF'
+          package com.venice.pkgmerger
+          
+          import android.app.Activity
+          import android.app.AlertDialog
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.view.Gravity
+          import android.view.View
+          import android.widget.Button
+          import android.widget.LinearLayout
+          
+          /**
+           * Menu et sélecteur d'univers communs aux écrans Fusionneur/Splitter et Convertisseur.
+           * Les écrans fournissent leurs actions, mais le rendu et les libellés restent uniques.
+           */
+          internal object HubSharedMenu {
+              data class Labels(
+                  val title: String,
+                  val mode: String,
+                  val converter: String,
+                  val universe: String,
+                  val language: String,
+                  val updates: String,
+                  val bug: String,
+                  val about: String
+              )
+          
+              fun show(
+                  activity: Activity,
+                  cardColor: Int,
+                  borderColor: String,
+                  primaryColor: Int,
+                  labels: Labels,
+                  includeUniverse: Boolean,
+                  onMode: () -> Unit,
+                  onConverter: () -> Unit,
+                  onUniverse: () -> Unit,
+                  onLanguage: () -> Unit,
+                  onUpdates: () -> Unit,
+                  onBug: () -> Unit,
+                  onAbout: () -> Unit
+              ) {
+                  val panel = LinearLayout(activity).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 16))
+                      background = GradientDrawable().apply {
+                          setColor(cardColor)
+                          cornerRadius = dp(activity, 10).toFloat()
+                          setStroke(dp(activity, 2), Color.parseColor(borderColor))
+                      }
+                  }
+                  panel.addView(android.widget.TextView(activity).apply {
+                      text = labels.title
+                      textSize = 14f
+                      setTextColor(primaryColor)
+                      setTypeface(null, Typeface.BOLD)
+                      setPadding(0, 0, 0, dp(activity, 12))
+                  })
+                  val dialog = AlertDialog.Builder(activity).setView(panel).create()
+                  fun item(label: String, action: () -> Unit) {
+                      panel.addView(Button(activity).apply {
+                          text = label
+                          setTextColor(Color.WHITE)
+                          textSize = 12f
+                          gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                          setBackgroundColor(Color.TRANSPARENT)
+                          setOnClickListener { dialog.dismiss(); action() }
+                      }, LinearLayout.LayoutParams(-1, dp(activity, 40)))
+                  }
+                  item(labels.mode, onMode)
+                  item(labels.converter, onConverter)
+                  if (includeUniverse) item(labels.universe, onUniverse)
+                  item(labels.language, onLanguage)
+                  item(labels.updates, onUpdates)
+                  item(labels.bug, onBug)
+                  item(labels.about, onAbout)
+                  dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+              }
+          
+              fun showUniversePicker(
+                  activity: Activity,
+                  cardColor: Int,
+                  borderColor: String,
+                  primaryColor: Int,
+                  currentTheme: String,
+                  onSelect: (String) -> Unit
+              ) {
+                  val names = arrayOf(
+                      "🔵 Sombre Classique",
+                      "⚡ Fortnite Battle Royale",
+                      "🪓 God of War Ragnarök",
+                      "🌿 The Last of Us Part II (En cours)",
+                      "🌌 Genshin Impact Teyvat (En cours)",
+                      "🚗 GTA V Los Santos (En cours)",
+                      "🌐 Cyberpunk Neo Hub (En cours)",
+                      "🌴 GTA VI Vice City (En cours)"
+                  )
+                  val keys = arrayOf("CLASSIC", "FORTNITE", "GOW", "TLOU", "GENSHIN", "GTA", "CYBERPUNK", "GTA6")
+                  val enabled = booleanArrayOf(true, true, true, false, false, false, false, false)
+                  val panel = LinearLayout(activity).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 16))
+                      background = GradientDrawable().apply {
+                          setColor(cardColor)
+                          cornerRadius = dp(activity, 10).toFloat()
+                          setStroke(dp(activity, 2), Color.parseColor(borderColor))
+                      }
+                  }
+                  panel.addView(android.widget.TextView(activity).apply {
+                      text = "🌟 CHOISIS TON UNIVERS GAMING"
+                      textSize = 14f
+                      setTextColor(primaryColor)
+                      setTypeface(null, Typeface.BOLD)
+                      setPadding(0, 0, 0, dp(activity, 8))
+                  })
+                  val dialog = AlertDialog.Builder(activity).setView(panel).create()
+                  names.forEachIndexed { index, name ->
+                      panel.addView(Button(activity).apply {
+                          text = if (keys[index] == currentTheme) "▶ $name" else "   $name"
+                          setTextColor(if (enabled[index]) Color.WHITE else Color.parseColor("#64748B"))
+                          textSize = 12f
+                          gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                          setBackgroundColor(Color.TRANSPARENT)
+                          setOnClickListener {
+                              if (enabled[index]) {
+                                  dialog.dismiss()
+                                  onSelect(keys[index])
+                              } else {
+                                  android.widget.Toast.makeText(activity, "⚠️ Bientôt disponible (En cours de développement)", android.widget.Toast.LENGTH_SHORT).show()
+                              }
+                          }
+                      }, LinearLayout.LayoutParams(-1, dp(activity, 38)))
+                  }
+                  dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+              }
+          
+              private fun dp(activity: Activity, value: Int) =
+                  (value * activity.resources.displayMetrics.density).toInt()
+          }
+          
           EOF
       - name: Préparer la clé de signature permanente
         env:

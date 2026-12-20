@@ -321,6 +321,16 @@ class ConverterActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (universeVideo != null) universeVideo?.start()
+    }
+
+    override fun onPause() {
+        universeVideo?.pause()
+        super.onPause()
+    }
+
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
@@ -367,20 +377,6 @@ class ConverterActivity : Activity() {
                 getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("theme", selected).apply()
                 theme = resolveTheme(selected)
                 rebuildForUniverseChange()
-                cards.forEach { card ->
-                    card.background = GradientDrawable().apply {
-                        setColor(theme.card)
-                        cornerRadius = dp(8).toFloat()
-                        setStroke(dp(2), Color.parseColor(theme.border))
-                    }
-                }
-                rootFrame.setBackgroundColor(theme.bg)
-                sourceCoverFrame.background = GradientDrawable().apply {
-                    setColor(theme.card)
-                    cornerRadius = dp(12).toFloat()
-                    setStroke(dp(2), Color.parseColor(theme.border))
-                }
-                startCoverGlow()
                 toast("Univers modifié : " + selected)
             }
         }

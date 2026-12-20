@@ -1240,11 +1240,17 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     "",
                     object : NativeProgressCallback {
                         override fun onProgress(stage: String, done: Long, total: Long) {
+                            val translatedStage = translateEngineStage(stage)
+                            val pct = if (total > 0L) (done.toDouble() * 100.0 / total.toDouble()).toInt().coerceIn(0, 100) else 0
                             runOnUiThread {
-                                val translatedStage = translateEngineStage(stage)
-                                statusLabel.text = if (total > 0L) "$translatedStage : ${fmt(done)} / ${fmt(total)} (${(done.toDouble() * 100.0 / total.toDouble()).toInt().coerceIn(0, 100)}%)" else translatedStage
+                                statusLabel.text = if (total > 0L) translatedStage + " : " + fmt(done) + " / " + fmt(total) + " (" + pct + "%)" else translatedStage
                                 progress.isIndeterminate = total <= 0L
                                 if (total > 0L) progress.progress = ((done.toDouble() / total.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
+                                val now = System.currentTimeMillis()
+                                if (now - lastConverterNotifTime >= 2000L || pct == 100) {
+                                    lastConverterNotifTime = now
+                                    (this@ConverterActivity as? MainActivity)?.updateConverterProgressNotification(translatedStage, pct)
+                                }
                             }
                         }
                     }
@@ -1254,7 +1260,10 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     else generatedOutput!!.isFile && generatedOutput!!.length() > 0L
                 if (!valid) error(tr("err_invalid_output"))
 
-                runOnUiThread { statusLabel.text = tr("exporting") }
+                runOnUiThread {
+                    statusLabel.text = tr("exporting")
+                    (this@ConverterActivity as? MainActivity)?.updateConverterProgressNotification(tr("exporting"), 99)
+                }
                 val destinationRoot = DocumentFile.fromTreeUri(this, selectedDestination)
                     ?: error(tr("err_open_destination"))
                 if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error(tr("err_destination_write"))
@@ -1283,11 +1292,13 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
                 runOnUiThread {
                     statusLabel.text = tr("success") + outputName
+                    (this as? MainActivity)?.showConverterResultNotification(true, tr("success") + outputName)
                     Toast.makeText(this, tr("success_toast"), Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     statusLabel.text = tr("failed") + (error.message ?: error.javaClass.simpleName)
+                    (this as? MainActivity)?.showConverterResultNotification(false, statusLabel.text.toString())
                     Toast.makeText(this, tr("failed_toast"), Toast.LENGTH_LONG).show()
                 }
             } finally {

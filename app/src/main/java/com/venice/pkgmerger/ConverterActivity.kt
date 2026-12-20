@@ -237,79 +237,75 @@ class ConverterActivity : Activity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
+
     private fun openMainMenu() {
-        if (busy) {
-            toast("⚠️ Traitement en cours !")
-            return
-        }
-
+        if (busy) { toast("⚠️ Traitement en cours !"); return }
         val prefs = getSharedPreferences("pkg_prefs", MODE_PRIVATE)
-        val currentMode = if (prefs.getString("app_mode", "MERGE") == "SPLIT") "SPLIT" else "MERGE"
-        val targetMode = if (currentMode == "MERGE") "SPLIT" else "MERGE"
+        val mode = if (prefs.getString("app_mode", "MERGE") == "SPLIT") "SPLIT" else "MERGE"
+        HubSharedMenu.show(
+            activity = this,
+            cardColor = theme.card,
+            borderColor = theme.border,
+            primaryColor = theme.primary,
+            labels = HubSharedMenu.Labels(
+                title = "⚙️ OPTIONS & MENU",
+                mode = if (mode == "MERGE") "📂 Basculer en Mode Splitter" else "🔗 Basculer en Mode Fusion",
+                converter = "🔄 Convertisseur",
+                universe = "🎨 Changer d'Univers",
+                language = "🌐 Changer la Langue / Language",
+                updates = "🔄 Vérifier les mises à jour",
+                bug = "🐞 Signaler un bug",
+                about = "ℹ️ À propos (V2.2.0)"
+            ),
+            includeUniverse = BuildConfig.FLAVOR != "lite",
+            onMode = {
+                val next = if (mode == "MERGE") "SPLIT" else "MERGE"
+                prefs.edit().putString("app_mode", next).apply()
+                toast(if (next == "SPLIT") "Mode Splitter sélectionné" else "Mode Fusion sélectionné")
+            },
+            onConverter = { toast("Tu es déjà dans le convertisseur.") },
+            onUniverse = { showConverterUniversePicker() },
+            onLanguage = { showConverterLanguagePicker() },
+            onUpdates = { toast("La vérification des mises à jour est disponible depuis le menu principal.") },
+            onBug = { toast("Le signalement de bug est disponible depuis le menu principal.") },
+            onAbout = { toast("PS PKG Freedom Hub v2.2.0") }
+        )
+    }
 
-        // Même panneau et mêmes lignes que le menu principal de Freedom Hub.
-        val dialogView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = GradientDrawable().apply {
-                setColor(theme.card)
-                cornerRadius = dp(10).toFloat()
-                setStroke(dp(2), Color.parseColor(theme.border))
+    private fun showConverterUniversePicker() {
+        HubSharedMenu.showUniversePicker(this, theme.card, theme.border, theme.primary, currentTheme) { selected ->
+            if (selected != currentTheme) {
+                currentTheme = selected
+                getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("theme", selected).apply()
+                theme = resolveTheme(selected)
+                cards.forEach { card ->
+                    card.background = GradientDrawable().apply {
+                        setColor(theme.card)
+                        cornerRadius = dp(8).toFloat()
+                        setStroke(dp(2), Color.parseColor(theme.border))
+                    }
+                }
+                rootFrame.setBackgroundColor(theme.bg)
+                sourceCoverFrame.background = GradientDrawable().apply {
+                    setColor(theme.card)
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(2), Color.parseColor(theme.border))
+                }
+                startCoverGlow()
+                toast("Univers modifié : " + selected)
             }
         }
-        dialogView.addView(TextView(this).apply {
-            text = "⚙️ OPTIONS & MENU"
-            textSize = 14f
-            setTextColor(theme.primary)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(12))
-        })
+    }
 
-        val dialog = AlertDialog.Builder(this).setView(dialogView).create()
-        fun addMenuOption(label: String, action: () -> Unit) {
-            dialogView.addView(TextView(this).apply {
-                text = label
-                setTextColor(Color.WHITE)
-                textSize = 12f
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(4), 0)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(-1, dp(40)))
-        }
-
-        addMenuOption(if (currentMode == "MERGE") "📂 Basculer en Mode Splitter" else "🔗 Basculer en Mode Fusion") {
-            prefs.edit().putString("app_mode", targetMode).apply()
-            dialog.dismiss()
-            toast(if (targetMode == "SPLIT") "Mode Splitter sélectionné" else "Mode Merger sélectionné")
-        }
-        addMenuOption("🔄 Convertisseur") { dialog.dismiss() }
-        if (BuildConfig.FLAVOR != "lite") {
-            addMenuOption("🎨 Changer d'Univers") {
+    private fun showConverterLanguagePicker() {
+        val names = arrayOf("Français 🇫🇷", "English 🇺🇸", "Español 🇪🇸", "Português 🇧🇷", "Deutsch 🇩🇪")
+        val codes = arrayOf("fr", "en", "es", "pt", "de")
+        AlertDialog.Builder(this).setTitle("Choisir la langue / Language")
+            .setSingleChoiceItems(names, codes.indexOf(getSharedPreferences("pkg_prefs", MODE_PRIVATE).getString("lang", "fr"))) { dialog, which ->
+                getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("lang", codes[which]).apply()
                 dialog.dismiss()
-                toast("Change l'univers depuis le menu principal.")
-            }
-        }
-        addMenuOption("🌐 Changer la Langue / Language") {
-            dialog.dismiss()
-            toast("Change la langue depuis le menu principal.")
-        }
-        addMenuOption("🔄 Vérifier les mises à jour") {
-            dialog.dismiss()
-            startActivity(Intent(this, MainActivity::class.java).putExtra("open_main_menu", true))
-        }
-        addMenuOption("🐞 Signaler un bug") {
-            dialog.dismiss()
-            startActivity(Intent(this, MainActivity::class.java).putExtra("open_main_menu", true))
-        }
-        addMenuOption("ℹ️ À propos (V2.2.0)") {
-            dialog.dismiss()
-            toast("PS PKG Freedom Hub v2.2.0")
-        }
-
-        dialog.show()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                toast("Langue enregistrée. Redémarre l'application pour appliquer tous les textes.")
+            }.setNegativeButton("Annuler", null).show()
     }
 
     private fun addSection(parent: LinearLayout, label: String) {

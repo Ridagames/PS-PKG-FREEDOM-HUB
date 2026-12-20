@@ -152,6 +152,8 @@ class MainActivity : ConverterActivity() {
     private lateinit var section2Title: TextView
     private lateinit var section3Title: TextView
     private lateinit var pkgIconView: ImageView
+private lateinit var pkgIconFrame: FrameLayout
+private var pkgIconGlowAnimator: ValueAnimator? = null
     private lateinit var infoLayout: LinearLayout
 
     private val cardViews = ArrayList<LinearLayout>()
@@ -1087,12 +1089,28 @@ class MainActivity : ConverterActivity() {
             setPadding(0, dp(8), 0, dp(4))
         }
 
-        pkgIconView = ImageView(this).apply {
+        pkgIconFrame = FrameLayout(this).apply {
             visibility = View.GONE
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply {
+                setColor(cfg.bg)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(2), Color.parseColor(cfg.border))
+            }
+            elevation = dp(3).toFloat()
+        }
+        pkgIconView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#20242C"))
+                cornerRadius = dp(9).toFloat()
+            }
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             adjustViewBounds = true
         }
-        infoLayout.addView(pkgIconView, LinearLayout.LayoutParams(dp(80), WRAP_CONTENT).apply { rightMargin = dp(12) })
+        pkgIconFrame.addView(pkgIconView, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER))
+        infoLayout.addView(pkgIconFrame, LinearLayout.LayoutParams(dp(80), dp(80)).apply { rightMargin = dp(12) })
 
         checkView = text("", 11f, Color.CYAN).apply { typeface = Typeface.MONOSPACE }
         infoLayout.addView(checkView, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -2051,7 +2069,6 @@ class MainActivity : ConverterActivity() {
                 synchronized(pkgIconCache) { pkgIconLoading.remove(key) }
                 if (bitmap != null && target.parent != null) {
                     target.setImageBitmap(bitmap)
-                    target.background = null
                 }
             }
         }
@@ -2234,15 +2251,6 @@ class MainActivity : ConverterActivity() {
             val iconUri = uris[idx]
             val iconKey = iconUri.toString()
             val cachedIcon = synchronized(pkgIconCache) { pkgIconCache[iconKey] } ?: itemInfo.icon
-            val coverFrame = FrameLayout(this).apply {
-                setPadding(dp(3), dp(3), dp(3), dp(3))
-                background = GradientDrawable().apply {
-                    setColor(cfg.bg)
-                    cornerRadius = dp(12).toFloat()
-                    setStroke(dp(2), Color.parseColor(cfg.border))
-                }
-                elevation = dp(3).toFloat()
-            }
             val cover = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = GradientDrawable().apply {
@@ -2253,18 +2261,7 @@ class MainActivity : ConverterActivity() {
                 outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 if (cachedIcon != null) setImageBitmap(cachedIcon)
             }
-            coverFrame.addView(cover, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
-            ValueAnimator.ofArgb(Color.parseColor(cfg.border), Color.WHITE).apply {
-                duration = 950L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
-                addUpdateListener { animator ->
-                    (coverFrame.background as? GradientDrawable)?.setStroke(dp(2), animator.animatedValue as Int)
-                    coverFrame.invalidate()
-                }
-                start()
-            }
-            row.addView(coverFrame, LinearLayout.LayoutParams(dp(62), dp(62)).apply { rightMargin = dp(10) })
+            row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
             if (cachedIcon == null) requestPkgIcon(iconUri, cover)
             val itemText = TextView(this).apply {
                 val platform = if (itemInfo.valid) " • ${itemInfo.console}" else ""
@@ -2298,9 +2295,22 @@ class MainActivity : ConverterActivity() {
 
         if (info.icon != null) {
             pkgIconView.setImageBitmap(info.icon)
-            pkgIconView.visibility = View.VISIBLE
+            pkgIconFrame.visibility = View.VISIBLE
+            pkgIconGlowAnimator?.cancel()
+            pkgIconGlowAnimator = ValueAnimator.ofArgb(Color.parseColor(cfg.border), Color.WHITE).apply {
+                duration = 950L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                addUpdateListener { animator ->
+                    (pkgIconFrame.background as? GradientDrawable)?.setStroke(dp(2), animator.animatedValue as Int)
+                    pkgIconFrame.invalidate()
+                }
+                start()
+            }
         } else {
-            pkgIconView.visibility = View.GONE
+            pkgIconGlowAnimator?.cancel()
+            pkgIconGlowAnimator = null
+            pkgIconFrame.visibility = View.GONE
         }
 
         checkView.text = if (info.valid) {

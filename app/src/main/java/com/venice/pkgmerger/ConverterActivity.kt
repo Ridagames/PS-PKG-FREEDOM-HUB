@@ -97,6 +97,10 @@ class ConverterActivity : Activity() {
 
     private fun tr(key: String): String {
         val translations = mapOf(
+            "choose_format" to listOf("CHOISIR LE FORMAT", "CHOOSE FORMAT", "ELEGIR FORMATO", "ESCOLHER FORMATO", "FORMAT WÄHLEN"),
+            "start_conversion" to listOf("▶  LANCER LA CONVERSION", "▶  START CONVERSION", "▶  INICIAR CONVERSIÓN", "▶  INICIAR CONVERSÃO", "▶  KONVERTIERUNG STARTEN"),
+            "inner_exfat" to listOf("FFPFSC (interne : exFAT)", "FFPFSC (inner: exFAT)", "FFPFSC (interno: exFAT)", "FFPFSC (interno: exFAT)", "FFPFSC (intern: exFAT)"),
+            "about_toast" to listOf("PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0", "PS PKG Freedom Hub v2.2.0"),
             "converter" to listOf("CONVERTISSEUR", "CONVERTER", "CONVERTIDOR", "CONVERSOR", "KONVERTER"),
             "source" to listOf("1. SOURCE", "1. SOURCE", "1. ORIGEN", "1. ORIGEM", "1. QUELLE"),
             "choose_files" to listOf("CHOISIR LES FICHIERS", "CHOOSE FILES", "ELEGIR ARCHIVOS", "ESCOLHER ARQUIVOS", "DATEIEN AUSWÄHLEN"),
@@ -215,7 +219,7 @@ class ConverterActivity : Activity() {
             setPadding(0, dp(2), 0, 0)
         })
         header.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
-        menuButton = customButton("⚙️ MENU", theme.menu.first, theme.menu.second, 0) { openMainMenu() }
+        menuButton = customButton(tr("menu"), theme.menu.first, theme.menu.second, 0) { openMainMenu() }
         header.addView(menuButton, LinearLayout.LayoutParams(-2, -2))
         root.addView(header)
 
@@ -254,7 +258,7 @@ class ConverterActivity : Activity() {
         val formatCard = createCard(root)
         chooseFormatButton = customButton(tr("choose_format")), theme.output.first, theme.output.second, 2) { showFormatPicker() }
         formatCard.addView(chooseFormatButton, lp())
-        formatLabel = bodyText("FFPFSC (interne : exFAT)")
+        formatLabel = bodyText(tr("inner_exfat"))
         formatCard.addView(formatLabel)
 
         addSection(root, tr("destination"))
@@ -279,7 +283,7 @@ class ConverterActivity : Activity() {
         actionCard.addView(progress, lp())
         statusLabel = bodyText(tr("auto_detect"))
         actionCard.addView(statusLabel)
-        startButton = customButton("▶  LANCER LA CONVERSION", theme.action.first, theme.action.second, 0) { startConversion() }
+        startButton = customButton(tr("start_conversion"), theme.action.first, theme.action.second, 0) { startConversion() }
         actionCard.addView(startButton, lp())
 
         root.addView(TextView(this).apply {
@@ -487,7 +491,7 @@ class ConverterActivity : Activity() {
                     putExtra("return_to_converter", true)
                 })
             },
-            onAbout = { toast("PS PKG Freedom Hub v2.2.0") }
+            onAbout = { toast(tr("about_toast")) }
         )
     }
 
@@ -814,7 +818,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             "exfat" -> "exFAT"
             "ffpkg" -> "FFPKG"
             "ffpfs" -> "FFPFS"
-            "ffpfsc" -> "FFPFSC (interne : $innerFormat)"
+            "ffpfsc" -> "FFPFSC (inner: $innerFormat)"
             "pkg" -> tr("pkg_debug")
             else -> targetFormat
         }

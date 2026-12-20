@@ -199,41 +199,75 @@ class ConverterActivity : Activity() {
 
     private fun openMainMenu() {
         if (busy) {
-            toast("⚠️ Conversion en cours, veuillez patienter...")
+            toast("⚠️ Traitement en cours !")
             return
         }
+
         val prefs = getSharedPreferences("pkg_prefs", MODE_PRIVATE)
         val currentMode = if (prefs.getString("app_mode", "MERGE") == "SPLIT") "SPLIT" else "MERGE"
         val targetMode = if (currentMode == "MERGE") "SPLIT" else "MERGE"
-        val modeLabel = if (currentMode == "MERGE") "Basculer en mode fusion" else "Basculer en mode splitter"
 
-        val panel = LinearLayout(this).apply {
+        // Même panneau et mêmes lignes que le menu principal de Freedom Hub.
+        val dialogView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(14))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             background = GradientDrawable().apply {
                 setColor(theme.card)
                 cornerRadius = dp(10).toFloat()
                 setStroke(dp(2), Color.parseColor(theme.border))
             }
         }
-        panel.addView(TextView(this).apply {
-            text = "⚙️ OPTIONS"
-            textSize = 15f
+        dialogView.addView(TextView(this).apply {
+            text = "⚙️ OPTIONS & MENU"
+            textSize = 14f
             setTextColor(theme.primary)
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(12))
         })
-        panel.addView(bodyText("Mode actuel : " + if (currentMode == "MERGE") "MERGER" else "SPLITTER"))
-        val dialog = AlertDialog.Builder(this).setView(panel).create()
-        panel.addView(customButton(modeLabel, theme.menu.first, theme.menu.second, 0) {
+
+        val dialog = AlertDialog.Builder(this).setView(dialogView).create()
+        fun addMenuOption(label: String, action: () -> Unit) {
+            dialogView.addView(TextView(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setPadding(dp(8), 0, dp(4), 0)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(-1, dp(40)))
+        }
+
+        addMenuOption(if (currentMode == "MERGE") "📂 Basculer en Mode Splitter" else "🔗 Basculer en Mode Fusion") {
             prefs.edit().putString("app_mode", targetMode).apply()
             dialog.dismiss()
-            toast(if (targetMode == "MERGE") "Mode Merger sélectionné" else "Mode Splitter sélectionné")
-        }, lp())
-        panel.addView(customButton("FERMER", theme.cancel.first, theme.cancel.second, 0) {
+            toast(if (targetMode == "SPLIT") "Mode Splitter sélectionné" else "Mode Merger sélectionné")
+        }
+        addMenuOption("🔄 Convertisseur") { dialog.dismiss() }
+        if (BuildConfig.FLAVOR != "lite") {
+            addMenuOption("🎨 Changer d'Univers") {
+                dialog.dismiss()
+                toast("Change l'univers depuis le menu principal.")
+            }
+        }
+        addMenuOption("🌐 Changer la Langue / Language") {
             dialog.dismiss()
-        }, lp())
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            toast("Change la langue depuis le menu principal.")
+        }
+        addMenuOption("🔄 Vérifier les mises à jour") {
+            dialog.dismiss()
+            startActivity(Intent(this, MainActivity::class.java).putExtra("open_main_menu", true))
+        }
+        addMenuOption("🐞 Signaler un bug") {
+            dialog.dismiss()
+            startActivity(Intent(this, MainActivity::class.java).putExtra("open_main_menu", true))
+        }
+        addMenuOption("ℹ️ À propos (V2.2.0)") {
+            dialog.dismiss()
+            toast("PS PKG Freedom Hub v2.2.0")
+        }
+
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }

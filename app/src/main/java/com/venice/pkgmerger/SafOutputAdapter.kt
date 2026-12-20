@@ -35,6 +35,7 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
         val probeName = ".pspkg-saf-probe-" + System.nanoTime() + ".tmp"
         val probe = root.createFile("application/octet-stream", probeName)
             ?: throw IOException("Le dossier SAF ne permet pas de créer un fichier de test")
+        var probeUri = probe.uri
         try {
             val pfd = resolver.openFileDescriptor(probe.uri, "rw")
                 ?: throw IOException("Le dossier SAF ne permet pas l'écriture aléatoire")
@@ -44,9 +45,11 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
             }
             val renamed = DocumentsContract.renameDocument(resolver, probe.uri, "$probeName.renamed")
                 ?: throw IOException("Le fournisseur SAF ne permet pas le renommage requis")
+            probeUri = renamed
             if (!DocumentsContract.deleteDocument(resolver, renamed))
                 throw IOException("Nettoyage du test SAF impossible")
         } catch (error: Exception) {
+            runCatching { DocumentsContract.deleteDocument(resolver, probeUri) }
             runCatching { probe.delete() }
             throw IOException("Ce dossier Android ne prend pas en charge l'écriture directe requise : " + error.message, error)
         }
@@ -188,7 +191,7 @@ internal class SafOutputAdapter(context: Context, treeUri: Uri) {
         val volumeDir = if (volumeId.equals("primary", true)) {
             Environment.getExternalStorageDirectory()
         } else {
-            storage.storageVolumes.firstOrNull { it.uuid.equals(volumeId, true) }?.directory
+            storage.storageVolumes.firstOrNull { it.uuid?.equals(volumeId, true) == true }?.directory
         } ?: throw IOException("Espace libre indisponible pour ce fournisseur SAF")
         return StatFs(volumeDir.absolutePath).availableBytes
     }

@@ -1203,6 +1203,10 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
         }
 
         busy = true
+        cancelRequested = false
+        cancelConversionButton.visibility = View.VISIBLE
+        cancelConversionButton.isEnabled = true
+        cancelConversionButton.alpha = 1f
         setControlsEnabled(false)
         progress.visibility = View.VISIBLE
         progress.progress = 0
@@ -1214,8 +1218,17 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
             var stagedSource: File? = null
             var generatedOutput: File? = null
             try {
-                val workDir = getExternalFilesDir("converter-work") ?: cacheDir
+                val workDir = File(cacheDir, "converter-work")
                 if (!workDir.exists() && !workDir.mkdirs()) error(tr("err_work_dir"))
+                val sourceBytes = estimateSourceBytes(selectedSource, sourceIsDirectory)
+                if (sourceBytes > 0L) {
+                    val available = StatFs(workDir.absolutePath).availableBytes
+                    val required = sourceBytes.coerceAtMost(Long.MAX_VALUE / 2) * 2L + 512L * 1024L * 1024L
+                    if (available < required) {
+                        error("Espace insuffisant : environ ${fmt(required)} libres nécessaires, ${fmt(available)} disponibles. Choisis un stockage avec plus d'espace.")
+                    }
+                }
+                checkConversionCancelled()
                 val stamp = System.currentTimeMillis()
                 val extension = sourceName.substringAfterLast('.', "bin").lowercase(Locale.ROOT)
                     .takeIf { !sourceIsDirectory && it.matches(Regex("[a-z0-9]{1,8}")) } ?: "bin"
@@ -1229,7 +1242,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     if (stagedSource!!.listFiles().isNullOrEmpty()) error(tr("err_empty_source"))
                 } else {
                     contentResolver.openInputStream(selectedSource)?.use { input ->
-                        FileOutputStream(stagedSource!!).buffered(1024 * 1024).use { output -> input.copyTo(output, 1024 * 1024) }
+                        FileOutputStream(stagedSource!!).buffered(1024 * 1024).use { output -> copyCancellable(input, output) }
                     } ?: error(tr("err_read_source"))
                 }
 
@@ -1251,6 +1264,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 generatedOutput = if (targetFormat == "folder") File(workDir, "output-$stamp")
                     else File(workDir, "output-$stamp$extensionOut")
 
+                checkConversionCancelled()
                 val result = NativeEngine.convert(
                     stagedSource!!.absolutePath,
                     generatedOutput!!.absolutePath,
@@ -1274,6 +1288,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                         }
                     }
                 )
+                if (cancelRequested || result.contains("cancelled", ignoreCase = true)) throw InterruptedException("Conversion annulée")
                 if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
                 val valid = if (targetFormat == "folder") generatedOutput!!.isDirectory
                     else generatedOutput!!.isFile && generatedOutput!!.length() > 0L
@@ -1301,7 +1316,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                         ?: error(tr("err_create_output_file"))
                     try {
                         contentResolver.openOutputStream(targetFile.uri, "w")?.use { output ->
-                            FileInputStream(generatedOutput!!).use { input -> input.copyTo(output, 1024 * 1024) }
+                            FileInputStream(generatedOutput!!).use { input -> copyCancellable(input, output) }
                         } ?: error(tr("err_write_output"))
                     } catch (error: Exception) {
                         runCatching { targetFile.delete() }
@@ -1309,16 +1324,18 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     }
                 }
 
+                checkConversionCancelled()
                 runOnUiThread {
                     statusLabel.text = tr("success") + outputName
                     (this as? MainActivity)?.showConverterResultNotification(true, tr("success") + outputName)
                     Toast.makeText(this, tr("success_toast"), Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
+                val cancelled = cancelRequested || error is InterruptedException
                 runOnUiThread {
-                    statusLabel.text = tr("failed") + (error.message ?: error.javaClass.simpleName)
+                    statusLabel.text = if (cancelled) "Conversion annulée. Les fichiers temporaires sont supprimés." else tr("failed") + (error.message ?: error.javaClass.simpleName)
                     (this as? MainActivity)?.showConverterResultNotification(false, statusLabel.text.toString())
-                    Toast.makeText(this, tr("failed_toast"), Toast.LENGTH_LONG).show()
+                    if (!cancelled) Toast.makeText(this, tr("failed_toast"), Toast.LENGTH_LONG).show()
                 }
             } finally {
                 stagedSource?.let { deleteRecursivelyQuietly(it) }
@@ -1326,6 +1343,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 runOnUiThread {
                     progress.visibility = View.GONE
                     busy = false
+                    cancelRequested = false
+                    cancelConversionButton.visibility = View.GONE
                     setControlsEnabled(true)
                 }
             }

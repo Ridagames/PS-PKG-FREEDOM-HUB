@@ -171,10 +171,38 @@ class ConverterActivity : Activity() {
             "dump_cover_found" to listOf("Jaquette du dump détectée.", "Dump cover art detected.", "Portada del dump detectada.", "Capa do dump detectada.", "Dump-Cover gefunden."),
             "folder_cover_missing" to listOf("Dossier source prêt. Aucune jaquette trouvée.", "Source folder ready. No cover art found.", "Carpeta de origen lista. No se encontró portada.", "Pasta de origem pronta. Nenhuma capa encontrada.", "Quellordner bereit. Kein Cover gefunden."),
             "destination_ready" to listOf("Dossier de destination prêt.", "Destination folder ready.", "Carpeta de destino lista.", "Pasta de destino pronta.", "Zielordner bereit."),
+            "stage_working" to listOf("Traitement en cours", "Processing", "Procesando", "Processando", "Verarbeitung läuft"),
+            "stage_scan" to listOf("Analyse de la source", "Scanning source", "Analizando el origen", "Analisando a origem", "Quelle wird analysiert"),
+            "stage_preflight" to listOf("Vérification préalable", "Preflight checks", "Comprobaciones previas", "Verificações preliminares", "Vorabprüfungen"),
+            "stage_check" to listOf("Contrôle du contenu", "Checking contents", "Comprobando el contenido", "Verificando o conteúdo", "Inhalt wird geprüft"),
+            "stage_plan" to listOf("Préparation du paquet", "Planning package", "Preparando el paquete", "Preparando o pacote", "Paket wird vorbereitet"),
+            "stage_compress" to listOf("Compression", "Compressing", "Comprimiendo", "Comprimindo", "Komprimierung"),
+            "stage_write" to listOf("Écriture du résultat", "Writing output", "Escribiendo el resultado", "Gravando o resultado", "Ausgabe wird geschrieben"),
+            "stage_measure" to listOf("Mesure de l'image", "Measuring image", "Midiendo la imagen", "Medindo a imagem", "Image wird vermessen"),
+            "stage_pack" to listOf("Empaquetage", "Packing", "Empaquetando", "Empacotando", "Paketierung"),
+            "stage_verify" to listOf("Vérification complète", "Full verification", "Verificación completa", "Verificação completa", "Vollständige Prüfung"),
+            "stage_finalize" to listOf("Finalisation", "Finalizing", "Finalizando", "Finalizando", "Abschluss"),
             "universe_changed" to listOf("Univers modifié : ", "Universe changed: ", "Universo cambiado: ", "Universo alterado: ", "Universum geändert: ")
         )
         val index = when (currentLang) { "en" -> 1; "es" -> 2; "pt" -> 3; "de" -> 4; else -> 0 }
         return translations[key]?.get(index) ?: translations[key]?.firstOrNull() ?: key
+    }
+
+    private fun translateEngineStage(stage: String): String {
+        val key = when (stage.trim().lowercase(Locale.ROOT)) {
+            "scan" -> "stage_scan"
+            "preflight" -> "stage_preflight"
+            "check" -> "stage_check"
+            "plan" -> "stage_plan"
+            "compress" -> "stage_compress"
+            "write" -> "stage_write"
+            "measure" -> "stage_measure"
+            "pack" -> "stage_pack"
+            "verify" -> "stage_verify"
+            "finalize" -> "stage_finalize"
+            else -> "stage_working"
+        }
+        return tr(key)
     }
 
     private fun resolveTheme(key: String): ConverterTheme = when (key) {
@@ -1034,7 +1062,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     object : NativeProgressCallback {
                         override fun onProgress(stage: String, done: Long, total: Long) {
                             runOnUiThread {
-                                statusLabel.text = if (total > 0L) "$stage : ${fmt(done)} / ${fmt(total)} (${(done * 100L / total).coerceIn(0L, 100L)}%)" else stage
+                                val translatedStage = translateEngineStage(stage)
+                                statusLabel.text = if (total > 0L) "$translatedStage : ${fmt(done)} / ${fmt(total)} (${(done.toDouble() * 100.0 / total.toDouble()).toInt().coerceIn(0, 100)}%)" else translatedStage
                                 progress.isIndeterminate = total <= 0L
                                 if (total > 0L) progress.progress = ((done.toDouble() / total.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
                             }

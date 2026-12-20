@@ -11,6 +11,8 @@ internal object NativeEngine {
 
     external fun inspect(sourcePath: String): String
 
+    external fun cancel()
+
     external fun convert(
         sourcePath: String,
         outputPath: String,

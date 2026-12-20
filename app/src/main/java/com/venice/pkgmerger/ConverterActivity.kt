@@ -1485,8 +1485,10 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
     }
 
     private fun copyLocalTreeToDocument(source: File, target: DocumentFile) {
+        checkConversionCancelled()
         val children = source.listFiles() ?: error(tr("err_read_output_folder"))
         for (child in children) {
+            checkConversionCancelled()
             if (child.isDirectory) {
                 val dir = target.createDirectory(child.name ?: "dossier") ?: error(tr("err_create_named_folder") + (child.name ?: "dossier"))
                 copyLocalTreeToDocument(child, dir)

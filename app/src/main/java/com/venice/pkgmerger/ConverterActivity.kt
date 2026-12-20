@@ -381,8 +381,18 @@ class ConverterActivity : Activity() {
             onConverter = { toast("Tu es déjà dans le convertisseur.") },
             onUniverse = { showConverterUniversePicker() },
             onLanguage = { showConverterLanguagePicker() },
-            onUpdates = { toast("La vérification des mises à jour est disponible depuis le menu principal.") },
-            onBug = { toast("Le signalement de bug est disponible depuis le menu principal.") },
+            onUpdates = {
+                startActivity(Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra("open_update_check", true)
+                })
+            },
+            onBug = {
+                startActivity(Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra("open_bug_report", true)
+                })
+            },
             onAbout = { toast("PS PKG Freedom Hub v2.2.0") }
         )
     }

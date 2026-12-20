@@ -1247,27 +1247,21 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 // Toutes les sources sont lues directement depuis SAF : aucun dump complet
                 // n'est recopié dans le stockage privé. La sortie dossier reste temporaire
                 // jusqu'à ce que le moteur sache écrire un arbre directement via SAF.
-                val directFileMode = !sourceIsDirectory
-                val directTreeSourceMode = sourceIsDirectory
+                // Source SAF directe dans tous les cas : aucun dump complet n'est copié.
+                // Les formats fichier sont écrits directement dans la destination SAF.
+                // Le format dossier reste temporaire avant son export vers SAF.
                 val directOutputMode = targetFormat != "folder"
                 val sourcePath: String
                 val outputPath: String
-                if (directFileMode) {
-                    directSourcePfd = contentResolver.openFileDescriptor(selectedSource, "r")
-                        ?: error(tr("err_read_source"))
-                    sourcePath = "/proc/self/fd/${directSourcePfd!!.fd}"
-                    if (directOutputMode) {
-                        directTargetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
-                            ?: error(tr("err_create_output_file"))
-                        directOutputPfd = contentResolver.openFileDescriptor(directTargetFile!!.uri, "rwt")
-                            ?: error(tr("err_write_output"))
-                        directTargetPath = "/proc/self/fd/${directOutputPfd!!.fd}"
-                        outputPath = directTargetPath!!
-                    } else {
-                        generatedOutput = File(getExternalFilesDir("converter-work") ?: cacheDir, "output-$stamp")
-                        outputPath = generatedOutput!!.absolutePath
-                    }
-                } else if (directTreeSourceMode) {
+                if (targetFormat == "folder") {
+                    val workDirs = getExternalFilesDirs("converter-work").filterNotNull()
+                    val workDir = workDirs.maxByOrNull {
+                        runCatching { StatFs(it.absolutePath).availableBytes }.getOrDefault(0L)
+                    } ?: File(cacheDir, "converter-work")
+                    if (!workDir.exists() && !workDir.mkdirs()) error(tr("err_work_dir"))
+                    generatedOutput = File(workDir, "output-$stamp")
+                }
+                if (sourceIsDirectory) {
                     val workRoot = File(cacheDir, "converter-links-$stamp")
                     if (!workRoot.mkdirs()) error(tr("err_work_dir"))
                     stagedSource = workRoot
@@ -1275,47 +1269,21 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                         ?: error(tr("err_open_source_folder"))
                     createDescriptorTree(tree, workRoot, directTreePfds)
                     if (workRoot.listFiles().isNullOrEmpty()) error(tr("err_empty_source"))
-                    if (directOutputMode) {
-                        directTargetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
-                            ?: error(tr("err_create_output_file"))
-                        directOutputPfd = contentResolver.openFileDescriptor(directTargetFile!!.uri, "rwt")
-                            ?: error(tr("err_write_output"))
-                        outputPath = "/proc/self/fd/${directOutputPfd!!.fd}"
-                    } else {
-                        generatedOutput = File(getExternalFilesDir("converter-work") ?: cacheDir, "output-$stamp")
-                        outputPath = generatedOutput!!.absolutePath
-                    }
                     sourcePath = workRoot.absolutePath
                 } else {
-                    val sourceBytes = estimateSourceBytes(selectedSource, sourceIsDirectory)
-                    val required = if (sourceBytes > 0L) sourceBytes.coerceAtMost((Long.MAX_VALUE - 512L * 1024L * 1024L) / 3L) * 3L + 512L * 1024L * 1024L else 0L
-                    val workDirs = getExternalFilesDirs("converter-work").filterNotNull()
-                    val removable = workDirs.drop(1).maxByOrNull { runCatching { StatFs(it.absolutePath).availableBytes }.getOrDefault(0L) }
-                    val primary = workDirs.firstOrNull()
-                    val candidates = listOfNotNull(removable, primary)
-                    val workDir = candidates.firstOrNull { required == 0L || runCatching { StatFs(it.absolutePath).availableBytes >= required }.getOrDefault(false) }
-                        ?: candidates.maxByOrNull { runCatching { StatFs(it.absolutePath).availableBytes }.getOrDefault(0L) }
-                        ?: File(cacheDir, "converter-work")
-                    val available = runCatching { StatFs(workDir.absolutePath).availableBytes }.getOrDefault(0L)
-                    if (required > 0L && available < required) error("Espace insuffisant : environ ${fmt(required)} libres nécessaires, ${fmt(available)} disponibles.")
-                    if (!workDir.exists() && !workDir.mkdirs()) error(tr("err_work_dir"))
-                    val extension = sourceName.substringAfterLast('.', "bin").lowercase(Locale.ROOT)
-                        .takeIf { !sourceIsDirectory && it.matches(Regex("[a-z0-9]{1,8}")) } ?: "bin"
-                    stagedSource = if (sourceIsDirectory) File(workDir, "source-$stamp") else File(workDir, "source-$stamp.$extension")
-                    if (sourceIsDirectory) {
-                        val tree = DocumentFile.fromTreeUri(this, selectedSource) ?: error(tr("err_open_source_folder"))
-                        copyDocumentTree(tree, stagedSource!!)
-                        if (stagedSource!!.listFiles().isNullOrEmpty()) error(tr("err_empty_source"))
-                    } else {
-                        contentResolver.openInputStream(selectedSource)?.use { input ->
-                            FileOutputStream(stagedSource!!).buffered(1024 * 1024).use { output -> copyCancellable(input, output) }
-                        } ?: error(tr("err_read_source"))
-                    }
-                    generatedOutput = if (targetFormat == "folder") File(workDir, "output-$stamp") else File(workDir, "output-$stamp$extensionOut")
-                    sourcePath = stagedSource!!.absolutePath
+                    directSourcePfd = contentResolver.openFileDescriptor(selectedSource, "r")
+                        ?: error(tr("err_read_source"))
+                    sourcePath = "/proc/self/fd/${directSourcePfd!!.fd}"
+                }
+                if (directOutputMode) {
+                    directTargetFile = destinationRoot.createFile("application/octet-stream", uniqueName(destinationRoot, outputName))
+                        ?: error(tr("err_create_output_file"))
+                    directOutputPfd = contentResolver.openFileDescriptor(directTargetFile!!.uri, "rwt")
+                        ?: error(tr("err_write_output"))
+                    outputPath = "/proc/self/fd/${directOutputPfd!!.fd}"
+                } else {
                     outputPath = generatedOutput!!.absolutePath
                 }
-
                 runOnUiThread {
                     statusLabel.text = tr("converting")
                     (this as? MainActivity)?.updateConverterProgressNotification(tr("converting"), 0)

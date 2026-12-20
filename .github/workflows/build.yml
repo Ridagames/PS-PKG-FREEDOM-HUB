@@ -258,13 +258,13 @@ jobs:
           s = s.replace(marker, marker + adapters, 1)
 
           old = '''    if crate::remote::is_remote(out) {
-              return Err(preflight_failed(vec![
-                  "a PS4 package is written on this device".into(),
-              ]));
-          }
-          ctx.progress("preflight", 1, 1);'''
+                  return Err(preflight_failed(vec![
+                      "a PS4 package is written on this device".into(),
+                  ]));
+              }
+              ctx.progress("preflight", 1, 1);'''
           new = '''    let remote_out = crate::remote::is_remote(out);
-          ctx.progress("preflight", 1, 1);'''
+              ctx.progress("preflight", 1, 1);'''
           if old not in s: raise SystemExit("PS4 local-only refusal not found")
           s = s.replace(old, new, 1)
 
@@ -315,30 +315,30 @@ jobs:
           s = s[:start] + replacement + s[end:]
 
           old = '''        if let Some(backup) = part.replace(out)? {
-                  ctx.log(format!(
-                      "in place: the original package is still at {}; delete it once the new one works",
-                      backup.display()
-                  ));
-              }
-              checks.push(format!("replaced {} with the verified copy", out.display()));
-          } else {
-              part.publish(out)?;
-              checks.push(format!("published {}", out.display()));
-          }'''
+                      ctx.log(format!(
+                          "in place: the original package is still at {}; delete it once the new one works",
+                          backup.display()
+                      ));
+                  }
+                  checks.push(format!("replaced {} with the verified copy", out.display()));
+              } else {
+                  part.publish(out)?;
+                  checks.push(format!("published {}", out.display()));
+              }'''
           new = '''        let Ps4Part::Local(part) = part else {
-                  anyhow::bail!("a remote PS4 package cannot be replaced in place");
-              };
-              if let Some(backup) = part.replace(out)? {
-                  ctx.log(format!(
-                      "in place: the original package is still at {}; delete it once the new one works",
-                      backup.display()
-                  ));
-              }
-              checks.push(format!("replaced {} with the verified copy", out.display()));
-          } else {
-              part.publish(out)?;
-              checks.push(format!("published {}", out.display()));
-          }'''
+                      anyhow::bail!("a remote PS4 package cannot be replaced in place");
+                  };
+                  if let Some(backup) = part.replace(out)? {
+                      ctx.log(format!(
+                          "in place: the original package is still at {}; delete it once the new one works",
+                          backup.display()
+                      ));
+                  }
+                  checks.push(format!("replaced {} with the verified copy", out.display()));
+              } else {
+                  part.publish(out)?;
+                  checks.push(format!("published {}", out.display()));
+              }'''
           if old not in s: raise SystemExit("PS4 publish block not found")
           s = s.replace(old, new, 1)
           ps4.write_text(s)

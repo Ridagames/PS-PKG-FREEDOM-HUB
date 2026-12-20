@@ -1,6 +1,7 @@
 package com.venice.pkgmerger
 
 import android.app.Activity
+import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -61,6 +62,8 @@ class ConverterActivity : Activity() {
     private lateinit var rootFrame: FrameLayout
     private lateinit var sourceLabel: TextView
     private lateinit var sourceCover: ImageView
+    private lateinit var sourceCoverFrame: FrameLayout
+    private var coverGlowAnimator: ValueAnimator? = null
     private var selectedSourceIsPkg = false
     private lateinit var destinationLabel: TextView
     private lateinit var formatLabel: TextView
@@ -149,8 +152,28 @@ class ConverterActivity : Activity() {
         sourceCard.addView(chooseFolderButton, lp())
         sourceLabel = bodyText("Aucune source sélectionnée")
         sourceCard.addView(sourceLabel)
-        sourceCover = ImageView(this).apply { visibility = View.GONE; scaleType = ImageView.ScaleType.CENTER_CROP; background = GradientDrawable().apply { setColor(Color.rgb(32, 36, 44)); cornerRadius = dp(8).toFloat() } }
-        sourceCard.addView(sourceCover, LinearLayout.LayoutParams(dp(112), dp(112)).apply { topMargin = dp(8) })
+        sourceCoverFrame = FrameLayout(this).apply {
+            visibility = View.GONE
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = GradientDrawable().apply {
+                setColor(theme.card)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(2), Color.parseColor(theme.border))
+            }
+            elevation = dp(5).toFloat()
+        }
+        sourceCover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = dp(9).toFloat()
+            }
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        sourceCoverFrame.addView(sourceCover, FrameLayout.LayoutParams(dp(96), dp(96), Gravity.CENTER))
+        sourceCard.addView(sourceCoverFrame, LinearLayout.LayoutParams(dp(102), dp(102)).apply { topMargin = dp(8) })
+        startCoverGlow()
 
         addSection(root, "2. FORMAT DE SORTIE")
         val formatCard = createCard(root)
@@ -191,6 +214,23 @@ class ConverterActivity : Activity() {
             setPadding(dp(2), dp(12), dp(2), dp(8))
         })
         setContentView(rootFrame)
+    }
+
+    private fun startCoverGlow() {
+        val base = Color.parseColor(theme.border)
+        val bright = Color.WHITE
+        coverGlowAnimator?.cancel()
+        coverGlowAnimator = ValueAnimator.ofArgb(base, bright).apply {
+            duration = 950L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { animator ->
+                val color = animator.animatedValue as Int
+                (sourceCoverFrame.background as? GradientDrawable)?.setStroke(dp(2), color)
+                sourceCoverFrame.invalidate()
+            }
+            start()
+        }
     }
 
     private fun toast(message: String) {
@@ -612,15 +652,13 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 chooseDestinationButton.isEnabled = true
                 chooseDestinationButton.alpha = 1f
                 sourceCover.setImageDrawable(null)
-                sourceCover.visibility = View.VISIBLE
-                sourceCover.setBackgroundColor(Color.rgb(32, 36, 44))
+                sourceCoverFrame.visibility = View.VISIBLE
                 statusLabel.text = "Source prête. Lecture de la jaquette…"
                 worker.execute {
                     val bitmap = extractPkgIcon(uri)
                     runOnUiThread {
                         if (sourceUri == uri && bitmap != null) {
                             sourceCover.setImageBitmap(bitmap)
-                            sourceCover.background = null
                             statusLabel.text = "PKG sélectionné • jaquette détectée."
                         } else if (sourceUri == uri) statusLabel.text = "PKG sélectionné • aucune jaquette intégrée détectée."
                     }
@@ -634,7 +672,7 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 sourceName = DocumentFile.fromTreeUri(this, uri)?.name ?: "Dossier source"
                 selectedSourceIsPkg = false
-                sourceCover.visibility = View.VISIBLE
+                sourceCoverFrame.visibility = View.VISIBLE
                 sourceCover.setImageDrawable(null)
                 sourceLabel.text = "Dossier complet : $sourceName"
                 chooseDestinationButton.isEnabled = true
@@ -645,10 +683,9 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
                     runOnUiThread {
                         if (sourceUri == uri && bitmap != null) {
                             sourceCover.setImageBitmap(bitmap)
-                            sourceCover.background = null
                             statusLabel.text = "Jaquette du dump détectée."
                         } else if (sourceUri == uri) {
-                            sourceCover.visibility = View.GONE
+                            sourceCoverFrame.visibility = View.GONE
                             statusLabel.text = "Dossier source prêt. Aucune jaquette trouvée."
                         }
                     }
@@ -857,6 +894,8 @@ private fun extractPkgIcon(u: Uri): Bitmap? {
 
     override fun onDestroy() {
         worker.shutdownNow()
+        coverGlowAnimator?.cancel()
+        coverGlowAnimator = null
         runCatching { clickPlayer?.release() }
         clickPlayer = null
         super.onDestroy()

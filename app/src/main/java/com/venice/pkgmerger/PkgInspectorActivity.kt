@@ -49,6 +49,7 @@ class PkgInspectorActivity : Activity() {
     private lateinit var coverImage: ImageView
     private var coverGlowAnimator: ValueAnimator? = null
     private lateinit var tree: LinearLayout
+    private lateinit var treeStatus: TextView
     private var inspection: DumpForgeInfo? = null
     private var selectedUri: Uri? = null
     private var selectedExtension: String = "pkg"
@@ -144,6 +145,11 @@ class PkgInspectorActivity : Activity() {
             })
         }
         treeCard.addView(searchField,LinearLayout.LayoutParams(-1,dp(42)))
+        treeStatus=TextView(this).apply {
+            text="Aucun package chargé"; textSize=10.5f; setTextColor(cfg.fourth)
+            setPadding(dp(4),dp(7),dp(4),dp(2))
+        }
+        treeCard.addView(treeStatus,LinearLayout.LayoutParams(-1,-2))
         tree=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(8),0,0) }
         treeCard.addView(tree)
         column.addView(treeCard,cardLp())
@@ -448,6 +454,12 @@ class PkgInspectorActivity : Activity() {
                 indexedExecutables=result.files.filter { isExecutableFile(it.path) }
                 treeEntries=index?.first.orEmpty()
                 childrenByParent=index?.second.orEmpty()
+                val indexedFiles=treeEntries.count { !it.directory }
+                val indexedDirs=treeEntries.count { it.directory }
+                val sourceFiles=result.files.size
+                val duplicateCount=(sourceFiles-indexedFiles).coerceAtLeast(0)
+                treeStatus.text="INDEX DUMP FORGE  •  $sourceFiles entrées source  •  $indexedFiles fichiers uniques  •  $indexedDirs dossiers"+
+                    if(duplicateCount>0) "  •  $duplicateCount chemin(s) fusionné(s)" else ""
                 expanded.clear()
                 metadata.text=styledInfo(buildString {
                     append("FICHIER : ").append(name)

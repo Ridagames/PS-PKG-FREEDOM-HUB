@@ -1370,7 +1370,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 title = tr("menu_options"),
                 mode = if (appMode == "MERGE") tr("mode_split") else tr("mode_merge"),
                 converter = tr("menu_converter"),
-                inspector = "🔍 PKG Inspector",
+                inspector = "🔍 Pkg Inspector",
                 universe = tr("menu_universe"),
                 language = tr("menu_lang"),
                 updates = tr("menu_update"),

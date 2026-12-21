@@ -377,8 +377,8 @@ open class ConverterActivity : Activity() {
         sourceCoverFrame.addView(sourceCover, FrameLayout.LayoutParams(dp(96), dp(96), Gravity.CENTER))
         sourceDetailsRow.addView(sourceCoverFrame, LinearLayout.LayoutParams(dp(102), dp(102)))
         sourceInfoLabel = bodyText("").apply {
-            typeface = Typeface.MONOSPACE
-            textSize = 10f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textSize = 11f
             setPadding(dp(10), 0, dp(4), 0)
         }
         sourceDetailsRow.addView(sourceInfoLabel, LinearLayout.LayoutParams(0, -2, 1f))
@@ -826,9 +826,11 @@ open class ConverterActivity : Activity() {
 
     private fun bodyText(value: String) = TextView(this).apply {
         text = value
-        textSize = 11f
+        textSize = 12f
         setTextColor(theme.dim)
-        typeface = Typeface.MONOSPACE
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        letterSpacing = .01f
+        setLineSpacing(dp(3).toFloat(), 1.03f)
         setPadding(0, dp(7), 0, dp(4))
     }
 

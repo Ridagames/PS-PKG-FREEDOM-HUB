@@ -3514,8 +3514,8 @@ jobs:
                   val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
                   selectedUri=uri
                   selectedExtension=ext
-                  if(ext !in setOf("pkg","exfat","ffpkg","ffpfs","ffpfsc")) {
-                      Toast.makeText(this,"Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG, FFPFS et FFPFSC.",Toast.LENGTH_LONG).show()
+                  if(ext !in setOf("pkg","exfat","ffpkg","ffpfs")) {
+                      Toast.makeText(this,"Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS.",Toast.LENGTH_LONG).show()
                       return
                   }
                   metadata.text="Analyse du package…\nLecture des index internes, sans extraction."

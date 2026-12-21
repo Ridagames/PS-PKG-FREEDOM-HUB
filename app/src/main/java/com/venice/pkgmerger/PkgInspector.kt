@@ -96,6 +96,7 @@ internal object PkgInspector {
                     productId.startsWith("BLES") || productId.startsWith("BLUS") ||
                         productId.startsWith("BLJM") || productId.startsWith("BLAS") ||
                         productId.startsWith("BCES") || productId.startsWith("BCUS") ||
+                        productId.startsWith("BCJS") || productId.startsWith("BLKS") ||
                         productId.startsWith("NPEA") || productId.startsWith("NPEB") ||
                         productId.startsWith("NPEJ") || productId.startsWith("NPJA") ||
                         productId.startsWith("NPUB") || productId.startsWith("NPUA") -> "PS3"
@@ -107,9 +108,10 @@ internal object PkgInspector {
                         productId.startsWith("NPEA") || productId.startsWith("NPEB") -> "Europe"
                     productId.startsWith("BLUS") || productId.startsWith("BCUS") ||
                         productId.startsWith("NPUB") -> "États-Unis"
-                    productId.startsWith("BLJM") || productId.startsWith("NPJA") ||
-                        productId.startsWith("NPEJ") -> "Japon"
-                    productId.startsWith("BLAS") || productId.startsWith("NPUA") -> "Asie"
+                    productId.startsWith("BLJM") || productId.startsWith("BCJS") ||
+                        productId.startsWith("NPJA") || productId.startsWith("NPEJ") -> "Japon"
+                    productId.startsWith("BLAS") || productId.startsWith("BLKS") ||
+                        productId.startsWith("NPUA") -> "Asie"
                     regionPrefix in setOf("EP", "BP", "EU") -> "Europe"
                     regionPrefix in setOf("UP", "US") -> "États-Unis"
                     regionPrefix == "HP" -> "Asie"

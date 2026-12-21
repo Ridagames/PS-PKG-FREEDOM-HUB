@@ -3716,7 +3716,7 @@ jobs:
                                               append("\nTaille données principales : 0x").append(beU32(0x1C).toString(16).uppercase())
                                               append("\nBody offset : 0x").append(beU64(0x20).toString(16).uppercase())
                                               append("\nBody size : 0x").append(beU64(0x28).toString(16).uppercase())
-                                              append("\nMandatory size : 0x").append(beU64(0x30).toString(16).uppercase())
+                                              append("\nChamp 0x30 (non documenté) : 0x").append(beU64(0x30).toString(16).uppercase())
                                               append("\nPromote size : 0x").append(beU32(0x7C).toString(16).uppercase())
                                               append("\nVersion date : 0x").append(beU32(0x80).toString(16).uppercase())
                                               append("\nVersion hash : 0x").append(beU32(0x84).toString(16).uppercase())
@@ -3769,8 +3769,8 @@ jobs:
                                                           0x1280L to "icon0.dds", 0x12A0L to "pic0.dds", 0x12C0L to "pic1.dds",
                                                           0x2000L to "param.json", 0x2010L to "playgo-hash-table.dat",
                                                           0x2011L to "playgo-ficm.dat", 0x2060L to "pic2.dds",
-                                                          0x400L to "license.dat", 0x401L to "license.info",
-                                                          0x402L to "nptitle.dat"
+                                                          0x2000L to "param.json", 0x2010L to "playgo-hash-table.dat",
+                                                          0x2011L to "playgo-ficm.dat"
                                                       )
                                                       append("\n\nTABLE DES ENTRÉES CNT (").append(rows.size).append(")")
                                                       rows.forEach { row ->
@@ -3779,7 +3779,7 @@ jobs:
                                                                   val begin = row.nameOffset.toInt()
                                                                   val scanEnd = minOf(bytes.size, begin + 2048)
                                                                   val finish = (begin until scanEnd).firstOrNull { bytes[it].toInt() == 0 } ?: scanEnd
-                                                                  if (finish > begin) bytes.copyOfRange(begin, finish).toString(Charsets.US_ASCII) else ""
+                                                                  if (finish > begin) bytes.copyOfRange(begin, finish).toString(Charsets.UTF_8) else ""
                                                               } else ""
                                                           }.orEmpty().ifBlank { knownPs5Names[row.id] ?: "entry_0x%08X.bin".format(row.id) }
                                                           append("\n\n").append(name)

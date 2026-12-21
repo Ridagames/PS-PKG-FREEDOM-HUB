@@ -174,7 +174,26 @@ class PkgInspectorActivity : Activity() {
                     append("EN-TÊTE DU CONTENEUR\n")
                     append("Signature : ").append(magic).append('\n')
                     append("Taille lue : ").append(header.size).append(" octets\n\n")
-                    if (magic == "\u007fFIH" && header.size >= 0x60) {
+                    val exfatSignature = header.size >= 8 &&
+                        header.copyOfRange(3, 8).toString(Charsets.US_ASCII) == "EXFAT"
+                    val pfsSignature = header.size >= 16 &&
+                        ByteBuffer.wrap(header, 8, 8).order(ByteOrder.LITTLE_ENDIAN).long == 20130315L
+                    val ufsMagicBytes = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0x10_55CL, 4)
+                    val ufs2Signature = ufsMagicBytes?.size == 4 &&
+                        ByteBuffer.wrap(ufsMagicBytes).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL == 0x19540119L
+                    if (exfatSignature) {
+                        append("FORMAT EXFAT\n")
+                        append("Signature EXFAT détectée à l'offset 0x03.\n")
+                        append("Le conteneur est identifié ; le décodage du volume et de sa table de fichiers reste distinct de l'en-tête.")
+                    } else if (pfsSignature) {
+                        append("FORMAT PFS PS5\n")
+                        append("Signature PFS détectée à l'offset 0x08 (magic 20130315).\n")
+                        append("Image PFS reconnue ; aucune structure interne n'est interprétée ici sans son lecteur dédié.")
+                    } else if (ufs2Signature) {
+                        append("FORMAT UFS2\n")
+                        append("Magic UFS2 détectée à l'offset 0x1055C.\n")
+                        append("Système de fichiers reconnu ; le décodage du superblock et des extents reste séparé.")
+                    } else if (magic == "\u007fFIH" && header.size >= 0x60) {
                         fun u64(offset: Int): ULong = ByteBuffer.wrap(header, offset, 8)
                             .order(ByteOrder.LITTLE_ENDIAN).long.toULong()
                         val signed = header[0x05].toInt() and 255

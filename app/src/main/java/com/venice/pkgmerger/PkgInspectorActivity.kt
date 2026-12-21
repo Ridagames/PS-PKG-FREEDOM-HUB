@@ -18,6 +18,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /** Explorateur en lecture seule : l'index du package est parcouru sans extraction complète. */

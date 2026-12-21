@@ -1,5 +1,5 @@
 use jni::objects::{GlobalRef, JObject, JByteArray, JString, JValue};
-use jni::sys::{jlong, jstring};
+use jni::sys::{jbyteArray, jint, jlong, jstring};
 use jni::JNIEnv;
 use ps5_dump_forge_core::{ConvertRequest, Event, Jobs};
 use serde_json::json;
@@ -346,6 +346,26 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_inspectRemote(
     into_java_string(&mut env, message)
 }
 
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_readFileRange(
+    mut env: JNIEnv, _object: JObject, source: JString, adapter: JObject,
+    internal_path: JString, offset: jlong, length: jint,
+) -> jbyteArray {
+    let source: String = match env.get_string(&source) { Ok(v) => v.into(), Err(_) => return std::ptr::null_mut() };
+    let internal_path: String = match env.get_string(&internal_path) { Ok(v) => v.into(), Err(_) => return std::ptr::null_mut() };
+    if offset < 0 || length < 0 || length as usize > 4 * 1024 * 1024 { return std::ptr::null_mut(); }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vm = env.get_java_vm().map_err(|e| e.to_string())?;
+        let global_adapter = env.new_global_ref(&adapter).map_err(|e| e.to_string())?;
+        remote::set(Arc::new(AndroidSafRemote { vm, adapter: global_adapter }));
+        ps5_dump_forge_core::read_file_range(Path::new(&source), &internal_path, offset as u64, length as usize)
+            .map_err(|e| format!("Lecture du fichier interne impossible : {e}"))
+    }));
+    match result {
+        Ok(Ok(bytes)) => env.byte_array_from_slice(&bytes).map(|v| v.into_raw()).unwrap_or(std::ptr::null_mut()),
+        _ => std::ptr::null_mut(),
+    }
+}
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_extractCover(
     mut env: JNIEnv, _object: JObject, source: JString, adapter: JObject,

@@ -1016,9 +1016,10 @@ class PkgInspectorActivity : Activity() {
         val uri=selectedUri ?: return
         val ext=path.substringAfterLast('.',"").lowercase(Locale.ROOT)
         val image=ext in setOf("png","jpg","jpeg","webp","bmp")
-        val textFile=ext in setOf("txt","json","xml","ini","cfg","log","md","yml","yaml")
+        val isJson=ext=="json"
+        val textFile=ext in setOf("txt","xml","ini","cfg","log","md","yml","yaml")
         val isSfo=path.substringAfterLast('/').equals("param.sfo",true)
-        val limit=if(image) 4*1024*1024 else if(textFile || isSfo) 64*1024 else 512
+        val limit=if(image) 4*1024*1024 else if(isJson) 1024*1024 else if(textFile || isSfo) 64*1024 else 512
         val count=minOf(fileSize,limit.toLong()).toInt()
         val loading=AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setMessage("Lecture du fichier interne…").create()
         loading.show()
@@ -1037,6 +1038,9 @@ class PkgInspectorActivity : Activity() {
                     }
                 } else if(isSfo) {
                     showTextPreview(path,parseSfo(bytes) ?: "PARAM.SFO invalide ou non reconnu.")
+                } else if(isJson) {
+                    val content=bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
+                    showJsonTree(path,content,fileSize>bytes.size)
                 } else if(textFile) {
                     val content=bytes.toString(Charsets.UTF_8).replace("\u0000","")
                     showTextPreview(path,content + if(fileSize>bytes.size) "\n… aperçu limité à ${bytes.size} octets" else "")
@@ -1048,6 +1052,61 @@ class PkgInspectorActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun showJsonTree(title:String, json:String, truncated:Boolean) {
+        val rootValue=try { org.json.JSONTokener(json).nextValue() } catch (_:Exception) {
+            showTextPreview(title,"JSON invalide ou incomplet.")
+            return
+        }
+        val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(8),dp(8),dp(8),dp(8)) }
+        val scroll=ScrollView(this).apply { addView(content); isFillViewport=false }
+        var rendered=0
+        fun addNode(parent:LinearLayout,name:String,value:Any?,depth:Int) {
+            if(rendered>=10000) return
+            rendered++
+            val isObject=value is JSONObject
+            val isArray=value is org.json.JSONArray
+            val container=isObject || isArray
+            val count=when(value) { is JSONObject -> value.length(); is org.json.JSONArray -> value.length(); else -> 0 }
+            val row=TextView(this).apply {
+                text=(if(container) "▶ " else "• ")+name+(if(container) "  ("+count+")" else " : "+when(value) {
+                    null,JSONObject.NULL -> "null"
+                    is String -> value
+                    else -> value.toString()
+                })
+                textSize=13f
+                setTextColor(if(container) Color.rgb(125,190,255) else Color.WHITE)
+                setPadding(dp(8+depth*14),dp(7),dp(6),dp(7))
+                setBackgroundColor(if(depth%2==0) Color.rgb(30,41,59) else Color.rgb(22,33,50))
+            }
+            parent.addView(row,LinearLayout.LayoutParams(-1,-2))
+            if(!container) return
+            val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; visibility=View.GONE }
+            parent.addView(children,LinearLayout.LayoutParams(-1,-2))
+            var opened=false
+            row.setOnClickListener {
+                opened=!opened
+                children.visibility=if(opened) View.VISIBLE else View.GONE
+                row.text=(if(opened) "▼ " else "▶ ")+name+"  ("+count+")"
+                if(opened && children.childCount==0) {
+                    when(value) {
+                        is JSONObject -> {
+                            val iterator=value.keys()
+                            while(iterator.hasNext() && rendered<10000) {
+                                val key=iterator.next()
+                                addNode(children,key,value.opt(key),depth+1)
+                            }
+                        }
+                        is org.json.JSONArray -> for(i in 0 until minOf(value.length(),10000-rendered)) addNode(children,"[$i]",value.opt(i),depth+1)
+                    }
+                    if(rendered>=10000) children.addView(TextView(this).apply { text="… limite d’affichage atteinte"; setTextColor(Color.LTGRAY); setPadding(dp(12),dp(8),dp(8),dp(8)) })
+                }
+            }
+        }
+        addNode(content,"racine",rootValue,0)
+        if(truncated) content.addView(TextView(this).apply { text="Aperçu limité : le fichier dépasse 1 Mio."; setTextColor(Color.YELLOW); setPadding(dp(8),dp(10),dp(8),dp(8)) })
+        AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Fermer",null).show()
     }
 
     private fun parseSfo(bytes:ByteArray):String? {

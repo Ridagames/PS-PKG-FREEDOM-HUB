@@ -4467,7 +4467,11 @@ jobs:
                   val isJson=ext=="json"
                   val textFile=ext in setOf("txt","xml","ini","cfg","log","md","yml","yaml")
                   val isSfo=path.substringAfterLast('/').equals("param.sfo",true)
-                  val limit=if(image) 4*1024*1024 else if(isJson) 1024*1024 else if(textFile || isSfo) 64*1024 else 512
+                  if(textFile) {
+                      showTextFileViewer(path,fileSize)
+                      return
+                  }
+                  val limit=if(image) 4*1024*1024 else if(isJson) 1024*1024 else if(isSfo) 64*1024 else 512
                   val count=minOf(fileSize,limit.toLong()).toInt()
                   val loading=AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setMessage("Lecture du fichier interne…").create()
                   loading.show()
@@ -4489,8 +4493,6 @@ jobs:
                           } else if(isJson) {
                               val content=bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
                               showJsonTree(path,content,fileSize>bytes.size)
-                          } else if(textFile) {
-                              showTextFileViewer(path,fileSize)
                           } else {
                               showHexViewer(path,fileSize)
                           }

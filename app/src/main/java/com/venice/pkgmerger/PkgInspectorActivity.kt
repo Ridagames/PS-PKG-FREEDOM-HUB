@@ -239,8 +239,9 @@ class PkgInspectorActivity : Activity() {
                             val fatEnd = fatOffset + fatLength
                             val fatCapacityBytes = fatLength * sectorSize
                             val requiredFatBytes = (clusterCount + 2L) * 4L
-                            val volumeBytes = volumeLength * sectorSize
-                            append("Signature boot 0xAA55 : ").append(if (bootSignatureValid) "valide" else "absente").append('\\n')
+                            val volumeBytes = if (sectorSize > 0L && volumeLength <= Long.MAX_VALUE.toULong() / sectorSize.toULong())
+                                (volumeLength * sectorSize.toULong()).toLong() else -1L
+                            append("Signature boot 0xAA55 : ").append(if (bootSignatureValid) "valide" else "absente").append('\n')
                             append("Contrôle géométrie : ").append(when {
                                 sectorSize == 0L || clusterSize == 0L -> "shifts invalides"
                                 !bootSignatureValid -> "signature de démarrage invalide"
@@ -248,7 +249,8 @@ class PkgInspectorActivity : Activity() {
                                 fatEnd < fatOffset || fatEnd > volumeLength -> "FAT hors volume"
                                 fatCapacityBytes < requiredFatBytes -> "FAT trop petite pour les clusters déclarés"
                                 heapOffset >= volumeLength -> "cluster heap hors volume"
-                                volumeBytes > 0L && sourceLengthForProbe > 0L && volumeBytes > sourceLengthForProbe -> "volume déclaré plus grand que le fichier source"
+                                volumeBytes < 0L -> "taille de volume hors limites numériques"
+                                sourceLengthForProbe > 0L && volumeBytes > sourceLengthForProbe -> "volume déclaré plus grand que le fichier source"
                                 else -> "champs de base cohérents"
                             })
                             append("\nNote : si le volume commence dans une partition, son secteur de démarrage peut être décalé ; l'indexeur natif reste la référence pour l'arborescence.")

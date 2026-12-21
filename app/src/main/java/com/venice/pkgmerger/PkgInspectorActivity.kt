@@ -275,8 +275,8 @@ class PkgInspectorActivity : Activity() {
                             }
                         } else append("\n\nOffset CNT invalide : lecture refusée.")
                     } else if (magic == "\u007fCNT") {
-                        val ps4Header = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 0x1100)
-                        if (ps4Header == null || ps4Header.size < 0x1000) {
+                        val ps4Header = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 0x5A0)
+                        if (ps4Header == null || ps4Header.size < 0x5A0) {
                             append("FORMAT PS4 CNT\nLecture de l'en-tête étendu impossible ou incomplète.")
                         } else {
                             fun u16(p: Int) = ByteBuffer.wrap(ps4Header, p, 2).order(ByteOrder.BIG_ENDIAN).short.toInt() and 0xFFFF
@@ -349,7 +349,6 @@ class PkgInspectorActivity : Activity() {
                             append("Digest table entries #2 : ").append(hex(0x120, 32)).append('\n')
                             append("Digest table : ").append(hex(0x140, 32)).append('\n')
                             append("Body digest : ").append(hex(0x160, 32)).append('\n')
-                            append("Package digest : ").append(hex(0xFE0, 32)).append('\n')
                             val tableLength = count * 0x20L
                             if (count >= 1L && count <= 0x10000L && tableOffset >= 0x5A0L &&
                                 tableLength <= 4L * 1024 * 1024 && tableOffset + tableLength <= Long.MAX_VALUE) {
@@ -382,7 +381,8 @@ class PkgInspectorActivity : Activity() {
                                         val resolvedName = names?.let { bytes ->
                                             if (row.nameOffset < bytes.size.toLong() && row.nameOffset <= Int.MAX_VALUE.toLong()) {
                                                 val begin = row.nameOffset.toInt()
-                                                val finish = (begin until bytes.size).firstOrNull { bytes[it].toInt() == 0 } ?: bytes.size
+                                                val scanEnd = minOf(bytes.size, begin + 2048)
+                                                val finish = (begin until scanEnd).firstOrNull { bytes[it].toInt() == 0 } ?: scanEnd
                                                 if (finish > begin) bytes.copyOfRange(begin, finish).toString(Charsets.US_ASCII) else ""
                                             } else ""
                                         }.orEmpty()
@@ -402,7 +402,7 @@ class PkgInspectorActivity : Activity() {
                                     }
                                 } else append("\n\nTable d'entrées inaccessible ou incomplète.")
                             } else append("\n\nTable d'entrées hors limites ou trop volumineuse : lecture refusée.")
-                            append("\n\nEn-tête PS4 brut (0x1100 octets) :")
+                            append("\n\nEn-tête PS4 brut (0x5A0 octets) :")
                             var rawPos = 0
                             while (rawPos < ps4Header.size) {
                                 val limit = minOf(rawPos + 16, ps4Header.size)

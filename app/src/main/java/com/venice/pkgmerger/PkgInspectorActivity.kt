@@ -7,6 +7,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -95,7 +99,7 @@ class PkgInspectorActivity : Activity() {
         val infoCard=hubCard()
         metadata=TextView(this).apply {
             text=tr("select_hint"); textSize=12f; setTextColor(cfg.fourth)
-            typeface=Typeface.MONOSPACE; setPadding(dp(10),dp(10),dp(10),dp(10))
+            typeface=Typeface.create("sans-serif",Typeface.NORMAL); letterSpacing=.015f; setLineSpacing(dp(3).toFloat(),1.04f); setPadding(dp(10),dp(10),dp(10),dp(10))
         }
         infoCard.addView(metadata)
         column.addView(infoCard,cardLp())
@@ -229,6 +233,22 @@ class PkgInspectorActivity : Activity() {
             actionStrip.addView(hubButton(label,kind,true,action),LinearLayout.LayoutParams(-2,dp(38)).apply { rightMargin=dp(7) })
         }
     }
+    private fun styledInfo(raw:String):CharSequence {
+        val out=SpannableStringBuilder(raw)
+        val accent=themeColors().second
+        raw.split("\n").forEachIndexed { index,line ->
+            val start=raw.split("\n").take(index).sumOf { it.length+1 }
+            val colon=line.indexOf(':')
+            if(colon>0) {
+                out.setSpan(StyleSpan(Typeface.BOLD),start,start+colon,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(ForegroundColorSpan(accent),start,start+colon,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else if(index==0 && line.isNotBlank()) {
+                out.setSpan(StyleSpan(Typeface.BOLD),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(ForegroundColorSpan(themeColors().third),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        return out
+    }
     private fun styleTree() {
         val p=themeColors()
         metadata.setTextColor(p.fourth)
@@ -334,7 +354,7 @@ class PkgInspectorActivity : Activity() {
             indexedActivities=emptyList()
             indexedExecutables=emptyList()
             tree.removeAllViews()
-            metadata.text="Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS."
+            metadata.text=styledInfo("FORMAT NON PRIS EN CHARGE\nFormats acceptés : PKG, EXFAT, FFPKG et FFPFS.")
             Toast.makeText(this,"Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS.",Toast.LENGTH_LONG).show()
             return
         }
@@ -347,7 +367,7 @@ class PkgInspectorActivity : Activity() {
         indexedTrophies=emptyList()
         indexedActivities=emptyList()
         indexedExecutables=emptyList()
-        metadata.text="Analyse du package…\nLecture des index internes, sans extraction."
+        metadata.text=styledInfo("ANALYSE DU PACKAGE\nLecture des index internes, sans extraction.")
         tree.removeAllViews()
         worker.execute {
             val result=DumpForgeInspector.inspectFile(this,uri,ext)
@@ -359,7 +379,7 @@ class PkgInspectorActivity : Activity() {
                     inspection=null
                     treeEntries=emptyList()
                     childrenByParent=emptyMap()
-                    metadata.text="Inspection impossible : package chiffré, illisible ou non pris en charge."
+                    metadata.text=styledInfo("INSPECTION IMPOSSIBLE\nPackage chiffré, illisible ou non pris en charge.")
                     tree.removeAllViews()
                     return@runOnUiThread
                 }
@@ -370,7 +390,7 @@ class PkgInspectorActivity : Activity() {
                 treeEntries=index?.first.orEmpty()
                 childrenByParent=index?.second.orEmpty()
                 expanded.clear()
-                metadata.text=buildString {
+                metadata.text=styledInfo(buildString {
                     append("FICHIER : ").append(name)
                     append("\nTYPE : ").append(result.kind)
                     append("\nPLATEFORME : ").append(result.platform)
@@ -393,7 +413,7 @@ class PkgInspectorActivity : Activity() {
                     if(classification.isNotBlank()) append("\nPACKAGE : ").append(classification)
                     result.details.forEach { append("\n• ").append(it) }
                     result.findings.forEach { append("\n⚠ ").append(it) }
-                }
+                })
                 renderTree()
             }
         }

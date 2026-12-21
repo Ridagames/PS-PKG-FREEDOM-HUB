@@ -5614,7 +5614,16 @@ jobs:
                               val pair=token.trim().split('=',limit=2)
                               if(pair.size==2 && pair[0].isNotBlank()) pair[0].trim() to pair[1].trim() else null
                           }
-                          fields.forEach { (name,fieldValue) -> out.append(name).append(" : ").append(fieldValue).append('\n') }
+                          fields.forEach { (name,fieldValue) ->
+                              val label=when {
+                                  name.contains("date",true) -> "Date de création"
+                                  name.contains("time",true) -> "Heure de création"
+                                  name.contains("sdk",true) -> "Version SDK"
+                                  name.contains("storage",true) -> "Type de stockage"
+                                  else -> name
+                              }
+                              out.append(label).append(" : ").append(fieldValue).append('\n')
+                          }
                       }
                   }
                   return out.toString().takeIf { it.lines().size>2 }

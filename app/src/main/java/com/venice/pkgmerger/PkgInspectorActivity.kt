@@ -238,7 +238,7 @@ class PkgInspectorActivity : Activity() {
         val p=themeColors()
         HubSharedMenu.showLanguagePicker(this,p.card,p.border,p.third,currentLang) { selected ->
             if(selected!=currentLang) {
-                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).apply()
+                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).putBoolean("reopen_pkg_inspector_after_restart",true).apply()
                 currentLang=selected
                 val msg=when(selected){"en"->"Restart the app to apply the language.";"es"->"Reinicia la aplicación para aplicar el idioma.";"pt"->"Reinicie o aplicativo para aplicar o idioma.";"de"->"Starte die App neu, um die Sprache anzuwenden.";else->"Redémarre l'application pour appliquer la langue."}
                 AlertDialog.Builder(this).setTitle("🌐").setMessage(msg).setNegativeButton(if(selected=="en") "Later" else "Plus tard",null).setPositiveButton(if(selected=="en") "Restart" else "Redémarrer") { _,_ ->

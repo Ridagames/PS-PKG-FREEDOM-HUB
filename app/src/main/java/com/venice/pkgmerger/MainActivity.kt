@@ -2181,17 +2181,20 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
         if (shouldStart) return
         pkgInfoWorker.execute {
+            val header = try { PkgInspector.inspect(applicationContext, uri) } catch (_: Throwable) {
+                PkgInspector.Info(false, "Invalide", "", "Inconnue", 0L)
+            }
             val forge = try { DumpForgeInspector.inspectFile(applicationContext, uri, "pkg") } catch (_: Throwable) { null }
             val result = if (forge != null) {
                 PkgInfo(
-                    forge.platform, true, forge.contentId, forge.region, null,
-                    forge.title, forge.titleId, forge.version, forge.firmware, forge.sdk, forge.details
+                    forge.platform.takeIf { it != "Inconnue" } ?: header.platform,
+                    header.valid || forge.contentId.isNotBlank(),
+                    forge.contentId.ifBlank { header.contentId },
+                    forge.region.takeIf { it != "Inconnue" } ?: header.region,
+                    null, forge.title, forge.titleId, forge.version, forge.firmware, forge.sdk, forge.details
                 )
             } else {
-                val info = try { PkgInspector.inspect(applicationContext, uri) } catch (_: Throwable) {
-                    PkgInspector.Info(false, "Invalide", "", "Inconnue", 0L)
-                }
-                PkgInfo(if (info.valid) info.platform else "Invalide", info.valid, info.contentId, info.region, null)
+                PkgInfo(if (header.valid) header.platform else "Invalide", header.valid, header.contentId, header.region, null)
             }
             synchronized(pkgInfoCache) {
                 pkgInfoCache[key] = result

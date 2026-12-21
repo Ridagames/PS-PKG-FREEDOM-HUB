@@ -10,10 +10,14 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.Gravity
+import android.view.MotionEvent
+import android.graphics.drawable.GradientDrawable
 import android.util.Base64
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
@@ -41,6 +45,12 @@ class PkgInspectorActivity : Activity() {
     private var inspectionGeneration = 0
     private val expanded = mutableSetOf<String>()
     private var filter = ""
+    private var currentTheme = "CLASSIC"
+    private var currentLang = "fr"
+    private lateinit var rootPanel: LinearLayout
+    private lateinit var actionStrip: LinearLayout
+    private lateinit var searchField: EditText
+    private lateinit var titleView: TextView
     private var indexedActivities:List<DumpForgeFile> = emptyList()
     private var indexedExecutables:List<DumpForgeFile> = emptyList()
     private var indexedTrophies:List<DumpForgeFile> = emptyList()
@@ -58,27 +68,192 @@ class PkgInspectorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14)); setBackgroundColor(Color.rgb(15,23,42)) }
-        root.addView(TextView(this).apply { text="🔍  PKG INSPECTOR"; textSize=20f; setTextColor(Color.WHITE); typeface=Typeface.DEFAULT_BOLD })
-        root.addView(Button(this).apply { text="📂 Sélectionner un package"; setOnClickListener { choosePackage() } }, LinearLayout.LayoutParams(-1,dp(46)))
-        metadata = TextView(this).apply { text="Sélectionne un package pour afficher ses informations."; textSize=12f; setTextColor(Color.LTGRAY); setPadding(dp(10),dp(10),dp(10),dp(10)); setBackgroundColor(Color.rgb(30,41,59)) }
-        root.addView(metadata, LinearLayout.LayoutParams(-1,-2))
-        root.addView(Button(this).apply { text="🖼 Artwork / Jaquette"; setOnClickListener { showArtwork() } },LinearLayout.LayoutParams(-1,dp(42)))
-        root.addView(Button(this).apply { text="📋 PARAM.SFO / param.json"; setOnClickListener { showPackageParameters() } },LinearLayout.LayoutParams(-1,dp(42)))
-        root.addView(Button(this).apply { text="📄 Exporter le rapport"; setOnClickListener { requestMetadataReport() } },LinearLayout.LayoutParams(-1,dp(42)))
-        root.addView(Button(this).apply { text="📦 En-tête / Internes"; setOnClickListener { showPackageInternals() } },LinearLayout.LayoutParams(-1,dp(42)))
-        val categories=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        categories.addView(Button(this).apply { text="🏆 Trophées"; setOnClickListener { showTrophies() } },LinearLayout.LayoutParams(0,dp(42),1f))
-        categories.addView(Button(this).apply { text="🎮 Activités"; setOnClickListener { showActivities() } },LinearLayout.LayoutParams(0,dp(42),1f))
-        categories.addView(Button(this).apply { text="⚙ Exécutables"; setOnClickListener { showExecutables() } },LinearLayout.LayoutParams(0,dp(42),1f))
-        root.addView(categories,LinearLayout.LayoutParams(-1,dp(46)))
-        val search = EditText(this).apply { hint="Rechercher un fichier ou dossier…"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); addTextChangedListener(object: android.text.TextWatcher { override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}; override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){ filter=s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty(); renderTree() }; override fun afterTextChanged(s:android.text.Editable?){} }) }
-        root.addView(search, LinearLayout.LayoutParams(-1,dp(48)))
-        val scroll = ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
-        tree = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-        scroll.addView(tree); root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        root.addView(Button(this).apply { text="← Retour au menu"; setOnClickListener { finish() } },LinearLayout.LayoutParams(-1,dp(44)))
-        setContentView(root)
+        val prefs=getSharedPreferences("pkg_prefs", MODE_PRIVATE)
+        currentTheme=if(BuildConfig.FLAVOR=="lite") "CLASSIC" else (prefs.getString("theme","CLASSIC") ?: "CLASSIC")
+        currentLang=prefs.getString("lang","fr") ?: "fr"
+        val cfg=themeColors()
+        window.statusBarColor=cfg.first
+        window.navigationBarColor=cfg.first
+        rootPanel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(14),dp(10),dp(14),dp(10))
+            setBackgroundColor(cfg.first)
+        }
+        val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(4),0,dp(10)) }
+        val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        titleView=TextView(this).apply { text="🔍  PKG INSPECTOR"; textSize=19f; setTextColor(cfg.third); typeface=Typeface.DEFAULT_BOLD }
+        heading.addView(titleView)
+        heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB"; textSize=9f; letterSpacing=.16f; setTextColor(cfg.second) })
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(92),dp(38)))
+        rootPanel.addView(header)
+        val content=ScrollView(this).apply { fillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
+        val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val selectCard=hubCard()
+        selectCard.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(-1,dp(42)))
+        column.addView(selectCard,cardLp())
+        val infoCard=hubCard()
+        metadata=TextView(this).apply {
+            text=tr("select_hint"); textSize=12f; setTextColor(cfg.fourth)
+            typeface=Typeface.MONOSPACE; setPadding(dp(10),dp(10),dp(10),dp(10))
+        }
+        infoCard.addView(metadata)
+        column.addView(infoCard,cardLp())
+        val actionCard=hubCard()
+        actionStrip=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        val horizontal=HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled=false
+            overScrollMode=View.OVER_SCROLL_NEVER
+            addView(actionStrip,HorizontalScrollView.LayoutParams(-2,-2))
+        }
+        actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(52)))
+        rebuildActionStrip()
+        column.addView(actionCard,cardLp())
+        val treeCard=hubCard()
+        treeCard.addView(TextView(this).apply { text="📁  "+tr("tree_title"); textSize=13f; setTextColor(cfg.second); typeface=Typeface.DEFAULT_BOLD; setPadding(0,0,0,dp(8)) })
+        searchField=EditText(this).apply {
+            hint=tr("search"); setSingleLine(true); textSize=13f
+            setTextColor(Color.WHITE); setHintTextColor(cfg.fourth)
+            background=GradientDrawable().apply { setColor(Color.TRANSPARENT); setStroke(dp(1),Color.parseColor(cfg.border)); cornerRadius=dp(6).toFloat() }
+            setPadding(dp(10),0,dp(10),0)
+            addTextChangedListener(object:android.text.TextWatcher {
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){ filter=s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty(); renderTree() }
+                override fun afterTextChanged(s:android.text.Editable?){}
+            })
+        }
+        treeCard.addView(searchField,LinearLayout.LayoutParams(-1,dp(42)))
+        tree=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(8),0,0) }
+        treeCard.addView(tree)
+        column.addView(treeCard,cardLp())
+        content.addView(column)
+        rootPanel.addView(content,LinearLayout.LayoutParams(-1,0,1f))
+        rootPanel.addView(hubButton("←  "+tr("back"),"secondary",false) { finish() },LinearLayout.LayoutParams(-1,dp(40)))
+        setContentView(rootPanel)
+        styleTree()
+    }
+
+    private data class HubPalette(val first:Int,val second:Int,val third:Int,val fourth:Int,val card:Int,val border:String,val primary:String,val secondary:String)
+    private fun themeColors():HubPalette = when(currentTheme) {
+        "FORTNITE" -> HubPalette(Color.rgb(12,8,38),Color.rgb(0,217,255),Color.rgb(255,230,0),Color.rgb(157,178,245),Color.rgb(35,34,83),"#00D9FF","#1E2D6E","#4B1E6E")
+        "GOW" -> HubPalette(Color.rgb(18,10,10),Color.rgb(255,69,0),Color.rgb(255,215,0),Color.rgb(184,134,11),Color.rgb(55,25,22),"#FF4500","#3D1414","#4A3B12")
+        else -> HubPalette(Color.rgb(15,23,42),Color.rgb(56,189,248),Color.WHITE,Color.rgb(148,163,184),Color.rgb(30,41,59),"#334155","#0369A1","#334155")
+    }
+    private fun tr(key:String):String {
+        val lang=currentLang
+        val words=mapOf(
+            "select" to listOf("SÉLECTIONNER UN PACKAGE","SELECT PACKAGE","SELECCIONAR PAQUETE","SELECIONAR PACOTE","PAKET AUSWÄHLEN"),
+            "select_hint" to listOf("Sélectionne un package pour afficher ses informations.","Select a package to view its information.","Selecciona un paquete para ver su información.","Selecione um pacote para ver as informações.","Wähle ein Paket aus, um Informationen anzuzeigen."),
+            "tree_title" to listOf("ARBORESCENCE DU PACKAGE","PACKAGE FILE TREE","ÁRBOL DE ARCHIVOS","ÁRVORE DE ARQUIVOS","PAKET-DATEIBAUM"),
+            "search" to listOf("Rechercher un fichier ou dossier…","Search files or folders…","Buscar archivos o carpetas…","Pesquisar arquivos ou pastas…","Dateien oder Ordner suchen…"),
+            "back" to listOf("RETOUR AU MENU","BACK TO MENU","VOLVER AL MENÚ","VOLTAR AO MENU","ZURÜCK ZUM MENÜ"),
+            "art" to listOf("🖼 JAQUETTE","🖼 ARTWORK","🖼 PORTADA","🖼 CAPA","🖼 COVER"),
+            "param" to listOf("📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO"),
+            "report" to listOf("📄 RAPPORT","📄 REPORT","📄 INFORME","📄 RELATÓRIO","📄 BERICHT"),
+            "internals" to listOf("📦 INTERNES","📦 INTERNALS","📦 INTERNOS","📦 INTERNOS","📦 INTERN"),
+            "trophies" to listOf("🏆 TROPHÉES","🏆 TROPHIES","🏆 TROFEOS","🏆 TROFÉUS","🏆 TROPHÄEN"),
+            "activities" to listOf("🎮 ACTIVITÉS","🎮 ACTIVITIES","🎮 ACTIVIDADES","🎮 ATIVIDADES","🎮 AKTIVITÄTEN"),
+            "executables" to listOf("⚙ EXÉCUTABLES","⚙ EXECUTABLES","⚙ EJECUTABLES","⚙ EXECUTÁVEIS","⚙ AUSFÜHRBARE")
+        )
+        val idx=when(lang){"en"->1;"es"->2;"pt"->3;"de"->4;else->0}
+        return words[key]?.get(idx) ?: key
+    }
+    private fun hubCard()=LinearLayout(this).apply {
+        orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(10),dp(12),dp(10))
+        val p=themeColors()
+        background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(8).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
+        elevation=dp(2).toFloat()
+    }
+    private fun cardLp()=LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(2) }
+    private fun hubButton(label:String,kind:String,compact:Boolean,onClick:()->Unit):View {
+        val p=themeColors()
+        val edge=when(kind){"primary"->p.second;else->p.border}
+        val fill=when(kind){"primary"->p.primary;else->p.secondary}
+        val normal=GradientDrawable().apply { setColor(Color.parseColor(fill)); cornerRadius=dp(6).toFloat(); setStroke(dp(1),Color.parseColor(edge)) }
+        val pressed=GradientDrawable().apply { setColor(p.second); cornerRadius=dp(6).toFloat(); setStroke(dp(2),Color.WHITE) }
+        val tv=TextView(this).apply { text=label; textSize=if(compact) 10.5f else 11f; typeface=Typeface.DEFAULT_BOLD; gravity=Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(if(compact)10 else 8),dp(7),dp(if(compact)10 else 8),dp(7)); background=normal; minWidth=dp(86) }
+        tv.setOnClickListener {
+            val vibrator=getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator
+            if(android.os.Build.VERSION.SDK_INT>=26) vibrator?.vibrate(android.os.VibrationEffect.createOneShot(35,android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            onClick()
+        }
+        tv.setOnTouchListener { v,event -> when(event.action) {
+            MotionEvent.ACTION_DOWN -> { v.animate().scaleX(.96f).scaleY(.96f).setDuration(65).start(); v.background=pressed }
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> { v.animate().scaleX(1f).scaleY(1f).setDuration(90).start(); v.background=normal }
+        }; false }
+        return tv
+    }
+    private fun rebuildActionStrip() {
+        actionStrip.removeAllViews()
+        val actions=listOf(
+            Triple(tr("art"),"primary") { showArtwork() },
+            Triple(tr("param"),"secondary") { showPackageParameters() },
+            Triple(tr("report"),"secondary") { requestMetadataReport() },
+            Triple(tr("internals"),"secondary") { showPackageInternals() },
+            Triple(tr("trophies"),"secondary") { showTrophies() },
+            Triple(tr("activities"),"secondary") { showActivities() },
+            Triple(tr("executables"),"secondary") { showExecutables() }
+        )
+        actions.forEach { (label,kind,action) ->
+            actionStrip.addView(hubButton(label,kind,true,action),LinearLayout.LayoutParams(-2,dp(38)).apply { rightMargin=dp(7) })
+        }
+    }
+    private fun styleTree() {
+        val p=themeColors()
+        metadata.setTextColor(p.fourth)
+    }
+    private fun showInspectorMenu() {
+        val p=themeColors()
+        val includeUniverse=BuildConfig.FLAVOR!="lite"
+        HubSharedMenu.show(
+            activity=this,cardColor=p.card,borderColor=p.border,primaryColor=p.third,
+            labels=HubSharedMenu.Labels(
+                title="⚙️ "+if(currentLang=="en") "OPTIONS & MENU" else "OPTIONS & MENU",
+                mode=if(currentLang=="en") "📂 Merger / Splitter" else "📂 Fusion / Splitter",
+                converter=if(currentLang=="en") "🔄 Converter" else "🔄 Convertisseur",
+                inspector="🔍 Pkg Inspector",
+                universe=if(currentLang=="en") "🎨 Change Universe" else "🎨 Changer d'Univers",
+                language=if(currentLang=="en") "🌐 Change Language" else "🌐 Changer la Langue",
+                updates=if(currentLang=="en") "🔄 Check for updates" else "🔄 Vérifier les mises à jour",
+                bug=if(currentLang=="en") "🐞 Report a bug" else "🐞 Signaler un bug",
+                about=if(currentLang=="en") "ℹ️ About" else "ℹ️ À propos"
+            ),
+            includeUniverse=includeUniverse,
+            onMode={ openMainHub() },
+            onConverter={ startActivity(Intent(this,ConverterActivity::class.java)) },
+            onInspector={},
+            onUniverse={ if(includeUniverse) chooseInspectorTheme() },
+            onLanguage={ chooseInspectorLanguage() },
+            onUpdates={ openMainHub() },
+            onBug={ openMainHub() },
+            onAbout={ openMainHub() }
+        )
+    }
+    private fun openMainHub() {
+        val intent=Intent(this,MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP) }
+        startActivity(intent)
+    }
+    private fun chooseInspectorLanguage() {
+        val p=themeColors()
+        HubSharedMenu.showLanguagePicker(this,p.card,p.border,p.third,currentLang) { selected ->
+            if(selected!=currentLang) {
+                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).apply()
+                currentLang=selected
+                val msg=when(selected){"en"->"Restart the app to apply the language.";"es"->"Reinicia la aplicación para aplicar el idioma.";"pt"->"Reinicie o aplicativo para aplicar o idioma.";"de"->"Starte die App neu, um die Sprache anzuwenden.";else->"Redémarre l'application pour appliquer la langue."}
+                AlertDialog.Builder(this).setTitle("🌐").setMessage(msg).setNegativeButton(if(selected=="en") "Later" else "Plus tard",null).setPositiveButton(if(selected=="en") "Restart" else "Redémarrer") { _,_ ->
+                    val launch=packageManager.getLaunchIntentForPackage(packageName)
+                    if(launch!=null) { launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch); finish() }
+                }.show()
+            }
+        }
+    }
+    private fun chooseInspectorTheme() {
+        val p=themeColors()
+        HubSharedMenu.showUniversePicker(this,p.card,p.border,p.third,currentTheme,currentLang) { selected ->
+            getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("theme",selected).apply()
+            currentTheme=selected
+            recreate()
+        }
     }
 
     private fun choosePackage() {
@@ -868,16 +1043,10 @@ class PkgInspectorActivity : Activity() {
         if(filter.isNotEmpty()) {
             val matchingDirs=treeEntries.filter { it.directory && it.path.contains(filter,ignoreCase=true) }
             val matchingDirPaths=matchingDirs.map { it.path }
-            matchingDirs.forEach { entry ->
-                rows.add(entry to entry.path.count { it=='/' }.coerceAtMost(7))
-            }
-            treeEntries.filter { !it.directory && (
-                it.path.contains(filter,ignoreCase=true) ||
-                matchingDirPaths.any { dir -> it.path.startsWith("$dir/",ignoreCase=true) }
-            ) }.forEach { entry ->
-                rows.add(entry to entry.path.count { it=='/' }.coerceAtMost(7))
-            }
-            rows.sortWith(compareBy<Pair<TreeEntry,Int>>({ it.first.path.lowercase(Locale.ROOT) },{ !it.first.directory }))
+            matchingDirs.forEach { rows.add(it to it.path.count { c->c=='/' }.coerceAtMost(7)) }
+            treeEntries.filter { !it.directory && (it.path.contains(filter,ignoreCase=true) || matchingDirPaths.any { dir->it.path.startsWith("$dir/",ignoreCase=true) }) }
+                .forEach { rows.add(it to it.path.count { c->c=='/' }.coerceAtMost(7)) }
+            rows.sortWith(compareBy<Pair<TreeEntry,Int>>({it.first.path.lowercase(Locale.ROOT)},{!it.first.directory}))
         } else {
             fun appendChildren(parent:String,depth:Int) {
                 childrenByParent[parent].orEmpty().forEach { entry ->
@@ -887,20 +1056,33 @@ class PkgInspectorActivity : Activity() {
             }
             appendChildren("",0)
         }
-        if(rows.isEmpty()) { addTreeRow(if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."); return }
+        if(rows.isEmpty()) {
+            val empty=TextView(this).apply { text=if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."; textSize=12f; setTextColor(themeColors().fourth); setPadding(dp(8),dp(14),dp(8),dp(14)) }
+            tree.addView(empty); return
+        }
         rows.forEach { (entry,depth) ->
-            val prefix="   ".repeat(depth)
-            val label=if(entry.directory) {
-                (if(entry.path in expanded) "▾ " else "▸ ")+prefix+"📁 "+entry.path.substringAfterLast('/')
-            } else {
-                prefix+(if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼 " else "📄 ")+entry.path.substringAfterLast('/')+"   "+humanSize(entry.size)
+            val isDir=entry.directory
+            val row=LinearLayout(this).apply {
+                orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(8)+dp(depth*13),dp(8),dp(8),dp(8))
+                val p=themeColors()
+                background=GradientDrawable().apply { setColor(if(isDir) Color.argb(75, p.second.red(),p.second.green(),p.second.blue()) else Color.argb(34,255,255,255)); cornerRadius=dp(5).toFloat() }
             }
-            addTreeRow(label) {
-                if(entry.directory && filter.isEmpty()) {
-                    if(!expanded.add(entry.path)) expanded.remove(entry.path)
-                    renderTree()
-                } else if(!entry.directory) showFileActions(entry)
+            val icon=TextView(this).apply { text=if(isDir) (if(entry.path in expanded) "▾ 📁" else "▸ 📁") else if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼" else "📄"; textSize=13f; setPadding(0,0,dp(8),0) }
+            val name=TextView(this).apply {
+                text=entry.path.substringAfterLast('/')+(if(isDir) "" else "  ·  "+humanSize(entry.size))
+                textSize=11.5f; setTextColor(if(isDir) themeColors().second else Color.WHITE)
+                typeface=if(isDir) Typeface.DEFAULT_BOLD else Typeface.MONOSPACE
+                maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
             }
+            row.addView(icon)
+            row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
+            row.setOnClickListener {
+                if(isDir && filter.isEmpty()) { if(!expanded.add(entry.path)) expanded.remove(entry.path); renderTree() }
+                else if(!isDir) showFileActions(entry)
+            }
+            row.setOnTouchListener { v,event -> if(event.action==MotionEvent.ACTION_DOWN) v.animate().scaleX(.99f).scaleY(.99f).setDuration(55).start() else if(event.action==MotionEvent.ACTION_UP || event.action==MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(75).start(); false }
+            tree.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(4) })
         }
     }
 

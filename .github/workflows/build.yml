@@ -818,6 +818,8 @@ jobs:
           
               private val cardViews = ArrayList<LinearLayout>()
               private val pkgInfoCache = HashMap<String, PkgInfo>()
+              private val dumpForgePkgCache = HashMap<String, DumpForgeInfo>()
+              private val dumpForgePkgLoading = HashSet<String>()
               private val pkgIconCache = HashMap<String, Bitmap>()
               private val pkgIconLoading = HashSet<String>()
               private val pkgIconTargets = HashMap<String, MutableList<WeakReference<ImageView>>>()
@@ -2665,7 +2667,7 @@ jobs:
                   }
           
                   if (req == 1) {
-                      uris.clear(); names.clear(); sizes.clear(); pkgInfoCache.clear()
+                      uris.clear(); names.clear(); sizes.clear(); pkgInfoCache.clear(); synchronized(dumpForgePkgCache) { dumpForgePkgCache.clear() }; synchronized(dumpForgePkgLoading) { dumpForgePkgLoading.clear() }
                       val clip = data?.clipData
                       if (clip != null) {
                           for (i in 0 until clip.itemCount) {
@@ -2774,22 +2776,35 @@ jobs:
                   }
               }
           
-              private data class PkgInfo(val console: String, val valid: Boolean, val contentId: String, val region: String, val icon: Bitmap? = null)
+              private data class PkgInfo(val console: String, val valid: Boolean, val contentId: String, val region: String, val icon: Bitmap? = null, val dump: DumpForgeInfo? = null)
           
               private fun analyzePkg(u: Uri): PkgInfo {
                   val key = u.toString()
                   pkgInfoCache[key]?.let { return it }
-                  // Inspection légère de l'en-tête uniquement. La jaquette est extraite
-                  // séparément et en arrière-plan par requestPkgIcon().
-                  val info = PkgInspector.inspect(this, u)
+                  // Le contrôle PKG reste léger et sert aux opérations split/merge.
+                  val header = PkgInspector.inspect(this, u)
+                  val dump = synchronized(dumpForgePkgCache) { dumpForgePkgCache[key] }
                   val result = PkgInfo(
-                      if (info.valid) info.platform else "Invalide",
-                      info.valid,
-                      info.contentId,
-                      info.region,
-                      null
+                      if (header.valid) header.platform else "Invalide",
+                      header.valid,
+                      dump?.contentId?.takeIf { it.isNotBlank() } ?: header.contentId,
+                      dump?.region?.takeIf { it != "Inconnue" } ?: header.region,
+                      null,
+                      dump
                   )
                   pkgInfoCache[key] = result
+                  if (dump == null) {
+                      val start = synchronized(dumpForgePkgLoading) { dumpForgePkgLoading.add(key) }
+                      if (start) pkgIconWorker.execute {
+                          val inspected = try { DumpForgeInspector.inspectFile(applicationContext, u, "pkg") } catch (_: Throwable) { null }
+                          synchronized(dumpForgePkgCache) { if (inspected != null) dumpForgePkgCache[key] = inspected }
+                          synchronized(dumpForgePkgLoading) { dumpForgePkgLoading.remove(key) }
+                          ui.post {
+                              pkgInfoCache.remove(key)
+                              if (uris.any { it.toString() == key } && !isFinishing) refresh()
+                          }
+                      }
+                  }
                   return result
               }
               private fun requestPkgIcon(uri: Uri, target: ImageView) {
@@ -2962,7 +2977,7 @@ jobs:
                   }
           
                   checkView.text = if (info.valid) {
-                      buildString {
+                      info.dump?.display() ?: buildString {
                           append("► PKG ").append(info.console).append(" DETECTED\n")
                           if (info.contentId.isNotEmpty()) append("• CID: ").append(info.contentId).append("\n")
                           append("• REGION: ").append(info.region)

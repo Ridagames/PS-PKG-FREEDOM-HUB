@@ -3693,7 +3693,81 @@ jobs:
                       }
                   }
                   if(trophies.isEmpty()) return null
-                  return npid to trophies
+                  val icons=readTrpIcons(file)
+                  val ordered=trophies.sortedWith(compareBy<TrophyEntry>({ it.id.toIntOrNull() ?: Int.MAX_VALUE },{ it.id }))
+                  val iconById=ordered.mapIndexedNotNull { index,t -> icons.getOrNull(index)?.let { t.id to it } }.toMap()
+                  return npid to trophies.map { it.copy(icon=iconById[it.id] ?: it.icon) }
+              }
+          
+              private fun readTrpIcons(file:DumpForgeFile):List<ByteArray> {
+                  val uri=selectedUri ?: return emptyList()
+                  val signature=byteArrayOf(0x89.toByte(),0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A)
+                  fun find(data:ByteArray,needle:ByteArray,start:Int):Int {
+                      var i=start
+                      while(i<=data.size-needle.size) {
+                          var match=true
+                          for(j in needle.indices) if(data[i+j]!=needle[j]) { match=false; break }
+                          if(match) return i
+                          i++
+                      }
+                      return -1
+                  }
+                  fun be32(data:ByteArray,at:Int):Long {
+                      if(at<0 || at+4>data.size) return -1L
+                      return ((data[at].toLong() and 255) shl 24) or ((data[at+1].toLong() and 255) shl 16) or ((data[at+2].toLong() and 255) shl 8) or (data[at+3].toLong() and 255)
+                  }
+                  fun readPng(offset:Long):ByteArray? {
+                      val head=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,24) ?: return null
+                      if(head.size<24 || !head.copyOfRange(0,8).contentEquals(signature) || head.copyOfRange(12,16).toString(Charsets.US_ASCII)!="IHDR") return null
+                      if(be32(head,16)!=240L || be32(head,20)!=240L) return null
+                      val out=ByteArrayOutputStream()
+                      var cursor=offset
+                      var end=-1
+                      while(out.size()<10*1024*1024 && cursor<file.size) {
+                          val part=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,cursor,minOf(256L*1024L,file.size-cursor).toInt()) ?: return null
+                          if(part.isEmpty()) return null
+                          out.write(part)
+                          val bytes=out.toByteArray()
+                          var p=8
+                          while(p+12<=bytes.size) {
+                              val length=be32(bytes,p)
+                              if(length<0 || length>10L*1024L*1024L) return null
+                              val next=p.toLong()+12L+length
+                              if(next>bytes.size) break
+                              val type=bytes.copyOfRange(p+4,p+8).toString(Charsets.US_ASCII)
+                              if(type=="IEND") { end=next.toInt(); break }
+                              p=next.toInt()
+                          }
+                          if(end>0) break
+                          cursor+=part.size
+                      }
+                      return if(end>0) out.toByteArray().copyOfRange(0,end) else null
+                  }
+                  val icons=ArrayList<Pair<Long,ByteArray>>()
+                  var position=0L
+                  var carry=ByteArray(0)
+                  var last=-1L
+                  while(position<file.size && icons.size<500) {
+                      val part=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,position,minOf(1024L*1024L,file.size-position).toInt()) ?: break
+                      if(part.isEmpty()) break
+                      val combined=carry+part
+                      val base=position-carry.size
+                      var searchAt=0
+                      while(true) {
+                          val at=find(combined,signature,searchAt)
+                          if(at<0) break
+                          val absolute=base+at
+                          if(absolute>last && absolute>=0) {
+                              val png=readPng(absolute)
+                              if(png!=null) icons.add(absolute to png)
+                              last=absolute
+                          }
+                          searchAt=at+signature.size
+                      }
+                      carry=combined.copyOfRange(maxOf(0,combined.size-7),combined.size)
+                      position+=part.size
+                  }
+                  return icons.sortedBy { it.first }.map { it.second }
               }
           
               private fun decryptTrophyEsfm(blob:ByteArray):Pair<String,ByteArray>? {

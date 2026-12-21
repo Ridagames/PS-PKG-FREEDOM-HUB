@@ -3673,10 +3673,13 @@ jobs:
                                               append("\nContent type : 0x").append(beU32(0x74).toString(16).uppercase())
                                               append("\nContent flags : 0x").append(beU32(0x78).toString(16).uppercase())
                                               val tableLength = count * 0x20L
+                                              val cntBase = cntOffset.toLong()
+                                              val tableAbsolute = if (tableOffset <= Long.MAX_VALUE - cntBase) cntBase + tableOffset else -1L
+                                              val tableEnd = if (tableAbsolute >= 0L && tableLength <= Long.MAX_VALUE - tableAbsolute) tableAbsolute + tableLength else -1L
                                               if (count >= 1L && count <= 0x10000L && tableOffset >= 0x5A0L &&
-                                                  tableLength <= 4L * 1024 * 1024 && tableOffset + tableLength <= Long.MAX_VALUE) {
+                                                  tableLength <= 4L * 1024 * 1024 && tableEnd >= tableAbsolute) {
                                                   val table = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
-                                                      cntOffset.toLong() + tableOffset, tableLength.toInt())
+                                                      tableAbsolute, tableLength.toInt())
                                                   if (table != null && table.size.toLong() == tableLength) {
                                                       data class CntEntryRow(val id: Long, val nameOffset: Long, val flags1: Long, val flags2: Long, val dataOffset: Long, val dataSize: Long)
                                                       val rows = ArrayList<CntEntryRow>(count.toInt())
@@ -3686,10 +3689,13 @@ jobs:
                                                           rows.add(CntEntryRow(field(0), field(4), field(8), field(12), field(16), field(20)))
                                                       }
                                                       val namesEntry = rows.firstOrNull { it.id == 0x200L }
+                                                      val namesAbsolute = namesEntry?.let {
+                                                          if (it.dataOffset <= Long.MAX_VALUE - cntBase) cntBase + it.dataOffset else -1L
+                                                      } ?: -1L
                                                       val names = if (namesEntry != null && namesEntry.dataSize >= 1L &&
-                                                          namesEntry.dataSize <= 4L * 1024 * 1024 && namesEntry.dataOffset <= Long.MAX_VALUE - cntOffset.toLong()) {
+                                                          namesEntry.dataSize <= 4L * 1024 * 1024 && namesAbsolute >= 0L) {
                                                           DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
-                                                              cntOffset.toLong() + namesEntry.dataOffset, namesEntry.dataSize.toInt())
+                                                              namesAbsolute, namesEntry.dataSize.toInt())
                                                       } else null
                                                       append("\n\nTABLE DES ENTRÉES CNT (").append(rows.size).append(")")
                                                       rows.forEach { row ->
@@ -3706,8 +3712,19 @@ jobs:
                                                           append("\n  Flags1 : 0x").append(row.flags1.toString(16).uppercase())
                                                           append("\n  Flags2 : 0x").append(row.flags2.toString(16).uppercase())
                                                           append("\n  Data offset : 0x").append(row.dataOffset.toString(16).uppercase())
-                                                          append("\n  Data size : ").append(row.dataSize).append(" octets")
-                                                          append("\n  Chiffrée : ").append(if ((row.flags1 and 0x80000000L) != 0L) "Oui" else "Non")
+                                                          val encrypted = (row.flags1 and 0x80000000L) != 0L
+                                                          val storedSize = if (encrypted) (row.dataSize + 15L) and -16L else row.dataSize
+                                                          val absoluteData = if (row.dataOffset <= Long.MAX_VALUE - cntBase) cntBase + row.dataOffset else Long.MAX_VALUE
+                                                          val dataEnd = if (absoluteData <= Long.MAX_VALUE - storedSize) absoluteData + storedSize else Long.MAX_VALUE
+                                                          val sourceLength = inspection?.sourceBytes ?: 0L
+                                                          append("\n  Data size logique : ").append(row.dataSize).append(" octets")
+                                                          append("\n  Data size stockée : ").append(storedSize).append(" octets")
+                                                          append("\n  Contrôle des limites : ").append(when {
+                                                              sourceLength <= 0L -> "Non disponible"
+                                                              absoluteData < 0L || dataEnd > sourceLength -> "Hors fichier"
+                                                              else -> "OK"
+                                                          })
+                                                          append("\n  Chiffrée : ").append(if (encrypted) "Oui" else "Non")
                                                       }
                                                   } else append("\n\nTable d'entrées CNT incomplète ou illisible.")
                                               } else append("\n\nTable d'entrées hors limites ou trop volumineuse : lecture refusée.")

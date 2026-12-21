@@ -825,6 +825,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         if (intent.getBooleanExtra("open_update_check", false)) {
             ui.post { checkForUpdates(); intent.removeExtra("open_update_check") }
         }
+        if (intent.getBooleanExtra("open_converter", false)) {
+            ui.post { stopMainMediaForConverter(); showConverterScreen(); intent.removeExtra("open_converter") }
+        }
     }
 
     override fun onPause() {

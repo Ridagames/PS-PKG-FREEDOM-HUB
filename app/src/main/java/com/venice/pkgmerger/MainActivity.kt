@@ -2170,7 +2170,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
     }
 
-    private data class PkgInfo(val console: String, val valid: Boolean, val contentId: String, val region: String, val icon: Bitmap? = null)
+    private data class PkgInfo(val console: String, val valid: Boolean, val contentId: String, val region: String, val icon: Bitmap? = null, val title: String = "", val titleId: String = "", val version: String = "", val firmware: String = "", val sdk: String = "", val details: List<String> = emptyList())
 
     private fun cachedPkgInfo(u: Uri): PkgInfo? = synchronized(pkgInfoCache) { pkgInfoCache[u.toString()] }
 
@@ -2181,10 +2181,18 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
         if (shouldStart) return
         pkgInfoWorker.execute {
-            val info = try { PkgInspector.inspect(applicationContext, uri) } catch (_: Throwable) {
-                PkgInspector.Info(false, "Invalide", "", "Inconnue", 0L)
+            val forge = try { DumpForgeInspector.inspectFile(applicationContext, uri, "pkg") } catch (_: Throwable) { null }
+            val result = if (forge != null) {
+                PkgInfo(
+                    forge.platform, true, forge.contentId, forge.region, null,
+                    forge.title, forge.titleId, forge.version, forge.firmware, forge.sdk, forge.details
+                )
+            } else {
+                val info = try { PkgInspector.inspect(applicationContext, uri) } catch (_: Throwable) {
+                    PkgInspector.Info(false, "Invalide", "", "Inconnue", 0L)
+                }
+                PkgInfo(if (info.valid) info.platform else "Invalide", info.valid, info.contentId, info.region, null)
             }
-            val result = PkgInfo(if (info.valid) info.platform else "Invalide", info.valid, info.contentId, info.region, null)
             synchronized(pkgInfoCache) {
                 pkgInfoCache[key] = result
                 pkgInfoLoading.remove(key)
@@ -2366,8 +2374,14 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             info == null -> "Analyse du PKG…"
             info.valid -> buildString {
                 append("► PKG ").append(info.console).append(" DETECTED\n")
+                if (info.title.isNotBlank()) append("• JEU: ").append(info.title).append("\n")
+                if (info.titleId.isNotBlank()) append("• TITLE ID: ").append(info.titleId).append("\n")
                 if (info.contentId.isNotEmpty()) append("• CID: ").append(info.contentId).append("\n")
                 append("• REGION: ").append(info.region)
+                if (info.version.isNotBlank()) append("\n• VERSION: ").append(info.version)
+                if (info.firmware.isNotBlank()) append("\n• FIRMWARE: ").append(info.firmware)
+                if (info.sdk.isNotBlank()) append("\n• SDK: ").append(info.sdk)
+                info.details.take(4).forEach { append("\n• ").append(it) }
             }
             else -> tr("invalid_pkg_header")
         }

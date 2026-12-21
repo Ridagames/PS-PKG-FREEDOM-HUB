@@ -38,6 +38,7 @@ class PkgInspectorActivity : Activity() {
     private var inspection: DumpForgeInfo? = null
     private var selectedUri: Uri? = null
     private var selectedExtension: String = "pkg"
+    private var inspectionGeneration = 0
     private val expanded = mutableSetOf<String>()
     private var filter = ""
     private var indexedActivities:List<DumpForgeFile> = emptyList()
@@ -107,12 +108,29 @@ class PkgInspectorActivity : Activity() {
         try { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
         val name=try { contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) ?: "package.pkg" else "package.pkg" } ?: "package.pkg" } catch (_:Exception) { "package.pkg" }
         val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
-        selectedUri=uri
-        selectedExtension=ext
         if(ext !in setOf("pkg","exfat","ffpkg","ffpfs")) {
+            inspectionGeneration++
+            selectedUri=null
+            inspection=null
+            treeEntries=emptyList()
+            childrenByParent=emptyMap()
+            indexedTrophies=emptyList()
+            indexedActivities=emptyList()
+            indexedExecutables=emptyList()
+            tree.removeAllViews()
+            metadata.text="Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS."
             Toast.makeText(this,"Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS.",Toast.LENGTH_LONG).show()
             return
         }
+        selectedUri=uri
+        selectedExtension=ext
+        val generation=++inspectionGeneration
+        inspection=null
+        treeEntries=emptyList()
+        childrenByParent=emptyMap()
+        indexedTrophies=emptyList()
+        indexedActivities=emptyList()
+        indexedExecutables=emptyList()
         metadata.text="Analyse du package…\nLecture des index internes, sans extraction."
         tree.removeAllViews()
         worker.execute {
@@ -120,8 +138,15 @@ class PkgInspectorActivity : Activity() {
             val index=result?.let { buildTreeIndex(it) }
             val classification=if(result!=null) classifyPackage(uri,ext) else ""
             runOnUiThread {
-                if(isFinishing || isDestroyed) return@runOnUiThread
-                if(result==null) { metadata.text="Inspection impossible : package chiffré, illisible ou non pris en charge."; return@runOnUiThread }
+                if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
+                if(result==null) {
+                    inspection=null
+                    treeEntries=emptyList()
+                    childrenByParent=emptyMap()
+                    metadata.text="Inspection impossible : package chiffré, illisible ou non pris en charge."
+                    tree.removeAllViews()
+                    return@runOnUiThread
+                }
                 inspection=result
                 indexedTrophies=result.files.filter { isTrophyFile(it.path) }
                 indexedActivities=result.files.filter { isActivityFile(it.path) }
@@ -2018,5 +2043,5 @@ class PkgInspectorActivity : Activity() {
 
     private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
     private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
-    override fun onDestroy() { worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
 }

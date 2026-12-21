@@ -6,6 +6,8 @@ import org.json.JSONObject
 import java.util.Locale
 
 /** Métadonnées natives Dump Forge, partagées entre le convertisseur et Fusion/Splitter. */
+internal data class DumpForgeFile(val path: String, val size: Long)
+
 internal data class DumpForgeInfo(
     val kind: String,
     val title: String,
@@ -16,7 +18,9 @@ internal data class DumpForgeInfo(
     val sdk: String,
     val totalBytes: Long,
     val details: List<String>,
-    val findings: List<String>
+    val findings: List<String>,
+    val files: List<DumpForgeFile>,
+    val emptyDirs: List<String>
 ) {
     val platform: String
         get() {
@@ -92,6 +96,17 @@ internal object DumpForgeInspector {
             }
             val param = json.optJSONObject("param_json")
             val title = str("title_name").ifBlank { param?.optString("localizedParameters").orEmpty() }
+            val files = json.optJSONArray("files")?.let { array ->
+                (0 until array.length()).mapNotNull { i ->
+                    array.optJSONObject(i)?.let { item ->
+                        val path = item.optString("path")
+                        if (path.isBlank()) null else DumpForgeFile(path, item.optLong("size", 0L))
+                    }
+                }
+            }.orEmpty()
+            val emptyDirs = json.optJSONArray("empty_dirs")?.let { array ->
+                (0 until array.length()).mapNotNull { i -> array.optString(i).takeIf { it.isNotBlank() } }
+            }.orEmpty()
             DumpForgeInfo(
                 kind = str("kind"),
                 title = title,
@@ -102,7 +117,9 @@ internal object DumpForgeInspector {
                 sdk = str("sdk"),
                 totalBytes = json.optLong("total_bytes", 0L),
                 details = strings("details"),
-                findings = strings("findings")
+                findings = strings("findings"),
+                files = files,
+                emptyDirs = emptyDirs
             )
         } catch (_: Exception) { null }
     }

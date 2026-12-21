@@ -1983,7 +1983,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
     private fun styledHubInfo(raw:String):CharSequence {
         val out=SpannableStringBuilder(raw)
-        val accent=resolveThemeColors().secondaryText
+        val accent=getThemeConfig(currentTheme).secondaryText
         raw.split("\n").forEachIndexed { index,line ->
             val start=raw.split("\n").take(index).sumOf { it.length+1 }
             val split=line.indexOf(':')

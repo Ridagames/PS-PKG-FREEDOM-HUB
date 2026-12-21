@@ -3655,12 +3655,13 @@ jobs:
                                       val entryCount = ByteBuffer.wrap(gpt, 80, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
                                       val entrySize = ByteBuffer.wrap(gpt, 84, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
                                       val basicDataGuid = byteArrayOf(0x28,0x73,0x2A,0xC1.toByte(),0x1F,0xF8.toByte(),0xD2.toByte(),0x11,0xBA.toByte(),0x4B,0x00,0xA0.toByte(),0xC9.toByte(),0x3E,0xC9.toByte(),0x3C)
-                                      if (entriesLba >= 0L && entrySize in 128L..4096L && entryCount > 0L) {
+                                      if (entriesLba in 0L..(Long.MAX_VALUE / 512L) && entrySize in 128L..4096L && entryCount > 0L) {
+                                          val entriesStart = entriesLba * 512L
                                           val boundedCount = minOf(entryCount,128L)
                                           for (partitionIndex in 0 until boundedCount.toInt()) {
-                                              val entryOffset = entriesLba.toULong() * 512uL + partitionIndex.toULong() * entrySize.toULong()
-                                              if (entryOffset > Long.MAX_VALUE.toULong()) break
-                                              val entry = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, entryOffset.toLong(), entrySize.toInt()) ?: break
+                                              val entryOffset = entriesStart + partitionIndex.toLong() * entrySize
+                                              if (entryOffset < entriesStart || entryOffset > Long.MAX_VALUE - entrySize) break
+                                              val entry = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, entryOffset, entrySize.toInt()) ?: break
                                               if (entry.size < 48 || !entry.copyOfRange(0,16).contentEquals(basicDataGuid)) continue
                                               val startLba = ByteBuffer.wrap(entry,32,8).order(ByteOrder.LITTLE_ENDIAN).long
                                               if (startLba <= 0L || startLba > Long.MAX_VALUE / 512L) continue

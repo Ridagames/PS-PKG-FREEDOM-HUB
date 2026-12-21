@@ -3791,7 +3791,6 @@ jobs:
                                                           val storedSize = if (encrypted) (row.dataSize + 15L) and -16L else row.dataSize
                                                           val absoluteData = if (row.dataOffset <= Long.MAX_VALUE - cntBase) cntBase + row.dataOffset else Long.MAX_VALUE
                                                           val dataEnd = if (absoluteData <= Long.MAX_VALUE - storedSize) absoluteData + storedSize else Long.MAX_VALUE
-                                                          val sourceLength = inspection?.sourceBytes ?: 0L
                                                           append("\n  Data size logique : ").append(row.dataSize).append(" octets")
                                                           append("\n  Data size stockée : ").append(storedSize).append(" octets")
                                                           val cntAvailable = if (packageSourceLength >= cntBase) packageSourceLength - cntBase else 0L
@@ -3824,6 +3823,19 @@ jobs:
                                                               "offset 0x" + cntSegmentEnd.toString(16).uppercase() +
                                                                   " • taille " + (packageSourceLength - cntSegmentEnd) + " octets"
                                                           } else "limites non valides")
+                                                          val fihPfsEnd = if (pfsOffset <= Long.MAX_VALUE.toULong() &&
+                                                              pfsSize <= Long.MAX_VALUE.toULong() && pfsOffset + pfsSize >= pfsOffset &&
+                                                              pfsOffset + pfsSize <= Long.MAX_VALUE.toULong()) (pfsOffset + pfsSize).toLong() else -1L
+                                                          append("\\nContrôle FIH : ").append(if (packageSourceLength >= 0x10000L) "région 0x10000 présente" else "région FIH incomplète")
+                                                          append("\\nContrôle PFS → CNT : ").append(if (fihPfsEnd >= 0L && fihPfsEnd == cntBase) "continuité correcte" else "écart ou offsets invalides")
+                                                          append("\\nContrôle CNT → SI : ").append(if (cntSegmentEnd >= cntBase && cntSegmentEnd <= packageSourceLength) "segment SI dans le fichier" else "limites invalides")
+                                                          if (cntSegmentEnd >= 0L && cntSegmentEnd <= packageSourceLength - 4L) {
+                                                              val siMagic = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, cntSegmentEnd, 4)
+                                                              append("\\nSignature SI : ").append(siMagic?.toString(Charsets.US_ASCII) ?: "lecture impossible")
+                                                              append(if (siMagic?.contentEquals(byteArrayOf(0x50, 0x4B, 0x03, 0x04)) == true) " • ZIP local header reconnu" else " • signature ZIP non reconnue")
+                                                          } else {
+                                                              append("\\nSignature SI : segment absent ou trop court")
+                                                          }
                                                       } else {
                                                           append("\nTaille CNT alignée : dépassement numérique, calcul refusé.")
                                                       }

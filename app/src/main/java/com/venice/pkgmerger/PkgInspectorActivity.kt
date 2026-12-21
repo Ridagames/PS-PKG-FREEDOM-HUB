@@ -174,8 +174,30 @@ class PkgInspectorActivity : Activity() {
                     append("EN-TÊTE DU CONTENEUR\n")
                     append("Signature : ").append(magic).append('\n')
                     append("Taille lue : ").append(header.size).append(" octets\n\n")
-                    val exfatSignature = header.size >= 11 &&
-                        header.copyOfRange(3, 11).toString(Charsets.US_ASCII) == "EXFAT   "
+                    val bootSectorProbe = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 512)
+                    fun isExfatBoot(bytes: ByteArray?) = bytes != null && bytes.size >= 512 &&
+                        bytes.copyOfRange(3, 11).toString(Charsets.US_ASCII) == "EXFAT   " &&
+                        (ByteBuffer.wrap(bytes, 510, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF) == 0xAA55
+                    var exfatBootOffset = if (isExfatBoot(bootSectorProbe)) 0L else -1L
+                    var exfatPartitionStart = 0L
+                    if (exfatBootOffset < 0L && bootSectorProbe != null && bootSectorProbe.size >= 512 &&
+                        (ByteBuffer.wrap(bootSectorProbe, 510, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF) == 0xAA55) {
+                        for (partitionIndex in 0 until 4) {
+                            val entry = 446 + partitionIndex * 16
+                            val partitionType = bootSectorProbe[entry + 4].toInt() and 255
+                            val startLba = ByteBuffer.wrap(bootSectorProbe, entry + 8, 4)
+                                .order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                            if (partitionType == 0x07 && startLba > 0L && startLba <= Long.MAX_VALUE / 512L) {
+                                val candidateOffset = startLba * 512L
+                                if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, candidateOffset, 512))) {
+                                    exfatBootOffset = candidateOffset
+                                    exfatPartitionStart = startLba
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    val exfatSignature = exfatBootOffset >= 0L
                     val pfsSignature = header.size >= 16 &&
                         ByteBuffer.wrap(header, 8, 8).order(ByteOrder.LITTLE_ENDIAN).long == 20130315L
                     val ufsMagicBytes = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0x10_55CL, 4)
@@ -205,8 +227,10 @@ class PkgInspectorActivity : Activity() {
                         }
                     }
                     if (exfatSignature) {
-                        val boot = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 512)
+                        val boot = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, exfatBootOffset, 512)
                         append("FORMAT EXFAT\n")
+                        append("Secteur de démarrage absolu : 0x").append(exfatBootOffset.toString(16).uppercase()).append('\n')
+                        if (exfatPartitionStart > 0L) append("Partition MBR : LBA ").append(exfatPartitionStart).append('\n')
                         if (boot == null || boot.size < 512) {
                             append("Secteur de démarrage incomplet : lecture refusée.")
                         } else {

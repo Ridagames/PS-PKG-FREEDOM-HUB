@@ -865,7 +865,7 @@ class PkgInspectorActivity : Activity() {
             Toast.makeText(this,"Aucune jaquette ni image Artwork reconnue dans ce package.",Toast.LENGTH_SHORT).show()
             return
         }
-        AlertDialog.Builder(this).setTitle("Artwork • \${choices.size} image(s)")
+        AlertDialog.Builder(this).setTitle("Artwork • ${choices.size} image(s)")
             .setItems(choices.map { it.first }.toTypedArray()) { _,which ->
                 val selected=choices[which].second
                 if(selected!=null) previewFile(selected.path,selected.size)

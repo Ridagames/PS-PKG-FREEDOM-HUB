@@ -191,6 +191,8 @@ class PkgInspectorActivity : Activity() {
                         val imageView=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(8),dp(8),dp(8),dp(8)) }
                         AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setView(imageView).setPositiveButton("Fermer",null).show()
                     }
+                } else if(isSfo) {
+                    showTextPreview(path,parseSfo(bytes) ?: "PARAM.SFO invalide ou non reconnu.")
                 } else if(textFile) {
                     val content=bytes.toString(Charsets.UTF_8).replace("\u0000","")
                     showTextPreview(path,content + if(fileSize>bytes.size) "\n… aperçu limité à ${bytes.size} octets" else "")

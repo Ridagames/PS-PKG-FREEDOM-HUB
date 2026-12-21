@@ -162,6 +162,7 @@ class PkgInspectorActivity : Activity() {
             if(!data.platform.contains("PS4",true)) return path
             return when {
                 path.startsWith("Image0/",true) -> path.substringAfter('/',"")
+                path.equals("Sc0/sce_sys",true) -> "sce_sys"
                 path.startsWith("Sc0/sce_sys/",true) -> "sce_sys/"+path.substringAfter("Sc0/sce_sys/", "")
                 path.startsWith("Sc0/",true) -> "sce_sys/"+path.substringAfter("Sc0/","")
                 path.equals("Image0",true) || path.equals("Sc0",true) -> ""
@@ -174,9 +175,10 @@ class PkgInspectorActivity : Activity() {
             val logical=logicalPath(raw)
             if(logical.isNotBlank()) {
                 val entry=TreeEntry(logical,false,file.size,raw)
-                val old=byPath[logical]
+                val key=logical.lowercase(Locale.ROOT)
+                val old=byPath[key]
                 val isImage0=raw.startsWith("Image0/",true)
-                if(old==null || (isImage0 && !old.rawPath.startsWith("Image0/",true))) byPath[logical]=entry
+                if(old==null || (isImage0 && !old.rawPath.startsWith("Image0/",true))) byPath[key]=entry
             }
         }
         val dirs=linkedSetOf<String>()

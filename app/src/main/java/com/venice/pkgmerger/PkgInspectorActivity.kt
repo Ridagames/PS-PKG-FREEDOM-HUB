@@ -1922,7 +1922,7 @@ class PkgInspectorActivity : Activity() {
                     }
                     runOnUiThread {
                         busy=false
-                        if(isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                        if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
                         if(bytes==null) {
                             status.text="Lecture impossible à cet offset."
                             content.text=""

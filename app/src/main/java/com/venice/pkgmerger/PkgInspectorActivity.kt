@@ -201,7 +201,8 @@ class PkgInspectorActivity : Activity() {
         val inspectedSourceLength = inspection?.sourceBytes ?: 0L
         worker.execute {
             val header = DumpForgeInspector.readSourceRange(this, uri, ext, 0L, 0x100)
-            val report = if (header == null || header.size < 8) {
+            val report = try {
+                if (header == null || header.size < 8) {
                 "Impossible de lire l'en-tête du conteneur."
             } else {
                 val magic = header.copyOfRange(0, 4).toString(Charsets.US_ASCII)
@@ -763,6 +764,11 @@ class PkgInspectorActivity : Activity() {
                         append("\nAucune interprétation de champs non vérifiés n'est appliquée à ce format.")
                     }
                 }
+            }
+            } catch (_:Exception) {
+                "Analyse des en-têtes interrompue : structure invalide ou lecture SAF impossible."
+            } catch (_:OutOfMemoryError) {
+                "Analyse interrompue : mémoire Android insuffisante pour lire ces métadonnées."
             }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed && generation == inspectionGeneration) showTextPreview("En-tête / Internes", report)

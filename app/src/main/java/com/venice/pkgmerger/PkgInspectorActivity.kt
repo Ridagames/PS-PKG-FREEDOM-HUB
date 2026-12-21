@@ -189,11 +189,39 @@ class PkgInspectorActivity : Activity() {
                         append("Format version : ").append(
                             ByteBuffer.wrap(header, 0x06, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
                         ).append('\n')
-                        append("PFS image offset : 0x").append(u64(0x10).toString(16).uppercase()).append('\n')
-                        append("PFS image size : 0x").append(u64(0x18).toString(16).uppercase()).append('\n')
-                        append("PFS superblock offset : 0x").append(u64(0x20).toString(16).uppercase()).append('\n')
+                        val pfsOffset = u64(0x10)
+                        val pfsSize = u64(0x18)
+                        val superblockOffset = u64(0x20)
+                        val sourceLength = inspection?.sourceBytes ?: 0L
+                        val pfsEnd = if (pfsOffset <= Long.MAX_VALUE.toULong() && pfsSize <= Long.MAX_VALUE.toULong() &&
+                            pfsOffset + pfsSize >= pfsOffset && pfsOffset + pfsSize <= Long.MAX_VALUE.toULong()) pfsOffset + pfsSize else ULong.MAX_VALUE
+                        append("PFS image offset : 0x").append(pfsOffset.toString(16).uppercase()).append('\n')
+                        append("PFS image size : 0x").append(pfsSize.toString(16).uppercase()).append('\n')
+                        append("PFS superblock offset : 0x").append(superblockOffset.toString(16).uppercase()).append('\n')
                         append("Embedded CNT offset : 0x").append(cntOffset.toString(16).uppercase()).append('\n')
-                        if (cntOffset > 0uL && cntOffset <= Long.MAX_VALUE.toULong()) {
+                        append("Contrôle image PFS : ").append(when {
+                            sourceLength <= 0L -> "Taille source indisponible"
+                            pfsSize == 0uL -> "Aucune image PFS déclarée"
+                            pfsEnd == ULong.MAX_VALUE -> "Offset/taille invalides"
+                            pfsEnd <= sourceLength.toULong() -> "Dans les limites du fichier"
+                            else -> "Image PFS hors limites du fichier"
+                        }).append('\n')
+                        append("Contrôle superblock : ").append(when {
+                            sourceLength <= 0L -> "Non disponible"
+                            superblockOffset > Long.MAX_VALUE.toULong() -> "Offset invalide"
+                            superblockOffset < sourceLength.toULong() -> "Offset dans le fichier"
+                            else -> "Offset hors fichier"
+                        }).append('\n')
+                        val cntCanRead = cntOffset > 0uL && cntOffset <= Long.MAX_VALUE.toULong() &&
+                            cntOffset + 0x5A0uL >= cntOffset && sourceLength > 0L &&
+                            cntOffset + 0x5A0uL <= sourceLength.toULong()
+                        if (!cntCanRead) {
+                            append("\nCNT embarqué : absent ou hors limites.")
+                            if (signed == 0x80 && pfsSize > 0uL) {
+                                append("\nDisposition PS5 Retail sans CNT lisible : les métadonnées détaillées et l'accès PFS peuvent nécessiter la clé retail correspondante.")
+                            }
+                        }
+                        if (cntCanRead) {
                             append("\nEN-TÊTE CNT EMBARQUÉ (0x5A0 octets)")
                             val cnt = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, cntOffset.toLong(), 0x5A0)
                             if (cnt == null || cnt.size < 0x5A0) {

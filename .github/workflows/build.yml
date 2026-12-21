@@ -3497,7 +3497,7 @@ jobs:
                   root.addView(Button(this).apply { text="🖼 Artwork / Jaquette"; setOnClickListener { showArtwork() } },LinearLayout.LayoutParams(-1,dp(42)))
                   val categories=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
                   categories.addView(Button(this).apply { text="🏆 Trophées"; setOnClickListener { showTrophies() } },LinearLayout.LayoutParams(0,dp(42),1f))
-                  categories.addView(Button(this).apply { text="🎮 Activités"; setOnClickListener { showCategoryFiles("Activités",indexedActivities) } },LinearLayout.LayoutParams(0,dp(42),1f))
+                  categories.addView(Button(this).apply { text="🎮 Activités"; setOnClickListener { showActivities() } },LinearLayout.LayoutParams(0,dp(42),1f))
                   categories.addView(Button(this).apply { text="⚙ Exécutables"; setOnClickListener { showCategoryFiles("Exécutables",indexedExecutables) } },LinearLayout.LayoutParams(0,dp(42),1f))
                   root.addView(categories,LinearLayout.LayoutParams(-1,dp(46)))
                   val search = EditText(this).apply { hint="Rechercher un fichier ou dossier…"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); addTextChangedListener(object: android.text.TextWatcher { override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}; override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){ filter=s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty(); renderTree() }; override fun afterTextChanged(s:android.text.Editable?){} }) }
@@ -3622,7 +3622,7 @@ jobs:
           
               private fun isActivityFile(path:String):Boolean {
                   val p=path.lowercase(Locale.ROOT)
-                  return p.contains("/activity/") || p.contains("/activities/") || p.startsWith("activity/") || p.startsWith("activities/")
+                  return p.contains("/activity/") || p.contains("/activities/") || p.startsWith("activity/") || p.startsWith("activities/") || p.endsWith("/uds/uds00.ucp") || p=="uds/uds00.ucp"
               }
           
               private fun isExecutableFile(path:String):Boolean {
@@ -3704,6 +3704,74 @@ jobs:
                   return npid to result
               }
           
+              private fun readUdsSummary(file:DumpForgeFile):String? {
+                  val uri=selectedUri ?: return null
+                  fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,length)
+                  fun be32(b:ByteArray,p:Int):Long {
+                      if(p<0 || p+4>b.size) return -1L
+                      return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
+                  }
+                  fun be64(b:ByteArray,p:Int):Long {
+                      if(p<0 || p+8>b.size) return -1L
+                      var v=0L; for(i in 0 until 8) { if(v>(Long.MAX_VALUE ushr 8)) return -1L; v=(v shl 8) or (b[p+i].toLong() and 255) }; return v
+                  }
+                  val header=read(0,0x60) ?: return null
+                  if(header.size<0x60 || !header.copyOfRange(0,4).contentEquals(byteArrayOf(0xB2.toByte(),0x28,0xC6.toByte(),0x0A))) return null
+                  val version=be32(header,4); val declared=be64(header,8); val count=be32(header,16); val entrySize=be32(header,20)
+                  if(version!=1L || declared!=file.size || count<1L || count>100000L || entrySize<48L || entrySize>4096L) return null
+                  val tableBytes=count*entrySize
+                  if(tableBytes>4L*1024L*1024L || 0x60L+tableBytes>file.size) return null
+                  val table=read(0x60L,tableBytes.toInt()) ?: return null
+                  val entries=HashMap<String,Pair<Long,Long>>()
+                  var previousEnd=0x60L+tableBytes
+                  for(i in 0 until count.toInt()) {
+                      val at=i*entrySize.toInt(); val row=table.copyOfRange(at,at+entrySize.toInt())
+                      val name=row.copyOfRange(0,32).toString(Charsets.UTF_8).substringBefore('\u0000')
+                      val offset=be64(row,32); val size=be64(row,40)
+                      if(name.isBlank() || offset<previousEnd || size<0 || offset>file.size || size>file.size-offset) return null
+                      entries[name]=offset to size; previousEnd=offset+size
+                  }
+                  fun json(name:String):JSONObject? {
+                      val range=entries[name] ?: return null
+                      if(range.second !in 1..(2L*1024L*1024L)) return null
+                      val bytes=read(range.first,range.second.toInt()) ?: return null
+                      return try { JSONObject(bytes.toString(Charsets.UTF_8)) } catch (_:Exception) { null }
+                  }
+                  val enums=json("enum_definition.json") ?: return null
+                  val events=json("events_definition.json") ?: return null
+                  val stats=json("stats_definition.json") ?: return null
+                  val rules=json("stats_extraction.json") ?: return null
+                  val npid=stats.optString("npCommunicationId").ifBlank { enums.optString("npCommunicationId") }
+                  val eventArray=events.optJSONArray("events")
+                  val statArray=stats.optJSONArray("statDefinitionArray")
+                  val enumArray=enums.optJSONArray("enumArray")
+                  val ruleArray=rules.optJSONArray("statsExtractionRuleArray")
+                  val out=StringBuilder("PS5 ACTIVITIES / UDS\n")
+                  if(npid.isNotBlank()) out.append("NP Communication ID : ").append(npid).append("\n")
+                  out.append("Groupes enum : ").append(enumArray?.length() ?: 0).append("\n")
+                  out.append("Événements : ").append(eventArray?.length() ?: 0).append("\n")
+                  out.append("Statistiques : ").append(statArray?.length() ?: 0).append("\n")
+                  out.append("Règles d’extraction : ").append(ruleArray?.length() ?: 0).append("\n\n")
+                  if(eventArray!=null) { out.append("ÉVÉNEMENTS\n"); for(i in 0 until minOf(eventArray.length(),150)) { val item=eventArray.optJSONObject(i) ?: continue; val name=item.optString("eventName"); val type=item.optString("eventType"); val props=item.optJSONArray("properties"); out.append("• ").append(name).append(" — ").append(type).append(" — ").append(props?.length() ?: 0).append(" propriété(s)\n") } }
+                  if(statArray!=null) { out.append("\nSTATISTIQUES\n"); for(i in 0 until minOf(statArray.length(),150)) { val item=statArray.optJSONObject(i) ?: continue; out.append("• #").append(item.opt("statId")?.toString() ?: "?").append(" ").append(item.optString("statName")).append(" — ").append(item.optString("dataType")).append(" / ").append(item.optString("aggregation")).append("\n") } }
+                  if(ruleArray!=null) { out.append("\nRÈGLES\n"); for(i in 0 until minOf(ruleArray.length(),100)) { val item=ruleArray.optJSONObject(i) ?: continue; val condition=item.optJSONObject("condition"); val action=item.optJSONObject("action"); out.append("• #").append(item.opt("ruleId")?.toString() ?: "?").append(" ").append(condition?.optString("eventName").orEmpty()).append(" → ").append(action?.optJSONObject("output")?.optString("statName").orEmpty()).append("\n") } }
+                  return out.toString()
+              }
+          
+              private fun showActivities() {
+                  val uds=indexedActivities.firstOrNull { it.path.endsWith("uds00.ucp",true) }
+                  if(uds==null) { showCategoryFiles("Activités",indexedActivities); return }
+                  val loading=AlertDialog.Builder(this).setTitle("Activités PS5").setMessage("Lecture des données UDS…").create(); loading.show()
+                  worker.execute {
+                      val content=readUdsSummary(uds)
+                      runOnUiThread {
+                          loading.dismiss()
+                          if(isFinishing || isDestroyed) return@runOnUiThread
+                          if(content==null) { Toast.makeText(this,"Les données Activities UDS n’ont pas pu être décodées.",Toast.LENGTH_LONG).show(); showCategoryFiles("Activités",indexedActivities) }
+                          else showTextPreview("Activités PS5",content)
+                      }
+                  }
+              }
               private fun showTrophies() {
                   val ucp=indexedTrophies.filter { it.path.endsWith(".ucp",true) }
                   if(ucp.isEmpty()) { showCategoryFiles("Trophées",indexedTrophies); return }

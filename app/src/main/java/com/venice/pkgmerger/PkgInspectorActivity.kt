@@ -1042,13 +1042,73 @@ class PkgInspectorActivity : Activity() {
                     val content=bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
                     showJsonTree(path,content,fileSize>bytes.size)
                 } else if(textFile) {
-                    val content=bytes.toString(Charsets.UTF_8).replace("\u0000","")
-                    showTextPreview(path,content + if(fileSize>bytes.size) "\n… aperçu limité à ${bytes.size} octets" else "")
+                    showTextFileViewer(path,fileSize)
                 } else {
                     showHexViewer(path,fileSize)
                 }
             }
         }
+    }
+
+    private fun showTextFileViewer(path:String,fileSize:Long) {
+        val pageSize=16*1024
+        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(8)) }
+        val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=12f; setPadding(0,0,0,dp(8)) }
+        val content=TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize=12f
+            typeface=Typeface.MONOSPACE
+            setPadding(dp(8),dp(8),dp(8),dp(8))
+            setTextIsSelectable(true)
+        }
+        val scroll=ScrollView(this).apply { addView(content); isFillViewport=false }
+        root.addView(status,LinearLayout.LayoutParams(-1,-2))
+        root.addView(scroll,LinearLayout.LayoutParams(-1,dp(340),1f))
+        val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=android.view.Gravity.CENTER_VERTICAL }
+        val previous=Button(this).apply { text="← Précédent" }
+        val next=Button(this).apply { text="Suivant →" }
+        controls.addView(previous,LinearLayout.LayoutParams(0,dp(44),1f))
+        controls.addView(next,LinearLayout.LayoutParams(0,dp(44),1f))
+        root.addView(controls,LinearLayout.LayoutParams(-1,dp(48)))
+        val dialog=AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')+" • Texte").setView(root)
+            .setNegativeButton("Fermer",null).create()
+        var currentOffset=0L
+        var busy=false
+        lateinit var loadPage:(Long)->Unit
+        loadPage={ requested ->
+            if(busy || requested<0L || requested>=fileSize && fileSize>0L) Unit
+            else {
+                busy=true
+                currentOffset=requested
+                previous.isEnabled=false
+                next.isEnabled=false
+                status.text="Lecture "+humanSize(requested)+" / "+humanSize(fileSize)+"…"
+                worker.execute {
+                    val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
+                    val bytes=DumpForgeInspector.readRange(this,selectedUri ?: return@execute,selectedExtension,path,requested,amount)
+                    val rendered=bytes?.toString(Charsets.UTF_8)?.replace("\u0000","")
+                    runOnUiThread {
+                        busy=false
+                        if(isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                        if(rendered==null) {
+                            status.text="Lecture impossible à cet offset."
+                            content.text=""
+                        } else {
+                            content.text=rendered
+                            status.text="Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+
+                                " • "+bytes!!.size+" octets sur "+humanSize(fileSize)
+                            scroll.scrollTo(0,0)
+                        }
+                        previous.isEnabled=currentOffset>0L
+                        next.isEnabled=currentOffset+pageSize<fileSize
+                    }
+                }
+            }
+        }
+        previous.setOnClickListener { loadPage((currentOffset-pageSize).coerceAtLeast(0L)) }
+        next.setOnClickListener { loadPage(currentOffset+pageSize) }
+        dialog.setOnShowListener { loadPage(0L) }
+        dialog.show()
     }
 
     private fun showHexViewer(path:String,fileSize:Long) {

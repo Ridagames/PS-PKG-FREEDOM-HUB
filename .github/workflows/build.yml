@@ -3541,7 +3541,6 @@ jobs:
           package com.venice.pkgmerger
           
           import android.app.Activity
-          import android.app.AlertDialog
           import android.app.Dialog
           import android.animation.ValueAnimator
           import android.content.Intent
@@ -3844,10 +3843,12 @@ jobs:
                           getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).putBoolean("reopen_pkg_inspector_after_restart",true).apply()
                           currentLang=selected
                           val msg=when(selected){"en"->"Restart the app to apply the language.";"es"->"Reinicia la aplicación para aplicar el idioma.";"pt"->"Reinicie o aplicativo para aplicar o idioma.";"de"->"Starte die App neu, um die Sprache anzuwenden.";else->"Redémarre l'application pour appliquer la langue."}
-                          AlertDialog.Builder(this).setTitle("🌐").setMessage(msg).setNegativeButton(if(selected=="en") "Later" else "Plus tard",null).setPositiveButton(if(selected=="en") "Restart" else "Redémarrer") { _,_ ->
-                              val launch=packageManager.getLaunchIntentForPackage(packageName)
-                              if(launch!=null) { launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch); finish() }
-                          }.show()
+                          showStyledChoices("🌐",listOf(msg,if(selected=="en") "Restart" else "Redémarrer",if(selected=="en") "Later" else "Plus tard")) { choice ->
+                              if(choice==1) {
+                                  val launch=packageManager.getLaunchIntentForPackage(packageName)
+                                  if(launch!=null) { launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch); finish() }
+                              }
+                          }
                       }
                   }
               }
@@ -5380,12 +5381,13 @@ jobs:
                   val executableFiles=indexedExecutables.toList()
                   val eboot=executableFiles.firstOrNull { it.path.substringAfterLast('/').equals("eboot.bin",true) }
                   if(eboot==null) { showCategoryFiles("Exécutables",executableFiles); return }
-                  val loading=AlertDialog.Builder(this).setTitle("Exécutable PS5").setMessage("Analyse de eboot.bin…").create(); loading.show()
+                  val loading=styledLoading("Exécutable PS5","Analyse de eboot.bin…")
                   worker.execute {
                       val content=try { readExecutableSummary(eboot,uri,sourceExtension,executableFiles) } catch (_:Exception) { "Analyse de l'exécutable impossible : structure invalide ou lecture interrompue." }
                       runOnUiThread { loading.dismiss(); if(!isFinishing && !isDestroyed && generation==inspectionGeneration) showTextPreview("Exécutable PS5",content) }
                   }
               }
+          
               private fun readUdsSummary(file:DumpForgeFile,uri:Uri,sourceExtension:String):String? {
                   fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,offset,length)
                   fun be32(b:ByteArray,p:Int):Long {
@@ -5446,7 +5448,7 @@ jobs:
                   val activityFiles=indexedActivities.toList()
                   val uds=activityFiles.firstOrNull { it.path.endsWith("uds00.ucp",true) }
                   if(uds==null) { showCategoryFiles("Activités",activityFiles); return }
-                  val loading=AlertDialog.Builder(this).setTitle("Activités PS5").setMessage("Lecture des données UDS…").create(); loading.show()
+                  val loading=styledLoading("Activités PS5","Lecture des données UDS…")
                   worker.execute {
                       val content=try { readUdsSummary(uds,uri,sourceExtension) } catch (_:Exception) { null }
                       runOnUiThread {
@@ -5465,8 +5467,7 @@ jobs:
                   val sourceFiles=inspection?.files.orEmpty().toList()
                   val packs=trophyFiles.filter { it.path.endsWith(".ucp",true) || it.path.endsWith(".trp",true) }
                   if(packs.isEmpty()) { showCategoryFiles("Trophées",trophyFiles); return }
-                  val loading=AlertDialog.Builder(this).setTitle("Trophées").setMessage("Lecture et décryptage des trophées…").create()
-                  loading.show()
+                  val loading=styledLoading("Trophées","Lecture et décryptage des trophées…")
                   worker.execute {
                       val parsed=try {
                           packs.firstNotNullOfOrNull { file ->
@@ -5479,20 +5480,18 @@ jobs:
                           if(parsed==null) { Toast.makeText(this,"Aucun pack de trophées décodable dans ce package.",Toast.LENGTH_LONG).show(); showCategoryFiles("Trophées",trophyFiles); return@runOnUiThread }
                           val (npid,entries)=parsed
                           if(entries.isEmpty()) { Toast.makeText(this,"Aucun trophée défini dans ce package.",Toast.LENGTH_LONG).show(); return@runOnUiThread }
-                          val labels=entries.map { "🏆 " + it.id + " • " + it.name.ifBlank { "Sans nom" } + " • " + it.grade + if(it.hidden) " • Caché" else "" }.toTypedArray()
-                          val title="Trophées • " + npid.ifBlank { entries.size.toString() + " trouvés" }
-                          AlertDialog.Builder(this).setTitle(title)
-                              .setItems(labels) { _,which ->
-                                  val trophy=entries[which]
-                                  val content=TextView(this).apply {
-                                      text=buildString { append("ID : ").append(trophy.id).append("\nGrade : ").append(trophy.grade); if(trophy.type.isNotBlank()) append("\nType : ").append(trophy.type); if(trophy.hidden) append("\nTrophée caché"); if(trophy.detail.isNotBlank()) append("\n\n").append(trophy.detail) }
-                                      textSize=14f; setTextColor(Color.WHITE); setPadding(dp(16),dp(12),dp(16),dp(12))
-                                  }
-                                  val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-                                  if(trophy.icon!=null) { val bmp=decodeTrophyIcon(trophy.icon); if(bmp!=null) panel.addView(ImageView(this@PkgInspectorActivity).apply { setImageBitmap(bmp); layoutParams=LinearLayout.LayoutParams(dp(80),dp(80)); setPadding(dp(8),dp(8),dp(8),dp(8)) }) }
-                                  panel.addView(content)
-                                  AlertDialog.Builder(this).setTitle(trophy.name.ifBlank { "Trophée " + trophy.id }).setView(panel).setPositiveButton("Fermer",null).show()
-                              }.setPositiveButton("Fermer",null).show()
+                          val title="Trophées • "+npid.ifBlank { entries.size.toString()+" trouvés" }
+                          val labels=entries.map { "🏆 "+it.id+" • "+it.name.ifBlank { "Sans nom" }+" • "+it.grade+if(it.hidden) " • Caché" else "" }
+                          showStyledChoices(title,labels) { which ->
+                              val trophy=entries[which]
+                              val details=buildString {
+                                  append("ID : ").append(trophy.id).append("\nGrade : ").append(trophy.grade)
+                                  if(trophy.type.isNotBlank()) append("\nType : ").append(trophy.type)
+                                  if(trophy.hidden) append("\nTrophée caché")
+                                  if(trophy.detail.isNotBlank()) append("\n\n").append(trophy.detail)
+                              }
+                              showStyledText(trophy.name.ifBlank { "Trophée "+trophy.id },details,true)
+                          }
                       }
                   }
               }
@@ -5674,35 +5673,28 @@ jobs:
                   val isJson=ext=="json"
                   val textFile=ext in setOf("txt","xml","ini","cfg","log","md","yml","yaml")
                   val isSfo=path.substringAfterLast('/').equals("param.sfo",true)
-                  if(textFile) {
-                      showTextFileViewer(path,fileSize,uri,sourceExtension,generation)
-                      return
-                  }
+                  if(textFile) { showTextFileViewer(path,fileSize,uri,sourceExtension,generation); return }
                   val limit=if(image) 4*1024*1024 else if(isJson) 1024*1024 else if(isSfo) 64*1024 else 512
                   val count=minOf(fileSize,limit.toLong()).toInt()
-                  val loading=AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setMessage("Lecture du fichier interne…").create()
-                  loading.show()
+                  val loading=styledLoading(path.substringAfterLast('/'),"Lecture du fichier interne…")
                   worker.execute {
-                      val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,0L,count) }
-                          catch (_:Exception) { null }
+                      val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,0L,count) } catch (_:Exception) { null }
                       runOnUiThread {
                           loading.dismiss()
                           if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
                           if(bytes==null) { Toast.makeText(this,"Aperçu impossible.",Toast.LENGTH_SHORT).show(); return@runOnUiThread }
-                          if(image) {
-                              val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
-                              if(bitmap==null) showTextPreview(path,"Image non décodable avec la fenêtre de lecture disponible.")
-                              else {
-                                  val imageView=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(8),dp(8),dp(8),dp(8)) }
-                                  AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setView(imageView).setPositiveButton("Fermer",null).show()
+                          when {
+                              image -> {
+                                  val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+                                  if(bitmap==null) showTextPreview(path,"Image non décodable avec la fenêtre de lecture disponible.")
+                                  else showStyledImage(path,bitmap)
                               }
-                          } else if(isSfo) {
-                              showTextPreview(path,parseSfo(bytes) ?: "PARAM.SFO invalide ou non reconnu.")
-                          } else if(isJson) {
-                              val content=bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
-                              showJsonTree(path,content,fileSize>bytes.size)
-                          } else {
-                              showHexViewer(path,fileSize,uri,sourceExtension,generation)
+                              isSfo -> showTextPreview(path,parseSfo(bytes) ?: "PARAM.SFO invalide ou non reconnu.")
+                              isJson -> {
+                                  val content=bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
+                                  showJsonTree(path,content,fileSize>bytes.size)
+                              }
+                              else -> showHexViewer(path,fileSize,uri,sourceExtension,generation)
                           }
                       }
                   }
@@ -5710,54 +5702,51 @@ jobs:
           
               private fun showTextFileViewer(path:String,fileSize:Long,uri:Uri,sourceExtension:String,generation:Int) {
                   val pageSize=16*1024
-                  val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(8)) }
-                  val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=12f; setPadding(0,0,0,dp(8)) }
-                  val content=TextView(this).apply {
-                      setTextColor(Color.WHITE)
-                      textSize=12f
-                      typeface=Typeface.MONOSPACE
-                      setPadding(dp(8),dp(8),dp(8),dp(8))
-                      setTextIsSelectable(true)
+                  val dialog=Dialog(this)
+                  val root=LinearLayout(this).apply {
+                      orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
+                      val p=themeColors()
+                      background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+                      addView(TextView(this@PkgInspectorActivity).apply { text=path.substringAfterLast('/')+" • TEXTE"; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(10)) })
                   }
+                  val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=11f; setPadding(dp(4),0,dp(4),dp(8)) }
+                  val content=TextView(this).apply { setTextColor(Color.WHITE); textSize=12f; typeface=Typeface.MONOSPACE; setPadding(dp(8),dp(8),dp(8),dp(8)); setTextIsSelectable(true) }
                   val scroll=ScrollView(this).apply { addView(content); isFillViewport=false }
                   root.addView(status,LinearLayout.LayoutParams(-1,-2))
-                  root.addView(scroll,LinearLayout.LayoutParams(-1,dp(340),1f))
-                  val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=android.view.Gravity.CENTER_VERTICAL }
-                  val previous=Button(this).apply { text="← Précédent" }
-                  val next=Button(this).apply { text="Suivant →" }
-                  controls.addView(previous,LinearLayout.LayoutParams(0,dp(44),1f))
-                  controls.addView(next,LinearLayout.LayoutParams(0,dp(44),1f))
-                  root.addView(controls,LinearLayout.LayoutParams(-1,dp(48)))
-                  val dialog=AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')+" • Texte").setView(root)
-                      .setNegativeButton("Fermer",null).create()
+                  root.addView(scroll,LinearLayout.LayoutParams(-1,dp(330)))
+                  val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+                  val previous=hubButton("← PRÉCÉDENT","secondary",false) {}
+                  val next=hubButton("SUIVANT →","secondary",false) {}
+                  controls.addView(previous,LinearLayout.LayoutParams(0,dp(40),1f))
+                  controls.addView(next,LinearLayout.LayoutParams(0,dp(40),1f))
+                  root.addView(controls,LinearLayout.LayoutParams(-1,dp(46)))
+                  val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+                  actions.addView(hubButton("📋 COPIER","primary",false) {
+                      val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                      cb.setPrimaryClip(android.content.ClipData.newPlainText(path,content.text.toString()))
+                      Toast.makeText(this@PkgInspectorActivity,"Page copiée.",Toast.LENGTH_SHORT).show()
+                  },LinearLayout.LayoutParams(0,dp(40),1f))
+                  actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
+                  root.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
+                  dialog.setContentView(root)
                   var currentOffset=0L
                   var busy=false
                   lateinit var loadPage:(Long)->Unit
                   loadPage={ requested ->
                       if(busy || requested<0L || requested>=fileSize && fileSize>0L) Unit
                       else {
-                          busy=true
-                          currentOffset=requested
-                          previous.isEnabled=false
-                          next.isEnabled=false
+                          busy=true; currentOffset=requested; previous.isEnabled=false; next.isEnabled=false
                           status.text="Lecture "+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                           worker.execute {
                               val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
-                              val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount) }
-                                  catch (_:Exception) { null }
+                              val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount) } catch (_:Exception) { null }
                               val rendered=bytes?.toString(Charsets.UTF_8)?.replace("\u0000","")
                               runOnUiThread {
                                   busy=false
                                   if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
-                                  if(rendered==null) {
-                                      status.text="Lecture impossible à cet offset."
-                                      content.text=""
-                                  } else {
-                                      content.text=rendered
-                                      status.text="Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+
-                                          " • "+bytes!!.size+" octets sur "+humanSize(fileSize)
-                                      scroll.scrollTo(0,0)
-                                  }
+                                  content.text=rendered ?: ""
+                                  status.text=if(rendered==null) "Lecture impossible à cet offset." else "Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+" • "+bytes!!.size+" octets / "+humanSize(fileSize)
+                                  scroll.scrollTo(0,0)
                                   previous.isEnabled=currentOffset>0L
                                   next.isEnabled=currentOffset+pageSize<fileSize
                               }
@@ -5766,48 +5755,52 @@ jobs:
                   }
                   previous.setOnClickListener { loadPage((currentOffset-pageSize).coerceAtLeast(0L)) }
                   next.setOnClickListener { loadPage(currentOffset+pageSize) }
-                  dialog.setOnShowListener { loadPage(0L) }
                   dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                  dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(24)).coerceAtLeast(dp(280)),dp(520))
+                  loadPage(0L)
               }
           
               private fun showHexViewer(path:String,fileSize:Long,uri:Uri,sourceExtension:String,generation:Int) {
                   val pageSize=4096
-                  val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(8)) }
-                  val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=12f; setPadding(0,0,0,dp(8)) }
-                  val content=TextView(this).apply {
-                      setTextColor(Color.rgb(220,230,242))
-                      textSize=11f
-                      typeface=Typeface.MONOSPACE
-                      setPadding(dp(8),dp(8),dp(8),dp(8))
-                      setBackgroundColor(Color.rgb(15,23,42))
-                      setTextIsSelectable(true)
+                  val dialog=Dialog(this)
+                  val root=LinearLayout(this).apply {
+                      orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
+                      val p=themeColors()
+                      background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+                      addView(TextView(this@PkgInspectorActivity).apply { text=path.substringAfterLast('/')+" • HEX"; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(10)) })
                   }
+                  val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=11f; setPadding(dp(4),0,dp(4),dp(8)) }
+                  val content=TextView(this).apply { setTextColor(Color.rgb(220,230,242)); textSize=10.5f; typeface=Typeface.MONOSPACE; setPadding(dp(8),dp(8),dp(8),dp(8)); setBackgroundColor(Color.rgb(15,23,42)); setTextIsSelectable(true) }
                   val scroll=ScrollView(this).apply { addView(content); isFillViewport=false }
                   root.addView(status,LinearLayout.LayoutParams(-1,-2))
-                  root.addView(scroll,LinearLayout.LayoutParams(-1,dp(340),1f))
-                  val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=android.view.Gravity.CENTER_VERTICAL }
-                  val previous=Button(this).apply { text="← Précédent" }
-                  val next=Button(this).apply { text="Suivant →" }
-                  controls.addView(previous,LinearLayout.LayoutParams(0,dp(44),1f))
-                  controls.addView(next,LinearLayout.LayoutParams(0,dp(44),1f))
-                  root.addView(controls,LinearLayout.LayoutParams(-1,dp(48)))
-                  val dialog=AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')+" • Hex").setView(root)
-                      .setNegativeButton("Fermer",null).create()
+                  root.addView(scroll,LinearLayout.LayoutParams(-1,dp(330)))
+                  val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+                  val previous=hubButton("← PRÉCÉDENT","secondary",false) {}
+                  val next=hubButton("SUIVANT →","secondary",false) {}
+                  controls.addView(previous,LinearLayout.LayoutParams(0,dp(40),1f))
+                  controls.addView(next,LinearLayout.LayoutParams(0,dp(40),1f))
+                  root.addView(controls,LinearLayout.LayoutParams(-1,dp(46)))
+                  val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+                  actions.addView(hubButton("📋 COPIER","primary",false) {
+                      val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                      cb.setPrimaryClip(android.content.ClipData.newPlainText(path,content.text.toString()))
+                      Toast.makeText(this@PkgInspectorActivity,"Page hex copiée.",Toast.LENGTH_SHORT).show()
+                  },LinearLayout.LayoutParams(0,dp(40),1f))
+                  actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
+                  root.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
+                  dialog.setContentView(root)
                   var currentOffset=0L
                   var busy=false
                   lateinit var loadPage:(Long)->Unit
                   loadPage={ requested ->
                       if(busy || requested<0L || requested>=fileSize && fileSize>0L) Unit
                       else {
-                          busy=true
-                          currentOffset=requested
-                          previous.isEnabled=false
-                          next.isEnabled=false
+                          busy=true; currentOffset=requested; previous.isEnabled=false; next.isEnabled=false
                           status.text="Lecture "+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                           worker.execute {
                               val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
-                              val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount) }
-                                  catch (_:Exception) { null }
+                              val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount) } catch (_:Exception) { null }
                               val rendered=bytes?.let { data ->
                                   buildString {
                                       append(String.format(Locale.ROOT,"OFFSET     HEX BYTES                                           ASCII%n"))
@@ -5815,14 +5808,9 @@ jobs:
                                       data.indices.step(16).forEach { row ->
                                           val end=minOf(row+16,data.size)
                                           append(String.format(Locale.ROOT,"%08X   ",requested+row))
-                                          for(i in row until row+16) {
-                                              if(i<end) append(String.format(Locale.ROOT,"%02X ",data[i].toInt() and 255)) else append("   ")
-                                          }
+                                          for(i in row until row+16) { if(i<end) append(String.format(Locale.ROOT,"%02X ",data[i].toInt() and 255)) else append("   ") }
                                           append(" ")
-                                          for(i in row until end) {
-                                              val value=data[i].toInt() and 255
-                                              append(if(value in 32..126) value.toChar() else '.')
-                                          }
+                                          for(i in row until end) { val value=data[i].toInt() and 255; append(if(value in 32..126) value.toChar() else '.') }
                                           append('\n')
                                       }
                                   }
@@ -5830,15 +5818,9 @@ jobs:
                               runOnUiThread {
                                   busy=false
                                   if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
-                                  if(bytes==null) {
-                                      status.text="Lecture impossible à cet offset."
-                                      content.text=""
-                                  } else {
-                                      content.text=rendered.orEmpty()
-                                      status.text="Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+
-                                          " • "+bytes.size+" octets sur "+humanSize(fileSize)
-                                      scroll.scrollTo(0,0)
-                                  }
+                                  content.text=rendered ?: ""
+                                  status.text=if(rendered==null) "Lecture impossible à cet offset." else "Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+" • "+bytes!!.size+" octets / "+humanSize(fileSize)
+                                  scroll.scrollTo(0,0)
                                   previous.isEnabled=currentOffset>0L
                                   next.isEnabled=currentOffset+pageSize<fileSize
                               }
@@ -5847,8 +5829,10 @@ jobs:
                   }
                   previous.setOnClickListener { loadPage((currentOffset-pageSize).coerceAtLeast(0L)) }
                   next.setOnClickListener { loadPage(currentOffset+pageSize) }
-                  dialog.setOnShowListener { loadPage(0L) }
                   dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                  dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(24)).coerceAtLeast(dp(280)),dp(520))
+                  loadPage(0L)
               }
           
               private fun showJsonTree(title:String, json:String, truncated:Boolean) {
@@ -5903,7 +5887,26 @@ jobs:
                   }
                   addNode(content,"racine",rootValue,0)
                   if(truncated) content.addView(TextView(this).apply { text="Aperçu limité : le fichier dépasse 1 Mio."; setTextColor(Color.YELLOW); setPadding(dp(8),dp(10),dp(8),dp(8)) })
-                  AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Fermer",null).show()
+                  val dialog=Dialog(this)
+                  val panel=LinearLayout(this).apply {
+                      orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
+                      val p=themeColors()
+                      background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+                      addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+                  }
+                  panel.addView(scroll,LinearLayout.LayoutParams(-1,dp(340)))
+                  if(truncated) panel.addView(TextView(this).apply { text="Aperçu limité à 1 Mio."; setTextColor(Color.YELLOW); textSize=11f })
+                  val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+                  actions.addView(hubButton("📋 COPIER JSON","primary",false) {
+                      val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                      cb.setPrimaryClip(android.content.ClipData.newPlainText(title,json))
+                      Toast.makeText(this@PkgInspectorActivity,"JSON copié.",Toast.LENGTH_SHORT).show()
+                  },LinearLayout.LayoutParams(0,dp(40),1f))
+                  actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
+                  panel.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
+                  dialog.setContentView(panel); dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                  dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(24)).coerceAtLeast(dp(280)),dp(460))
               }
           
               private fun parseSfo(bytes:ByteArray):String? {
@@ -5975,6 +5978,81 @@ jobs:
           
               private fun showTextPreview(path:String, content:String) {
                   showStyledText(path.substringAfterLast('/'),content,true)
+              }
+          
+              private fun showStyledText(title:String,content:String,copy:Boolean=true) {
+                  val dialog=Dialog(this)
+                  val panel=LinearLayout(this).apply {
+                      orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
+                      val p=themeColors()
+                      background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+                      addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+                  }
+                  val text=TextView(this).apply { this.text=content; textSize=11.5f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setTextIsSelectable(true); setPadding(dp(10),dp(10),dp(10),dp(10)) }
+                  panel.addView(ScrollView(this).apply { addView(text); isFillViewport=false },LinearLayout.LayoutParams(-1,dp(340)))
+                  val buttons=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+                  if(copy) buttons.addView(hubButton("📋 COPIER","primary",false) {
+                      val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                      cb.setPrimaryClip(android.content.ClipData.newPlainText(title,content))
+                      Toast.makeText(this@PkgInspectorActivity,"Informations copiées.",Toast.LENGTH_SHORT).show()
+                  },LinearLayout.LayoutParams(0,dp(42),1f))
+                  buttons.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
+                  panel.addView(buttons,LinearLayout.LayoutParams(-1,dp(48)))
+                  dialog.setContentView(panel); dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                  dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(260)),-2)
+              }
+          
+              private fun showStyledChoices(title:String,items:List<String>,onSelect:(Int)->Unit) {
+                  val dialog=Dialog(this)
+                  val panel=LinearLayout(this).apply {
+                      orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
+                      val p=themeColors()
+                      background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+                      addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+                  }
+                  val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+                  val scroll=ScrollView(this).apply { addView(list) }
+                  items.forEachIndexed { index,label ->
+                      list.addView(hubButton(label,"secondary",false) { dialog.dismiss(); onSelect(index) },LinearLayout.LayoutParams(-1,dp(42)).apply { bottomMargin=dp(6) })
+                  }
+                  panel.addView(scroll,LinearLayout.LayoutParams(-1,dp((items.size.coerceAtMost(7)*48).coerceIn(100,336))))
+                  panel.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(-1,dp(40)))
+                  dialog.setContentView(panel); dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                  dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(260)),-2)
+              }
+          
+              private fun styledLoading(title:String,message:String):Dialog {
+                  val dialog=Dialog(this)
+                  val panel=LinearLayout(this).apply {
+                      orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(20),dp(18),dp(20),dp(18))
+                      val p=themeColors()
+                      background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+                      addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD })
+                      addView(TextView(this@PkgInspectorActivity).apply { text=message; textSize=12f; setTextColor(p.fourth); setPadding(0,dp(8),0,dp(10)) })
+                      addView(android.widget.ProgressBar(this@PkgInspectorActivity).apply { isIndeterminate=true })
+                  }
+                  dialog.setContentView(panel); dialog.setCancelable(false); dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                  dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(56)).coerceAtLeast(dp(240)),-2)
+                  return dialog
+              }
+          
+              private fun showStyledImage(title:String,bitmap:Bitmap) {
+                  val dialog=Dialog(this)
+                  val panel=LinearLayout(this).apply {
+                      orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
+                      val p=themeColors()
+                      background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+                      addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+                  }
+                  val image=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER }
+                  panel.addView(ScrollView(this).apply { addView(image) },LinearLayout.LayoutParams(-1,dp(340)))
+                  panel.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(-1,dp(42)))
+                  dialog.setContentView(panel); dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                  dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(260)),-2)
               }
           
               private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }

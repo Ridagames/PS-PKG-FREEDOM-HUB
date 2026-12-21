@@ -2669,17 +2669,23 @@ jobs:
                   if (req == 1) {
                       uris.clear(); names.clear(); sizes.clear(); pkgInfoCache.clear(); synchronized(dumpForgePkgCache) { dumpForgePkgCache.clear() }; synchronized(dumpForgePkgLoading) { dumpForgePkgLoading.clear() }
                       val clip = data?.clipData
+                      var rejectedCount = 0
                       if (clip != null) {
                           for (i in 0 until clip.itemCount) {
                               val u = clip.getItemAt(i).uri
-                              if (isPkgFile(getFileName(u))) add(u)
+                              if (isPkgFile(getFileName(u))) add(u) else rejectedCount++
                           }
                       } else {
-                          data?.data?.let { u -> if (isPkgFile(getFileName(u))) add(u) }
+                          data?.data?.let { u ->
+                              if (isPkgFile(getFileName(u))) add(u) else rejectedCount++
+                          }
                       }
                       reversed = false
                       rewardChestView?.visibility = View.GONE
                       refresh()
+                      if (rejectedCount > 0) {
+                          toast("Format non autorisé. Le Splitter/Fusion accepte uniquement les fichiers PKG et leurs parties.")
+                      }
                   } else if (req == 2 || req == 4) {
                       val u = data?.data ?: return
                       persist(u, true)

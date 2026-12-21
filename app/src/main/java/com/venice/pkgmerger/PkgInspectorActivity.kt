@@ -373,8 +373,15 @@ class PkgInspectorActivity : Activity() {
                                         0x403L to "npbind.dat", 0x404L to "selfinfo.dat", 0x406L to "imageinfo.dat",
                                         0x409L to "psreserved.dat", 0x1000L to "param.sfo", 0x1001L to "playgo-chunk.dat",
                                         0x1002L to "playgo-chunk.sha", 0x1003L to "playgo-manifest.xml",
-                                        0x1006L to "pic1.png", 0x1200L to "icon0.png", 0x1220L to "pic0.png",
-                                        0x1240L to "snd0.at9", 0x1260L to "changeinfo.xml", 0x1400L to "trophy00.trp"
+                                        0x408L to "origin-deltainfo.dat", 0x409L to "psreserved.dat",
+                                        0x1004L to "pronunciation.xml", 0x1005L to "pronunciation.sig",
+                                        0x1006L to "pic1.png", 0x1008L to "app/playgo-chunk.dat",
+                                        0x100BL to "shareparam.json", 0x100CL to "shareoverlayimage.png",
+                                        0x100DL to "save_data.png", 0x1200L to "icon0.png",
+                                        0x1220L to "pic0.png", 0x1240L to "snd0.at9",
+                                        0x1260L to "changeinfo/changeinfo.xml", 0x1280L to "icon0.dds",
+                                        0x12A0L to "pic0.dds", 0x12C0L to "pic1.dds",
+                                        0x1400L to "trophy/trophy00.trp"
                                     )
                                     append("\n\nTABLE DES ENTRÉES PS4 (").append(rows.size).append(")")
                                     rows.forEach { row ->
@@ -397,6 +404,14 @@ class PkgInspectorActivity : Activity() {
                                         val storedSize = if (encrypted) (row.dataSize + 15L) and -16L else row.dataSize
                                         append("\n  Data size logique : ").append(row.dataSize).append(" octets")
                                         append("\n  Data size stockée : ").append(storedSize).append(" octets")
+                                        val sourceLength = inspection?.sourceBytes ?: 0L
+                                        val entryEnd = if (row.dataOffset <= Long.MAX_VALUE - storedSize) row.dataOffset + storedSize else Long.MAX_VALUE
+                                        val inBounds = sourceLength > 0L && row.dataOffset >= 0L && entryEnd <= sourceLength
+                                        append("\n  Contrôle des limites : ").append(when {
+                                            sourceLength <= 0L -> "Non disponible"
+                                            inBounds -> "OK"
+                                            else -> "Hors fichier"
+                                        })
                                         append("\n  Stockage chiffré : ").append(if (encrypted) "Oui" else "Non")
                                         append("\n  Index de clé : ").append((row.flags2 ushr 12) and 0x0FL)
                                     }

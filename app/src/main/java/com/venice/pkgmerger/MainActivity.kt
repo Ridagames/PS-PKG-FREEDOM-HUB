@@ -2048,9 +2048,13 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             listContainer.removeAllViews()
             checkView.text = "Lecture des fichiers sélectionnés…"
             pkgInfoWorker.execute {
+                var rejectedCount = 0
                 val selected = selectedUris.mapNotNull { uri ->
                     val name = getFileName(uri)
-                    if (!isPkgFile(name)) null else {
+                    if (!isPkgFile(name)) {
+                        rejectedCount++
+                        null
+                    } else {
                         persist(uri)
                         Triple(uri, name, getMetadataSize(uri))
                     }
@@ -2062,6 +2066,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                             uris.add(uri); names.add(name); sizes.add(fileSize)
                         }
                         refresh()
+                        if (rejectedCount > 0) {
+                            toast("Format non autorisé. Le Splitter/Fusion accepte uniquement les fichiers PKG et leurs parties.")
+                        }
                     }
                 }
             }

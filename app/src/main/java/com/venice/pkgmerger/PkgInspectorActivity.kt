@@ -212,6 +212,67 @@ class PkgInspectorActivity : Activity() {
                                 }
                             }
                         }
+                                if (cntMagic == "\u007fCNT" && cnt.size >= 0x5A0) {
+                                    fun beU16(p: Int) = ByteBuffer.wrap(cnt, p, 2).order(ByteOrder.BIG_ENDIAN).short.toInt() and 0xFFFF
+                                    fun beU32(p: Int) = ByteBuffer.wrap(cnt, p, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                                    fun beU64(p: Int) = ByteBuffer.wrap(cnt, p, 8).order(ByteOrder.BIG_ENDIAN).long.toULong()
+                                    val count = beU32(0x10)
+                                    val tableOffset = beU32(0x18)
+                                    append("\n\nCHAMPS CNT DÉCODÉS (big-endian)")
+                                    append("\nVersion : ").append(beU16(0x04))
+                                    append("\nFlags : 0x").append(beU16(0x06).toString(16).uppercase())
+                                    append("\nConstante 0x0C : 0x").append(beU32(0x0C).toString(16).uppercase())
+                                    append("\nNombre d'entrées : ").append(count)
+                                    append("\nEntrées SC : ").append(beU16(0x14))
+                                    append("\nDeuxième compteur : ").append(beU16(0x16))
+                                    append("\nOffset table : 0x").append(tableOffset.toString(16).uppercase())
+                                    append("\nTaille données principales : 0x").append(beU32(0x1C).toString(16).uppercase())
+                                    append("\nBody offset : 0x").append(beU64(0x20).toString(16).uppercase())
+                                    append("\nBody size : 0x").append(beU64(0x28).toString(16).uppercase())
+                                    append("\nContent ID : ").append(cnt.copyOfRange(0x40, 0x64).toString(Charsets.US_ASCII).trimEnd('\u0000').ifBlank { "—" })
+                                    append("\nDRM type : 0x").append(beU32(0x70).toString(16).uppercase())
+                                    append("\nContent type : 0x").append(beU32(0x74).toString(16).uppercase())
+                                    append("\nContent flags : 0x").append(beU32(0x78).toString(16).uppercase())
+                                    val tableLength = count * 0x20L
+                                    if (count in 1..0x10000 && tableOffset >= 0x5A0 && tableLength <= 4L * 1024 * 1024 &&
+                                        tableOffset + tableLength <= Long.MAX_VALUE.toULong()) {
+                                        val table = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                            cntOffset.toLong() + tableOffset, tableLength.toInt())
+                                        if (table != null && table.size.toLong() == tableLength) {
+                                            data class CntEntryRow(val id: Long, val nameOffset: Long, val flags1: Long, val flags2: Long, val dataOffset: Long, val dataSize: Long)
+                                            val rows = ArrayList<CntEntryRow>(count.toInt())
+                                            for (index in 0 until count.toInt()) {
+                                                val p = index * 0x20
+                                                fun field(q: Int) = ByteBuffer.wrap(table, p + q, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                                                rows.add(CntEntryRow(field(0), field(4), field(8), field(12), field(16), field(20)))
+                                            }
+                                            val namesEntry = rows.firstOrNull { it.id == 0x200L }
+                                            val names = if (namesEntry != null && namesEntry.dataSize in 1..(4L * 1024 * 1024))
+                                                DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                                    cntOffset.toLong() + namesEntry.dataOffset, namesEntry.dataSize.toInt())
+                                            else null
+                                            append("\n\nTABLE DES ENTRÉES CNT (").append(rows.size).append(")")
+                                            rows.forEach { row ->
+                                                val name = names?.let { bytes ->
+                                                    if (row.nameOffset < bytes.size && row.nameOffset <= Int.MAX_VALUE.toLong()) {
+                                                        val begin = row.nameOffset.toInt()
+                                                        val finish = (begin until bytes.size).firstOrNull { bytes[it].toInt() == 0 } ?: bytes.size
+                                                        if (finish > begin) bytes.copyOfRange(begin, finish).toString(Charsets.UTF_8) else ""
+                                                    } else ""
+                                                }.orEmpty().ifBlank { "entry_0x%08X.bin".format(row.id) }
+                                                append("\n\n").append(name)
+                                                append("\n  ID : 0x").append(row.id.toString(16).uppercase())
+                                                append("\n  Name offset : 0x").append(row.nameOffset.toString(16).uppercase())
+                                                append("\n  Flags1 : 0x").append(row.flags1.toString(16).uppercase())
+                                                append("\n  Flags2 : 0x").append(row.flags2.toString(16).uppercase())
+                                                append("\n  Data offset : 0x").append(row.dataOffset.toString(16).uppercase())
+                                                append("\n  Data size : ").append(row.dataSize).append(" octets")
+                                                append("\n  Chiffrée : ").append(if ((row.flags1 and 0x80000000L) != 0L) "Oui" else "Non")
+                                            }
+                                        } else append("\n\nTable d'entrées CNT incomplète ou illisible.")
+                                    } else append("\n\nTable d'entrées hors limites ou trop volumineuse : lecture refusée.")
+                                }
+
                     } else {
                         append("En-tête brut (premiers 128 octets)\n")
                         val limit = minOf(header.size, 128)

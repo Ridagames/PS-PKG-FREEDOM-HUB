@@ -1763,13 +1763,15 @@ class PkgInspectorActivity : Activity() {
 
     private fun previewFile(path:String, fileSize:Long) {
         val uri=selectedUri ?: return
+        val sourceExtension=selectedExtension
+        val generation=inspectionGeneration
         val ext=path.substringAfterLast('.',"").lowercase(Locale.ROOT)
         val image=ext in setOf("png","jpg","jpeg","webp","bmp")
         val isJson=ext=="json"
         val textFile=ext in setOf("txt","xml","ini","cfg","log","md","yml","yaml")
         val isSfo=path.substringAfterLast('/').equals("param.sfo",true)
         if(textFile) {
-            showTextFileViewer(path,fileSize)
+            showTextFileViewer(path,fileSize,uri,sourceExtension,generation)
             return
         }
         val limit=if(image) 4*1024*1024 else if(isJson) 1024*1024 else if(isSfo) 64*1024 else 512
@@ -1777,10 +1779,10 @@ class PkgInspectorActivity : Activity() {
         val loading=AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setMessage("Lecture du fichier interne…").create()
         loading.show()
         worker.execute {
-            val bytes=DumpForgeInspector.readRange(this,uri,selectedExtension,path,0L,count)
+            val bytes=DumpForgeInspector.readRange(this,uri,sourceExtension,path,0L,count)
             runOnUiThread {
                 loading.dismiss()
-                if(isFinishing || isDestroyed) return@runOnUiThread
+                if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
                 if(bytes==null) { Toast.makeText(this,"Aperçu impossible.",Toast.LENGTH_SHORT).show(); return@runOnUiThread }
                 if(image) {
                     val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
@@ -1795,13 +1797,13 @@ class PkgInspectorActivity : Activity() {
                     val content=bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
                     showJsonTree(path,content,fileSize>bytes.size)
                 } else {
-                    showHexViewer(path,fileSize)
+                    showHexViewer(path,fileSize,uri,sourceExtension,generation)
                 }
             }
         }
     }
 
-    private fun showTextFileViewer(path:String,fileSize:Long) {
+    private fun showTextFileViewer(path:String,fileSize:Long,uri:Uri,sourceExtension:String,generation:Int) {
         val pageSize=16*1024
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(8)) }
         val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=12f; setPadding(0,0,0,dp(8)) }
@@ -1836,11 +1838,11 @@ class PkgInspectorActivity : Activity() {
                 status.text="Lecture "+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                 worker.execute {
                     val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
-                    val bytes=DumpForgeInspector.readRange(this,selectedUri ?: return@execute,selectedExtension,path,requested,amount)
+                    val bytes=DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount)
                     val rendered=bytes?.toString(Charsets.UTF_8)?.replace("\u0000","")
                     runOnUiThread {
                         busy=false
-                        if(isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                        if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
                         if(rendered==null) {
                             status.text="Lecture impossible à cet offset."
                             content.text=""
@@ -1862,7 +1864,7 @@ class PkgInspectorActivity : Activity() {
         dialog.show()
     }
 
-    private fun showHexViewer(path:String,fileSize:Long) {
+    private fun showHexViewer(path:String,fileSize:Long,uri:Uri,sourceExtension:String,generation:Int) {
         val pageSize=4096
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(8)) }
         val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=12f; setPadding(0,0,0,dp(8)) }

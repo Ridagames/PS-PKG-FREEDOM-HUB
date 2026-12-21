@@ -2309,7 +2309,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 if (cachedIcon != null) setImageBitmap(cachedIcon)
             }
             row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
-            if (cachedIcon == null) requestPkgIcon(iconUri, cover)
+            // Diagnostic : extraction de jaquette désactivée temporairement.
             val itemText = TextView(this).apply {
                 val platform = if (itemInfo?.valid == true) " • ${itemInfo.console}" else if (itemInfo == null) " • Analyse…" else ""
                 text = "[${i + 1}] ${names[idx]}\n↳ ${fmt(sizes[idx])}$platform"
@@ -2343,7 +2343,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         if (info?.valid == true) {
             pkgIconView.setImageDrawable(null)
             pkgIconFrame.visibility = View.VISIBLE
-            requestPkgIcon(uris[order[0]], pkgIconView)
+            // Diagnostic : extraction de jaquette désactivée temporairement.
             pkgIconGlowAnimator?.cancel()
             pkgIconGlowAnimator = ValueAnimator.ofArgb(Color.parseColor(cfg.border), Color.WHITE).apply {
                 duration = 950L

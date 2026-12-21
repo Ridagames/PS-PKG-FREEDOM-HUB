@@ -46,6 +46,8 @@ class PkgInspectorActivity : Activity() {
     private data class TreeEntry(val path:String,val directory:Boolean,val size:Long,val rawPath:String=path)
     private var treeEntries:List<TreeEntry> = emptyList()
     private var childrenByParent:Map<String,List<TreeEntry>> = emptyMap()
+    private var pendingExport:TreeEntry? = null
+    private val exportRequestCode=7413
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,6 +79,15 @@ class PkgInspectorActivity : Activity() {
     @Deprecated("Compatibilité avec la structure actuelle du projet")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==exportRequestCode) {
+            val entry=pendingExport
+            pendingExport=null
+            if(resultCode==RESULT_OK && entry!=null) {
+                val destination=data?.data
+                if(destination!=null) exportSingleFile(destination,entry)
+            }
+            return
+        }
         if(requestCode!=7412 || resultCode!=RESULT_OK) return
         val uri=data?.data ?: return
         try { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
@@ -229,7 +240,71 @@ class PkgInspectorActivity : Activity() {
                 if(entry.directory && filter.isEmpty()) {
                     if(!expanded.add(entry.path)) expanded.remove(entry.path)
                     renderTree()
-                } else if(!entry.directory) previewFile(entry.rawPath,entry.size)
+                } else if(!entry.directory) showFileActions(entry)
+            }
+        }
+    }
+
+    private fun showFileActions(entry:TreeEntry) {
+        val actions=arrayOf("Aperçu du fichier","Extraire uniquement ce fichier")
+        AlertDialog.Builder(this).setTitle(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size))
+            .setItems(actions) { _,which ->
+                if(which==0) previewFile(entry.rawPath,entry.size)
+                else requestSingleFileExport(entry)
+            }.setNegativeButton("Annuler",null).show()
+    }
+
+    private fun requestSingleFileExport(entry:TreeEntry) {
+        if(entry.size<=0L) {
+            Toast.makeText(this,"Ce fichier est vide.",Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingExport=entry
+        val safeName=entry.path.substringAfterLast('/').replace('/', '_').replace('\\','_').replace(':','_').ifBlank { "fichier.bin" }
+        val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type="application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE,safeName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        try { startActivityForResult(intent,exportRequestCode) }
+        catch (_:Exception) {
+            pendingExport=null
+            Toast.makeText(this,"Impossible d'ouvrir le sélecteur d'enregistrement.",Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun exportSingleFile(destination:Uri,entry:TreeEntry) {
+        val source=selectedUri ?: return
+        metadata.text="Extraction du fichier : "+entry.path.substringAfterLast('/')+"\n"+humanSize(entry.size)+"\nLe reste du package n'est pas extrait."
+        worker.execute {
+            var written=0L
+            var failure:String?=null
+            try {
+                contentResolver.openOutputStream(destination,"w")?.use { output ->
+                    val chunkSize=1024*1024
+                    while(written<entry.size) {
+                        val count=minOf(chunkSize.toLong(),entry.size-written).toInt()
+                        val bytes=DumpForgeInspector.readRange(this,source,selectedExtension,entry.rawPath,written,count)
+                            ?: throw IllegalStateException("Lecture impossible à l'offset "+written)
+                        if(bytes.isEmpty() || bytes.size>count) throw IllegalStateException("Bloc de données invalide")
+                        output.write(bytes)
+                        written+=bytes.size
+                    }
+                    output.flush()
+                } ?: throw IllegalStateException("Impossible d'écrire dans le fichier de destination")
+            } catch (e:Exception) {
+                failure=e.message ?: "Erreur inconnue"
+            }
+            runOnUiThread {
+                if(isFinishing || isDestroyed) return@runOnUiThread
+                if(failure==null && written==entry.size) {
+                    metadata.text="Extraction terminée : "+entry.path.substringAfterLast('/')+"\n"+humanSize(written)
+                    Toast.makeText(this,"Fichier extrait : "+humanSize(written),Toast.LENGTH_LONG).show()
+                } else {
+                    metadata.text="Échec de l'extraction : "+failure+"\n"+humanSize(written)+" écrits sur "+humanSize(entry.size)+"."
+                    Toast.makeText(this,"Extraction incomplète : "+failure,Toast.LENGTH_LONG).show()
+                }
             }
         }
     }

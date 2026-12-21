@@ -3,6 +3,7 @@ package com.venice.pkgmerger
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
@@ -1119,7 +1120,7 @@ class PkgInspectorActivity : Activity() {
             val blob=read(file.path,entry.second,entry.third.toInt()) ?: continue
             val plainHead=blob.copyOfRange(0,minOf(200,blob.size)).toString(Charsets.UTF_8).trimStart()
             val xml=if(plainHead.startsWith("<?xml") || plainHead.startsWith("<trophy") || plainHead.startsWith("<!--")) {
-                blob to knownNpid.orEmpty()
+                knownNpid.orEmpty() to blob
             } else decryptTrophyEsfm(blob,knownNpid)
             if(xml!=null) {
                 val parsed=parseTrophyXml(xml.second)

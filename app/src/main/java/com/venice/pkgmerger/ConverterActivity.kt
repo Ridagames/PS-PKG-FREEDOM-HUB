@@ -1017,12 +1017,21 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
         val uri = data?.data ?: return
         when (requestCode) {
             REQUEST_SOURCE_FILE -> {
+                val selectedName = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: tr("source_file")
+                val selectedExtension = selectedName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val supportedSourceExtensions = setOf("pkg", "exfat", "ffpkg", "ffpfs", "ffpfsc")
+                if (selectedExtension !in supportedSourceExtensions) {
+                    val message = "Format refusé : seuls les fichiers PKG, EXFAT, FFPKG, FFPFS et FFPFSC sont acceptés."
+                    statusLabel.text = message
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    return
+                }
                 sourceUri = uri
                 destinationUri = null
                 destinationLabel.text = tr("no_destination")
                 sourceIsDirectory = false
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                sourceName = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: tr("source_file")
+                sourceName = selectedName
                 sourceInspectionUri = null
                 sourceInspectionInfo = null
                 sourceInspectionLoadingUri = null

@@ -124,34 +124,6 @@ jobs:
           source = source.replace(needle, addition + "\\n" + needle, 1)
           path.write_text(source)
           PY
-          # Ajoute un lecteur de plages internes pour les aperçus, sans extraction.
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/lib.rs")
-          source = path.read_text()
-          needle = 'pub fn inspect(path: &Path) -> anyhow::Result<Inspection> {'
-          addition = '''/// Read a bounded range from an indexed package file without extracting it.
-          pub fn read_file_range(source: &Path, internal_path: &str, offset: u64, len: usize) -> anyhow::Result<Vec<u8>> {
-              use ps5upload_fpkg::source::SourceTree;
-              use std::sync::atomic::AtomicBool;
-              use anyhow::{bail, Context};
-              const MAX_READ: usize = 4 * 1024 * 1024;
-              if len > MAX_READ { bail!("internal read exceeds 4 MiB"); }
-              let kind = convert::Kind::of(source)?;
-              if matches!(kind, convert::Kind::Archive(_)) { bail!("archive preview is not supported"); }
-              let mut tree = convert::open_source(source, kind, &AtomicBool::new(false))?;
-              let file = tree.files().iter().find(|f| f.path == internal_path)
-                  .with_context(|| format!("internal file not found: {internal_path}"))?;
-              if offset > file.size { bail!("offset is beyond end of file"); }
-              let wanted = len.min(usize::try_from(file.size - offset).unwrap_or(usize::MAX));
-              tree.read_range(internal_path, offset, wanted).map_err(Into::into)
-          }
-          '''
-          if needle not in source:
-              raise SystemExit("Point d'insertion read_file_range introuvable")
-          source = source.replace(needle, addition + "\\n" + needle, 1)
-          path.write_text(source)
-          PY
 
           TREE_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-fpkg/src/tree.rs
           sed -i 's/const MAX_INODES: u64 = 4_000_000;/const MAX_INODES: u64 = 500_000;/' "$TREE_FILE"

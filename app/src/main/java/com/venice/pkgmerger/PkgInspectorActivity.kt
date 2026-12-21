@@ -195,6 +195,7 @@ class PkgInspectorActivity : Activity() {
             return
         }
         val ext = selectedExtension
+        val generation = inspectionGeneration
         worker.execute {
             val header = DumpForgeInspector.readSourceRange(this, uri, ext, 0L, 0x100)
             val report = if (header == null || header.size < 8) {
@@ -761,7 +762,7 @@ class PkgInspectorActivity : Activity() {
                 }
             }
             runOnUiThread {
-                if (!isFinishing && !isDestroyed) showTextPreview("En-tête / Internes", report)
+                if (!isFinishing && !isDestroyed && generation == inspectionGeneration) showTextPreview("En-tête / Internes", report)
             }
         }
     }
@@ -1007,9 +1008,8 @@ class PkgInspectorActivity : Activity() {
     private data class TrophyEntry(val id:String,val name:String,val detail:String,val grade:String,val hidden:Boolean,val icon:ByteArray?,val type:String="")
 
 
-    private fun readTrpTrophies(file:DumpForgeFile):Pair<String,List<TrophyEntry>>? {
-        val uri=selectedUri ?: return null
-        fun read(path:String,offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,path,offset,length)
+    private fun readTrpTrophies(file:DumpForgeFile,uri:Uri,sourceExtension:String):Pair<String,List<TrophyEntry>>? {
+        fun read(path:String,offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,sourceExtension,path,offset,length)
         fun be32(b:ByteArray,p:Int):Long {
             if(p<0 || p+4>b.size) return -1L
             return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
@@ -1305,9 +1305,8 @@ class PkgInspectorActivity : Activity() {
         return result
     }
 
-    private fun readUcpTrophies(file:DumpForgeFile):Pair<String,List<TrophyEntry>>? {
-        val uri=selectedUri ?: return null
-        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,length)
+    private fun readUcpTrophies(file:DumpForgeFile,uri:Uri,sourceExtension:String):Pair<String,List<TrophyEntry>>? {
+        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,offset,length)
         fun be32(b:ByteArray,p:Int):Long {
             if(p<0 || p+4>b.size) return -1L
             return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
@@ -1428,9 +1427,8 @@ class PkgInspectorActivity : Activity() {
         } finally { bitmap.recycle() }
     }
 
-    private fun readUcpTrophiesLoopayeh(file:DumpForgeFile):Pair<String,List<TrophyEntry>>? {
-        val uri=selectedUri ?: return null
-        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,length)
+    private fun readUcpTrophiesLoopayeh(file:DumpForgeFile,uri:Uri,sourceExtension:String):Pair<String,List<TrophyEntry>>? {
+        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,offset,length)
         fun be32(b:ByteArray,p:Int):Long {
             if(p<0 || p+4>b.size) return -1L
             return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
@@ -1474,10 +1472,9 @@ class PkgInspectorActivity : Activity() {
         return if(result.isEmpty()) null else npid to result
     }
 
-    private fun readExecutableSummary(file:DumpForgeFile):String {
-        val uri=selectedUri ?: return "Package non sélectionné."
+    private fun readExecutableSummary(file:DumpForgeFile,uri:Uri,sourceExtension:String):String {
         val length=minOf(file.size,4L*1024L*1024L).toInt()
-        val bytes=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,0L,length) ?: return "Lecture de eboot.bin impossible."
+        val bytes=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,0L,length) ?: return "Lecture de eboot.bin impossible."
         if(bytes.size<4) return "eboot.bin est trop petit pour contenir un en-tête ELF."
         val buffer=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         fun u16(at:Int)=if(at>=0 && at+2<=bytes.size) buffer.getShort(at).toInt() and 0xffff else -1
@@ -1509,18 +1506,19 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showExecutables() {
+        val uri=selectedUri ?: return
+        val sourceExtension=selectedExtension
         val generation=inspectionGeneration
         val eboot=indexedExecutables.firstOrNull { it.path.substringAfterLast('/').equals("eboot.bin",true) }
         if(eboot==null) { showCategoryFiles("Exécutables",indexedExecutables); return }
         val loading=AlertDialog.Builder(this).setTitle("Exécutable PS5").setMessage("Analyse de eboot.bin…").create(); loading.show()
         worker.execute {
-            val content=readExecutableSummary(eboot)
+            val content=readExecutableSummary(eboot,uri,sourceExtension)
             runOnUiThread { loading.dismiss(); if(!isFinishing && !isDestroyed && generation==inspectionGeneration) showTextPreview("Exécutable PS5",content) }
         }
     }
-    private fun readUdsSummary(file:DumpForgeFile):String? {
-        val uri=selectedUri ?: return null
-        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,length)
+    private fun readUdsSummary(file:DumpForgeFile,uri:Uri,sourceExtension:String):String? {
+        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,offset,length)
         fun be32(b:ByteArray,p:Int):Long {
             if(p<0 || p+4>b.size) return -1L
             return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
@@ -1573,12 +1571,14 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showActivities() {
+        val uri=selectedUri ?: return
+        val sourceExtension=selectedExtension
         val generation=inspectionGeneration
         val uds=indexedActivities.firstOrNull { it.path.endsWith("uds00.ucp",true) }
         if(uds==null) { showCategoryFiles("Activités",indexedActivities); return }
         val loading=AlertDialog.Builder(this).setTitle("Activités PS5").setMessage("Lecture des données UDS…").create(); loading.show()
         worker.execute {
-            val content=readUdsSummary(uds)
+            val content=readUdsSummary(uds,uri,sourceExtension)
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
@@ -1588,6 +1588,8 @@ class PkgInspectorActivity : Activity() {
         }
     }
     private fun showTrophies() {
+        val uri=selectedUri ?: return
+        val sourceExtension=selectedExtension
         val generation=inspectionGeneration
         val packs=indexedTrophies.filter { it.path.endsWith(".ucp",true) || it.path.endsWith(".trp",true) }
         if(packs.isEmpty()) { showCategoryFiles("Trophées",indexedTrophies); return }
@@ -1595,7 +1597,7 @@ class PkgInspectorActivity : Activity() {
         loading.show()
         worker.execute {
             val parsed=packs.firstNotNullOfOrNull { file ->
-                if(file.path.endsWith(".ucp",true)) readUcpTrophies(file) ?: readUcpTrophiesLoopayeh(file) else readTrpTrophies(file)
+                if(file.path.endsWith(".ucp",true)) readUcpTrophies(file,uri,sourceExtension) ?: readUcpTrophiesLoopayeh(file,uri,sourceExtension) else readTrpTrophies(file,uri,sourceExtension)
             }
             runOnUiThread {
                 loading.dismiss()

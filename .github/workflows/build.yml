@@ -5017,7 +5017,7 @@ jobs:
                   if(phoff>=0L && phentsize>=minimumPhSize && phnum>0) {
                       val tableLength=phentsize.toLong()*phnum.toLong()
                       val tableEnd=if(phoff<=Long.MAX_VALUE-tableLength) phoff+tableLength else -1L
-                      if(tableEnd>=phoff && phoff<=Int.MAX_VALUE && elf.toLong()+tableEnd<=bytes.size.toLong()) {
+                      if(tableEnd>=phoff && phoff<=Int.MAX_VALUE && tableEnd<=bytes.size.toLong()-elf.toLong()) {
                           out.append("\n\nPROGRAM HEADERS")
                           val shown=minOf(phnum,128)
                           for(i in 0 until shown) {

@@ -1840,12 +1840,13 @@ class PkgInspectorActivity : Activity() {
         val executableFiles=indexedExecutables.toList()
         val eboot=executableFiles.firstOrNull { it.path.substringAfterLast('/').equals("eboot.bin",true) }
         if(eboot==null) { showCategoryFiles("Exécutables",executableFiles); return }
-        val loading=AlertDialog.Builder(this).setTitle("Exécutable PS5").setMessage("Analyse de eboot.bin…").create(); loading.show()
+        val loading=styledLoading("Exécutable PS5","Analyse de eboot.bin…")
         worker.execute {
             val content=try { readExecutableSummary(eboot,uri,sourceExtension,executableFiles) } catch (_:Exception) { "Analyse de l'exécutable impossible : structure invalide ou lecture interrompue." }
             runOnUiThread { loading.dismiss(); if(!isFinishing && !isDestroyed && generation==inspectionGeneration) showTextPreview("Exécutable PS5",content) }
         }
     }
+
     private fun readUdsSummary(file:DumpForgeFile,uri:Uri,sourceExtension:String):String? {
         fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,offset,length)
         fun be32(b:ByteArray,p:Int):Long {
@@ -1906,7 +1907,7 @@ class PkgInspectorActivity : Activity() {
         val activityFiles=indexedActivities.toList()
         val uds=activityFiles.firstOrNull { it.path.endsWith("uds00.ucp",true) }
         if(uds==null) { showCategoryFiles("Activités",activityFiles); return }
-        val loading=AlertDialog.Builder(this).setTitle("Activités PS5").setMessage("Lecture des données UDS…").create(); loading.show()
+        val loading=styledLoading("Activités PS5","Lecture des données UDS…")
         worker.execute {
             val content=try { readUdsSummary(uds,uri,sourceExtension) } catch (_:Exception) { null }
             runOnUiThread {
@@ -1925,8 +1926,7 @@ class PkgInspectorActivity : Activity() {
         val sourceFiles=inspection?.files.orEmpty().toList()
         val packs=trophyFiles.filter { it.path.endsWith(".ucp",true) || it.path.endsWith(".trp",true) }
         if(packs.isEmpty()) { showCategoryFiles("Trophées",trophyFiles); return }
-        val loading=AlertDialog.Builder(this).setTitle("Trophées").setMessage("Lecture et décryptage des trophées…").create()
-        loading.show()
+        val loading=styledLoading("Trophées","Lecture et décryptage des trophées…")
         worker.execute {
             val parsed=try {
                 packs.firstNotNullOfOrNull { file ->
@@ -1939,20 +1939,18 @@ class PkgInspectorActivity : Activity() {
                 if(parsed==null) { Toast.makeText(this,"Aucun pack de trophées décodable dans ce package.",Toast.LENGTH_LONG).show(); showCategoryFiles("Trophées",trophyFiles); return@runOnUiThread }
                 val (npid,entries)=parsed
                 if(entries.isEmpty()) { Toast.makeText(this,"Aucun trophée défini dans ce package.",Toast.LENGTH_LONG).show(); return@runOnUiThread }
-                val labels=entries.map { "🏆 " + it.id + " • " + it.name.ifBlank { "Sans nom" } + " • " + it.grade + if(it.hidden) " • Caché" else "" }.toTypedArray()
-                val title="Trophées • " + npid.ifBlank { entries.size.toString() + " trouvés" }
-                AlertDialog.Builder(this).setTitle(title)
-                    .setItems(labels) { _,which ->
-                        val trophy=entries[which]
-                        val content=TextView(this).apply {
-                            text=buildString { append("ID : ").append(trophy.id).append("\nGrade : ").append(trophy.grade); if(trophy.type.isNotBlank()) append("\nType : ").append(trophy.type); if(trophy.hidden) append("\nTrophée caché"); if(trophy.detail.isNotBlank()) append("\n\n").append(trophy.detail) }
-                            textSize=14f; setTextColor(Color.WHITE); setPadding(dp(16),dp(12),dp(16),dp(12))
-                        }
-                        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-                        if(trophy.icon!=null) { val bmp=decodeTrophyIcon(trophy.icon); if(bmp!=null) panel.addView(ImageView(this@PkgInspectorActivity).apply { setImageBitmap(bmp); layoutParams=LinearLayout.LayoutParams(dp(80),dp(80)); setPadding(dp(8),dp(8),dp(8),dp(8)) }) }
-                        panel.addView(content)
-                        AlertDialog.Builder(this).setTitle(trophy.name.ifBlank { "Trophée " + trophy.id }).setView(panel).setPositiveButton("Fermer",null).show()
-                    }.setPositiveButton("Fermer",null).show()
+                val title="Trophées • "+npid.ifBlank { entries.size.toString()+" trouvés" }
+                val labels=entries.map { "🏆 "+it.id+" • "+it.name.ifBlank { "Sans nom" }+" • "+it.grade+if(it.hidden) " • Caché" else "" }
+                showStyledChoices(title,labels) { which ->
+                    val trophy=entries[which]
+                    val details=buildString {
+                        append("ID : ").append(trophy.id).append("\nGrade : ").append(trophy.grade)
+                        if(trophy.type.isNotBlank()) append("\nType : ").append(trophy.type)
+                        if(trophy.hidden) append("\nTrophée caché")
+                        if(trophy.detail.isNotBlank()) append("\n\n").append(trophy.detail)
+                    }
+                    showStyledText(trophy.name.ifBlank { "Trophée "+trophy.id },details,true)
+                }
             }
         }
     }
@@ -2134,35 +2132,28 @@ class PkgInspectorActivity : Activity() {
         val isJson=ext=="json"
         val textFile=ext in setOf("txt","xml","ini","cfg","log","md","yml","yaml")
         val isSfo=path.substringAfterLast('/').equals("param.sfo",true)
-        if(textFile) {
-            showTextFileViewer(path,fileSize,uri,sourceExtension,generation)
-            return
-        }
+        if(textFile) { showTextFileViewer(path,fileSize,uri,sourceExtension,generation); return }
         val limit=if(image) 4*1024*1024 else if(isJson) 1024*1024 else if(isSfo) 64*1024 else 512
         val count=minOf(fileSize,limit.toLong()).toInt()
-        val loading=AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setMessage("Lecture du fichier interne…").create()
-        loading.show()
+        val loading=styledLoading(path.substringAfterLast('/'),"Lecture du fichier interne…")
         worker.execute {
-            val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,0L,count) }
-                catch (_:Exception) { null }
+            val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,0L,count) } catch (_:Exception) { null }
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
                 if(bytes==null) { Toast.makeText(this,"Aperçu impossible.",Toast.LENGTH_SHORT).show(); return@runOnUiThread }
-                if(image) {
-                    val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
-                    if(bitmap==null) showTextPreview(path,"Image non décodable avec la fenêtre de lecture disponible.")
-                    else {
-                        val imageView=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(8),dp(8),dp(8),dp(8)) }
-                        AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setView(imageView).setPositiveButton("Fermer",null).show()
+                when {
+                    image -> {
+                        val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+                        if(bitmap==null) showTextPreview(path,"Image non décodable avec la fenêtre de lecture disponible.")
+                        else showStyledImage(path,bitmap)
                     }
-                } else if(isSfo) {
-                    showTextPreview(path,parseSfo(bytes) ?: "PARAM.SFO invalide ou non reconnu.")
-                } else if(isJson) {
-                    val content=bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
-                    showJsonTree(path,content,fileSize>bytes.size)
-                } else {
-                    showHexViewer(path,fileSize,uri,sourceExtension,generation)
+                    isSfo -> showTextPreview(path,parseSfo(bytes) ?: "PARAM.SFO invalide ou non reconnu.")
+                    isJson -> {
+                        val content=bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
+                        showJsonTree(path,content,fileSize>bytes.size)
+                    }
+                    else -> showHexViewer(path,fileSize,uri,sourceExtension,generation)
                 }
             }
         }

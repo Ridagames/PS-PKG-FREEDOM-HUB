@@ -3567,11 +3567,33 @@ jobs:
                               append("\nTAILLE DES DONNÉES : ").append(humanSize(result.totalBytes))
                               if(result.sourceBytes>0) append("\nTAILLE DU CONTENEUR : ").append(humanSize(result.sourceBytes))
                               if(result.entitlementKey.isNotBlank()) append("\nENTITLEMENT KEY : ").append(result.entitlementKey)
+                              if(result.applicationCategoryType.isNotBlank()) append("\nCATÉGORIE : ").append(if(result.applicationCategoryType=="0") "Application (APP)" else result.applicationCategoryType)
+                              if(result.masterVersion.isNotBlank()) append("\nMASTER VERSION : ").append(result.masterVersion)
+                              if(result.conceptId.isNotBlank()) append("\nCONCEPT ID : ").append(result.conceptId)
+                              if(result.applicationDrmType.isNotBlank()) append("\nDRM : ").append(result.applicationDrmType)
+                              val classification = classifyPackage(uri, ext)
+                              if(classification.isNotBlank()) append("\nPACKAGE : ").append(classification)
                               result.details.forEach { append("\n• ").append(it) }
                               result.findings.forEach { append("\n⚠ ").append(it) }
                           }
                           renderTree()
                       }
+                  }
+              }
+          
+              private fun classifyPackage(uri:Uri,extension:String):String {
+                  if(extension.lowercase(Locale.ROOT)!="pkg") return ""
+                  val header=DumpForgeInspector.readSourceRange(this,uri,extension,0L,0x100) ?: return ""
+                  if(header.size<8) return ""
+                  val magic=header.copyOfRange(0,4).toString(Charsets.US_ASCII)
+                  return when(magic) {
+                      "\u007fFIH" -> if((header[5].toInt() and 255)==0x80) "OFC (Official)" else "FPKG (Fake)"
+                      "\u007fLIH" -> "Backport (LIH)"
+                      "\u007fCNT" -> {
+                          val pkgType=((header[4].toLong() and 255) shl 24) or ((header[5].toLong() and 255) shl 16) or ((header[6].toLong() and 255) shl 8) or (header[7].toLong() and 255)
+                          if((pkgType and 0x80000000L)!=0L) "OFC (Official)" else "FPKG (Fake)"
+                      }
+                      else -> ""
                   }
               }
           

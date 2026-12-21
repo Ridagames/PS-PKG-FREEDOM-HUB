@@ -1,0 +1,109 @@
+package com.venice.pkgmerger
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONObject
+import java.util.Locale
+
+/** Métadonnées natives Dump Forge, partagées entre le convertisseur et Fusion/Splitter. */
+internal data class DumpForgeInfo(
+    val kind: String,
+    val title: String,
+    val titleId: String,
+    val contentId: String,
+    val version: String,
+    val firmware: String,
+    val sdk: String,
+    val totalBytes: Long,
+    val details: List<String>,
+    val findings: List<String>
+) {
+    val platform: String
+        get() {
+            val id = (titleId.ifBlank { contentId }).uppercase(Locale.ROOT)
+            return when {
+                id.startsWith("PPSA") || id.startsWith("PPSH") || id.startsWith("PPSM") || id.startsWith("PPSL") -> "PS5"
+                id.startsWith("CUSA") || id.startsWith("CUSX") || id.startsWith("LAPY") -> "PS4"
+                listOf("BLES", "BLUS", "BLJM", "BLAS", "BCES", "BCUS", "BCJS", "BLKS", "NPEA", "NPEB", "NPEJ", "NPJA", "NPUB", "NPUA").any(id::startsWith) -> "PS3"
+                else -> "Inconnue"
+            }
+        }
+
+    val region: String
+        get() {
+            val id = contentId.uppercase(Locale.ROOT)
+            val prefix = Regex("""^([A-Z]{2})\d{4}-""").find(id)?.groupValues?.getOrNull(1).orEmpty()
+            return when {
+                listOf("BLES", "BCES", "NPEA", "NPEB").any(id::startsWith) -> "Europe"
+                listOf("BLUS", "BCUS", "NPUB").any(id::startsWith) -> "États-Unis"
+                listOf("BLJM", "BCJS", "NPJA", "NPEJ").any(id::startsWith) -> "Japon"
+                listOf("BLAS", "BLKS", "NPUA").any(id::startsWith) -> "Asie"
+                prefix in setOf("EP", "BP", "EU") -> "Europe"
+                prefix in setOf("UP", "US") -> "États-Unis"
+                prefix == "HP" -> "Asie"
+                prefix == "JP" -> "Japon"
+                prefix in setOf("AP", "AS", "HK", "TW") -> "Asie"
+                prefix in setOf("KP", "KO") -> "Corée"
+                else -> "Inconnue"
+            }
+        }
+
+    fun display(): String = buildString {
+        append("► ").append(kind.uppercase(Locale.ROOT)).append(" • ").append(platform)
+        if (title.isNotBlank()) append("\n• JEU: ").append(title)
+        if (titleId.isNotBlank()) append("\n• TITLE ID: ").append(titleId)
+        if (contentId.isNotBlank()) append("\n• CONTENT ID: ").append(contentId)
+        append("\n• REGION: ").append(region)
+        if (version.isNotBlank()) append("\n• VERSION: ").append(version)
+        if (firmware.isNotBlank()) append("\n• FIRMWARE: ").append(firmware)
+        if (sdk.isNotBlank()) append("\n• SDK: ").append(sdk)
+        if (totalBytes > 0L) append("\n• DATA: ").append(totalBytes)
+        details.take(5).forEach { append("\n• ").append(it) }
+        findings.take(3).forEach { append("\n⚠ ").append(it) }
+    }
+}
+
+internal object DumpForgeInspector {
+    private const val SAF_KEY = "8f31a9d2c4e647b0a15d9c3e7f2a6b40"
+
+    fun inspectFile(context: Context, uri: Uri, extension: String): DumpForgeInfo? {
+        val safeExtension = extension.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "bin" }
+        val relative = "__source__/source.$safeExtension"
+        val remotePath = "flink://$SAF_KEY/$relative"
+        val adapter = try { SafSourceAdapter(context, uri, relative) } catch (_: Exception) { return null }
+        return try { parse(NativeEngine.inspectRemote(remotePath, adapter)) } catch (_: Throwable) { null } finally { adapter.close() }
+    }
+
+    fun inspectFolder(context: Context, treeUri: Uri): DumpForgeInfo? {
+        val relative = "__source__"
+        val remotePath = "flink://$SAF_KEY/$relative"
+        val adapter = try { SafTreeSourceAdapter(context, treeUri, relative) } catch (_: Exception) { return null }
+        return try { parse(NativeEngine.inspectRemote(remotePath, adapter)) } catch (_: Throwable) { null }
+    }
+
+    private fun parse(result: String): DumpForgeInfo? {
+        if (!result.startsWith("OK:")) return null
+        return try {
+            val json = JSONObject(result.removePrefix("OK:"))
+            fun str(key: String) = json.optString(key).takeUnless { it == "null" }.orEmpty()
+            fun strings(key: String): List<String> {
+                val array = json.optJSONArray(key) ?: return emptyList()
+                return (0 until array.length()).mapNotNull { i -> array.optString(i).takeIf { it.isNotBlank() } }
+            }
+            val param = json.optJSONObject("param_json")
+            val title = str("title_name").ifBlank { param?.optString("localizedParameters").orEmpty() }
+            DumpForgeInfo(
+                kind = str("kind"),
+                title = title,
+                titleId = str("title_id"),
+                contentId = str("content_id"),
+                version = str("version"),
+                firmware = str("firmware"),
+                sdk = str("sdk"),
+                totalBytes = json.optLong("total_bytes", 0L),
+                details = strings("details"),
+                findings = strings("findings")
+            )
+        } catch (_: Exception) { null }
+    }
+}

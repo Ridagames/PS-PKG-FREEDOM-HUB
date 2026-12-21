@@ -160,6 +160,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
     private val cardViews = ArrayList<LinearLayout>()
     private val pkgInfoCache = HashMap<String, PkgInfo>()
+    private val pkgInfoLoading = HashSet<String>()
+    private val pkgInfoWorker = Executors.newSingleThreadExecutor()
     private val pkgIconCache = HashMap<String, Bitmap>()
     private val pkgIconLoading = HashSet<String>()
     private val pkgIconTargets = HashMap<String, MutableList<WeakReference<ImageView>>>()
@@ -2073,12 +2075,21 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     private fun getFileName(u: Uri): String {
         var n = "game.pkg"
         try {
-            contentResolver.query(u, null, null, null, null)?.use { c ->
-                val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (c.moveToFirst() && ni >= 0 && !c.isNull(ni)) c.getString(ni)?.let { if (it.isNotBlank()) n = it }
+            contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                val ni = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (cursor.moveToFirst() && ni >= 0 && !cursor.isNull(ni)) cursor.getString(ni)?.let { if (it.isNotBlank()) n = it }
             }
         } catch (_: Exception) {}
         return n
+    }
+
+    private fun getMetadataSize(u: Uri): Long {
+        return try {
+            contentResolver.query(u, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (cursor.moveToFirst() && column >= 0 && !cursor.isNull(column)) cursor.getLong(column).coerceAtLeast(0L) else 0L
+            } ?: 0L
+        } catch (_: Exception) { 0L }
     }
 
     private fun loadTree(tree: Uri) {
@@ -2123,8 +2134,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
     private fun add(u: Uri) {
         persist(u)
-        var n = getFileName(u)
-        var s = size(u)
+        val n = getFileName(u)
+        val s = getMetadataSize(u)
         uris.add(u); names.add(n); sizes.add(s)
     }
 
@@ -2140,19 +2151,25 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
     private data class PkgInfo(val console: String, val valid: Boolean, val contentId: String, val region: String, val icon: Bitmap? = null)
 
-    private fun analyzePkg(u: Uri): PkgInfo {
-        val key = u.toString()
-        pkgInfoCache[key]?.let { return it }
-        val info = PkgInspector.inspect(this, u)
-        val result = PkgInfo(
-            if (info.valid) info.platform else "Invalide",
-            info.valid,
-            info.contentId,
-            info.region,
-            null
-        )
-        pkgInfoCache[key] = result
-        return result
+    private fun cachedPkgInfo(u: Uri): PkgInfo? = synchronized(pkgInfoCache) { pkgInfoCache[u.toString()] }
+
+    private fun requestPkgInfo(uri: Uri) {
+        val key = uri.toString()
+        val shouldStart = synchronized(pkgInfoCache) {
+            pkgInfoCache.containsKey(key) || !pkgInfoLoading.add(key)
+        }
+        if (shouldStart) return
+        pkgInfoWorker.execute {
+            val info = try { PkgInspector.inspect(applicationContext, uri) } catch (_: Throwable) {
+                PkgInspector.Info(false, "Invalide", "", "Inconnue", 0L)
+            }
+            val result = PkgInfo(if (info.valid) info.platform else "Invalide", info.valid, info.contentId, info.region, null)
+            synchronized(pkgInfoCache) {
+                pkgInfoCache[key] = result
+                pkgInfoLoading.remove(key)
+            }
+            ui.post { if (uris.any { it.toString() == key } && !isFinishing) refresh() }
+        }
     }
     private fun requestPkgIcon(uri: Uri, target: ImageView) {
         val key = uri.toString()
@@ -2172,7 +2189,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
         if (!startLoading) return
         pkgIconWorker.execute {
-            val bitmap = extractPkgIcon(uri)
+            val selectedSize = synchronized(uris) { val index = uris.indexOf(uri); if (index >= 0) sizes.getOrNull(index) ?: 0L else 0L }
+            val bitmap = if (selectedSize in 1L..MAX_COVER_PKG_SIZE) extractPkgIcon(uri) else null
             val targets = synchronized(pkgIconCache) {
                 if (bitmap != null) pkgIconCache[key] = bitmap
                 pkgIconLoading.remove(key)
@@ -2251,7 +2269,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
         val order = order()
         val total = order.sumOf { sizes[it] }
-        val info = analyzePkg(uris[order[0]])
+        val info = cachedPkgInfo(uris[order[0]])
+        if (info == null) requestPkgInfo(uris[order[0]])
 
         val orderWord = if (reversed) "inversé" else "croissant"
         val partsWord = "partie(s)"
@@ -2271,7 +2290,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 }
             }
 
-            val itemInfo = analyzePkg(uris[idx])
+            val itemInfo = cachedPkgInfo(uris[idx])
+            if (itemInfo == null) requestPkgInfo(uris[idx])
             val iconUri = uris[idx]
             val iconKey = iconUri.toString()
             val cachedIcon = synchronized(pkgIconCache) { pkgIconCache[iconKey] } ?: itemInfo.icon
@@ -2286,9 +2306,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 if (cachedIcon != null) setImageBitmap(cachedIcon)
             }
             row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
-            if (cachedIcon == null) requestPkgIcon(iconUri, cover)
+            if (cachedIcon == null && sizes[idx] in 1L..MAX_COVER_PKG_SIZE) requestPkgIcon(iconUri, cover)
             val itemText = TextView(this).apply {
-                val platform = if (itemInfo.valid) " • ${itemInfo.console}" else ""
+                val platform = if (itemInfo?.valid == true) " • ${itemInfo.console}" else if (itemInfo == null) " • Analyse…" else ""
                 text = "[${i + 1}] ${names[idx]}\n↳ ${fmt(sizes[idx])}$platform"
                 textSize = 11f
                 setTextColor(Color.WHITE)
@@ -2317,10 +2337,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             listContainer.addView(row, marginLp)
         }
 
-        if (info.valid) {
+        if (info?.valid == true) {
             pkgIconView.setImageDrawable(null)
             pkgIconFrame.visibility = View.VISIBLE
-            requestPkgIcon(uris[order[0]], pkgIconView)
+            if (sizes[order[0]] in 1L..MAX_COVER_PKG_SIZE) requestPkgIcon(uris[order[0]], pkgIconView)
             pkgIconGlowAnimator?.cancel()
             pkgIconGlowAnimator = ValueAnimator.ofArgb(Color.parseColor(cfg.border), Color.WHITE).apply {
                 duration = 950L
@@ -2339,14 +2359,14 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             pkgIconFrame.visibility = View.GONE
         }
 
-        checkView.text = if (info.valid) {
-            buildString {
+        checkView.text = when {
+            info == null -> "Analyse du PKG…"
+            info.valid -> buildString {
                 append("► PKG ").append(info.console).append(" DETECTED\n")
                 if (info.contentId.isNotEmpty()) append("• CID: ").append(info.contentId).append("\n")
                 append("• REGION: ").append(info.region)
             }
-        } else {
-            tr("invalid_pkg_header")
+            else -> tr("invalid_pkg_header")
         }
     }
 
@@ -2425,10 +2445,6 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         val treeUri = output ?: return
         if (uris.size != 1) { toast("Le découpage nécessite un seul fichier PKG."); return }
         val sourceUri = uris[0]
-        if (!analyzePkg(sourceUri).valid) {
-            toast("En-tête PKG PS3/PS4/PS5 non reconnu.")
-            return
-        }
         val verify = verifyBox.isChecked
         processing = true
         cancelled = false
@@ -2444,6 +2460,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             var failure: String? = null
             var sourceHash: String? = null
             try {
+                val sourceInfo = PkgInspector.inspect(applicationContext, sourceUri)
+                if (!sourceInfo.valid) throw IllegalStateException("En-tête PKG PS3/PS4/PS5 non reconnu.")
                 persist(sourceUri, false)
                 persist(treeUri, true)
                 val folder = DocumentFile.fromTreeUri(this, treeUri)
@@ -2576,10 +2594,6 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             return
         }
         if (list.any { it == out }) { toast("Le fichier de sortie ne peut pas être une source."); return }
-        if (!analyzePkg(list.first()).valid) {
-            toast("La première partie ne possède pas un en-tête PKG PS3/PS4/PS5 reconnu.")
-            return
-        }
         val verify = verifyBox.isChecked
         val expectedHash = hashField.text.toString().trim()
         if (verify && expectedHash.isNotEmpty() && !expectedHash.matches(Regex("[0-9a-fA-F]{64}"))) {
@@ -2603,6 +2617,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             var computedHash: String? = null
             val started = System.currentTimeMillis()
             try {
+                val firstInfo = PkgInspector.inspect(applicationContext, list.first())
+                if (!firstInfo.valid) throw IllegalStateException("La première partie ne possède pas un en-tête PKG PS3/PS4/PS5 reconnu.")
                 val expectedCombined = if (verify) {
                     ui.post { statusView.text = "Calcul du SHA-256 des sources…" }
                     computeCombinedSha256(list)
@@ -2702,6 +2718,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     }
 
     private fun size(u: Uri): Long = PkgInspector.size(this, u)
+
+    private companion object {
+        const val MAX_COVER_PKG_SIZE = 4_000_000_000L
+    }
     private fun fmt(b: Long): String {
         if (b <= 0.toLong()) return "0 o"
         val u = arrayOf("o", "Ko", "Mo", "Go", "To")

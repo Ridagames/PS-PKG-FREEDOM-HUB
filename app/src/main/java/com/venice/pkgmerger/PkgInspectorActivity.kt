@@ -1,7 +1,6 @@
 package com.venice.pkgmerger
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.Dialog
 import android.animation.ValueAnimator
 import android.content.Intent
@@ -304,10 +303,12 @@ class PkgInspectorActivity : Activity() {
                 getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).putBoolean("reopen_pkg_inspector_after_restart",true).apply()
                 currentLang=selected
                 val msg=when(selected){"en"->"Restart the app to apply the language.";"es"->"Reinicia la aplicación para aplicar el idioma.";"pt"->"Reinicie o aplicativo para aplicar o idioma.";"de"->"Starte die App neu, um die Sprache anzuwenden.";else->"Redémarre l'application pour appliquer la langue."}
-                AlertDialog.Builder(this).setTitle("🌐").setMessage(msg).setNegativeButton(if(selected=="en") "Later" else "Plus tard",null).setPositiveButton(if(selected=="en") "Restart" else "Redémarrer") { _,_ ->
-                    val launch=packageManager.getLaunchIntentForPackage(packageName)
-                    if(launch!=null) { launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch); finish() }
-                }.show()
+                showStyledChoices("🌐",listOf(msg,if(selected=="en") "Restart" else "Redémarrer",if(selected=="en") "Later" else "Plus tard")) { choice ->
+                    if(choice==1) {
+                        val launch=packageManager.getLaunchIntentForPackage(packageName)
+                        if(launch!=null) { launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch); finish() }
+                    }
+                }
             }
         }
     }

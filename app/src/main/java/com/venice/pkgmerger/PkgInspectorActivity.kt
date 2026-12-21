@@ -87,7 +87,7 @@ class PkgInspectorActivity : Activity() {
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
         header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(92),dp(38)))
         rootPanel.addView(header)
-        val content=ScrollView(this).apply { fillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
+        val content=ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
         val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         val selectCard=hubCard()
         selectCard.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(-1,dp(42)))
@@ -104,7 +104,7 @@ class PkgInspectorActivity : Activity() {
         val horizontal=HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled=false
             overScrollMode=View.OVER_SCROLL_NEVER
-            addView(actionStrip,HorizontalScrollView.LayoutParams(-2,-2))
+            addView(actionStrip,LinearLayout.LayoutParams(-2,-2))
         }
         actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(52)))
         rebuildActionStrip()
@@ -167,8 +167,8 @@ class PkgInspectorActivity : Activity() {
     private fun cardLp()=LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(2) }
     private fun hubButton(label:String,kind:String,compact:Boolean,onClick:()->Unit):View {
         val p=themeColors()
-        val edge=when(kind){"primary"->p.second;else->p.border}
-        val fill=when(kind){"primary"->p.primary;else->p.secondary}
+        val edge:String=if(kind=="primary") "#38BDF8" else p.border
+        val fill:String=if(kind=="primary") p.primary else p.secondary
         val normal=GradientDrawable().apply { setColor(Color.parseColor(fill)); cornerRadius=dp(6).toFloat(); setStroke(dp(1),Color.parseColor(edge)) }
         val pressed=GradientDrawable().apply { setColor(p.second); cornerRadius=dp(6).toFloat(); setStroke(dp(2),Color.WHITE) }
         val tv=TextView(this).apply { text=label; textSize=if(compact) 10.5f else 11f; typeface=Typeface.DEFAULT_BOLD; gravity=Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(if(compact)10 else 8),dp(7),dp(if(compact)10 else 8),dp(7)); background=normal; minWidth=dp(86) }

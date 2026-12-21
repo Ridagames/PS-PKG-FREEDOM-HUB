@@ -2052,7 +2052,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                     val name = getFileName(uri)
                     if (!isPkgFile(name)) null else {
                         persist(uri)
-                        Triple(uri, name, getMetadataSize(uri))
+                        // Ne pas demander COLUMN_SIZE au fournisseur SAF lors de la sélection :
+                        // certains fournisseurs bloquent ou plantent sur les PKG de plusieurs Go.
+                        // La taille réelle sera lue depuis le canal au lancement du traitement.
+                        Triple(uri, name, 0L)
                     }
                 }
                 ui.post {
@@ -2278,7 +2281,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         val orderWord = if (reversed) "inversé" else "croissant"
         val partsWord = "partie(s)"
 
-        val summaryView = text("${order.size} $partsWord • ${fmt(total)} • Order $orderWord", 12f, cfg.primaryText, true).apply { typeface = Typeface.MONOSPACE }
+        val totalLabel = if (total > 0L) fmt(total) else "Taille calculée au traitement"
+        val summaryView = text("${order.size} $partsWord • $totalLabel • Order $orderWord", 12f, cfg.primaryText, true).apply { typeface = Typeface.MONOSPACE }
         listContainer.addView(summaryView)
 
         order.forEachIndexed { i, idx ->
@@ -2312,7 +2316,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             // Diagnostic : extraction de jaquette désactivée temporairement.
             val itemText = TextView(this).apply {
                 val platform = if (itemInfo?.valid == true) " • ${itemInfo.console}" else if (itemInfo == null) " • Analyse…" else ""
-                text = "[${i + 1}] ${names[idx]}\n↳ ${fmt(sizes[idx])}$platform"
+                val sizeLabel = if (sizes[idx] > 0L) fmt(sizes[idx]) else "Taille calculée au traitement"
+                text = "[${i + 1}] ${names[idx]}\n↳ $sizeLabel$platform"
                 textSize = 11f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.MONOSPACE

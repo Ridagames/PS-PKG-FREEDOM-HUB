@@ -3695,12 +3695,41 @@ jobs:
               }
           
               private fun showFileActions(entry:TreeEntry) {
-                  val actions=arrayOf("Aperçu du fichier","Extraire uniquement ce fichier")
+                  val actions=arrayOf("Aperçu du fichier","Informations du fichier","Extraire uniquement ce fichier")
                   AlertDialog.Builder(this).setTitle(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size))
                       .setItems(actions) { _,which ->
-                          if(which==0) previewFile(entry.rawPath,entry.size)
-                          else requestSingleFileExport(entry)
+                          when(which) {
+                              0 -> previewFile(entry.rawPath,entry.size)
+                              1 -> showFileInformation(entry)
+                              2 -> requestSingleFileExport(entry)
+                          }
                       }.setNegativeButton("Annuler",null).show()
+              }
+          
+              private fun showFileInformation(entry:TreeEntry) {
+                  val extension=entry.path.substringAfterLast('.', "").lowercase(Locale.ROOT).ifBlank { "sans extension" }
+                  val rawPath=entry.rawPath
+                  val details=buildString {
+                      append("Nom : ").append(entry.path.substringAfterLast('/'))
+                      append("\nChemin dans le package : ").append(entry.path)
+                      if(rawPath!=entry.path) append("\nChemin source : ").append(rawPath)
+                      append("\nExtension : ").append(extension)
+                      append("\nTaille exacte : ").append(entry.size).append(" octets")
+                      append("\nTaille lisible : ").append(humanSize(entry.size))
+                      append("\nTaille hexadécimale : 0x").append(entry.size.toString(16).uppercase(Locale.ROOT))
+                      append("\nType : fichier")
+                      append("\nSource : lecture directe dans le package")
+                  }
+                  AlertDialog.Builder(this)
+                      .setTitle("Informations du fichier")
+                      .setMessage(details)
+                      .setNeutralButton("Copier le chemin") { _,_ ->
+                          val clipboard=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                          clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Chemin du fichier",rawPath))
+                          Toast.makeText(this,"Chemin copié.",Toast.LENGTH_SHORT).show()
+                      }
+                      .setPositiveButton("Fermer",null)
+                      .show()
               }
           
               private fun requestSingleFileExport(entry:TreeEntry) {

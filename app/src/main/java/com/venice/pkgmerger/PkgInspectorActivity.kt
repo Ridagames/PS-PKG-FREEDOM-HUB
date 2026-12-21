@@ -1066,7 +1066,7 @@ class PkgInspectorActivity : Activity() {
                 orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                 setPadding(dp(8)+dp(depth*13),dp(8),dp(8),dp(8))
                 val p=themeColors()
-                background=GradientDrawable().apply { setColor(if(isDir) Color.argb(75, p.second.red(),p.second.green(),p.second.blue()) else Color.argb(34,255,255,255)); cornerRadius=dp(5).toFloat() }
+                background=GradientDrawable().apply { setColor(if(isDir) Color.argb(75, Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(34,255,255,255)); cornerRadius=dp(5).toFloat() }
             }
             val icon=TextView(this).apply { text=if(isDir) (if(entry.path in expanded) "▾ 📁" else "▸ 📁") else if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼" else "📄"; textSize=13f; setPadding(0,0,dp(8),0) }
             val name=TextView(this).apply {

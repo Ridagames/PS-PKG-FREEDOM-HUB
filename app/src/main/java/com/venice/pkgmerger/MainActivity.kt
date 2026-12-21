@@ -19,6 +19,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
 import android.net.Uri
@@ -1977,6 +1981,23 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         return card
     }
 
+    private fun styledHubInfo(raw:String):CharSequence {
+        val out=SpannableStringBuilder(raw)
+        val accent=resolveThemeColors().secondaryText
+        raw.split("\n").forEachIndexed { index,line ->
+            val start=raw.split("\n").take(index).sumOf { it.length+1 }
+            val split=line.indexOf(':')
+            if(split>0) {
+                out.setSpan(StyleSpan(Typeface.BOLD),start,start+split,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(ForegroundColorSpan(accent),start,start+split,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else if(index==0 && line.isNotBlank()) {
+                out.setSpan(StyleSpan(Typeface.BOLD),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(ForegroundColorSpan(accent),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        return out
+    }
+
     private fun text(t: String, size: Float, color: Int, bold: Boolean = false) =
         TextView(this).apply {
             text = t
@@ -2346,7 +2367,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 text = "[${i + 1}] ${names[idx]}\n↳ ${fmt(sizes[idx])}$platform"
                 textSize = 11f
                 setTextColor(Color.WHITE)
-                typeface = Typeface.MONOSPACE
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setLineSpacing(dp(2).toFloat(),1.02f)
             }
             row.addView(itemText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
 
@@ -2393,7 +2415,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             pkgIconFrame.visibility = View.GONE
         }
 
-        checkView.text = when {
+        checkView.text = styledHubInfo(when {
             info == null -> "Analyse du PKG…"
             info.valid -> buildString {
                 append("► PKG ").append(info.console).append(" DETECTED\n")
@@ -2407,7 +2429,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 info.details.take(4).forEach { append("\n• ").append(it) }
             }
             else -> tr("invalid_pkg_header")
-        }
+        })
     }
 
     private fun order(): List<Int> {

@@ -188,6 +188,15 @@ fn inspect_file(source: String) -> Result<String, String> {
     serde_json::to_string(&inspection).map_err(|error| format!("Lecture des métadonnées impossible : {error}"))
 }
 
+fn inspect_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Result<String, String> {
+    let vm = env.get_java_vm().map_err(|e| e.to_string())?;
+    let global_adapter = env.new_global_ref(adapter).map_err(|e| e.to_string())?;
+    remote::set(Arc::new(AndroidSafRemote { vm, adapter: global_adapter }));
+    let inspection = ps5_dump_forge_core::inspect(Path::new(&source))
+        .map_err(|error| format!("Inspection impossible : {error}"))?;
+    serde_json::to_string(&inspection).map_err(|error| format!("Lecture des métadonnées impossible : {error}"))
+}
+
 fn extract_cover(source: String, env: &mut JNIEnv, adapter: &JObject) -> Result<String, String> {
     let vm = env.get_java_vm().map_err(|e| e.to_string())?;
     let global_adapter = env.new_global_ref(adapter).map_err(|e| e.to_string())?;
@@ -312,6 +321,23 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_inspect(
         Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
     let result = catch_unwind(AssertUnwindSafe(|| inspect_file(source)));
+    let message = match result {
+        Ok(Ok(value)) => format!("OK: {value}"),
+        Ok(Err(error)) => format!("ERROR: {error}"),
+        Err(_) => "ERROR: Inspection native interrompue.".to_string(),
+    };
+    into_java_string(&mut env, message)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_inspectRemote(
+    mut env: JNIEnv, _object: JObject, source: JString, adapter: JObject,
+) -> jstring {
+    let source: String = match env.get_string(&source) {
+        Ok(value) => value.into(),
+        Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| inspect_remote(source, &mut env, &adapter)));
     let message = match result {
         Ok(Ok(value)) => format!("OK: {value}"),
         Ok(Err(error)) => format!("ERROR: {error}"),

@@ -180,6 +180,7 @@ class PkgInspectorActivity : Activity() {
                         (ByteBuffer.wrap(bytes, 510, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF) == 0xAA55
                     var exfatBootOffset = if (isExfatBoot(bootSectorProbe)) 0L else -1L
                     var exfatPartitionStart = 0L
+                    var exfatPartitionScheme = ""
                     if (exfatBootOffset < 0L && bootSectorProbe != null && bootSectorProbe.size >= 512 &&
                         (ByteBuffer.wrap(bootSectorProbe, 510, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF) == 0xAA55) {
                         for (partitionIndex in 0 until 4) {
@@ -192,7 +193,36 @@ class PkgInspectorActivity : Activity() {
                                 if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, candidateOffset, 512))) {
                                     exfatBootOffset = candidateOffset
                                     exfatPartitionStart = startLba
+                                    exfatPartitionScheme = "MBR"
                                     break
+                                }
+                            }
+                        }
+                    }
+                    // Le moteur exFAT accepte aussi les images GPT de type Microsoft Basic Data.
+                    if (exfatBootOffset < 0L) {
+                        val gpt = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 512L, 512)
+                        if (gpt != null && gpt.size >= 512 && gpt.copyOfRange(0, 8).toString(Charsets.US_ASCII) == "EFI PART") {
+                            val entriesLba = ByteBuffer.wrap(gpt, 72, 8).order(ByteOrder.LITTLE_ENDIAN).long
+                            val entryCount = ByteBuffer.wrap(gpt, 80, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                            val entrySize = ByteBuffer.wrap(gpt, 84, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                            val basicDataGuid = byteArrayOf(0x28,0x73,0x2A,0xC1.toByte(),0x1F,0xF8.toByte(),0xD2.toByte(),0x11,0xBA.toByte(),0x4B,0x00,0xA0.toByte(),0xC9.toByte(),0x3E,0xC9.toByte(),0x3C)
+                            if (entriesLba >= 0L && entrySize in 128L..4096L && entryCount > 0L) {
+                                val boundedCount = minOf(entryCount,128L)
+                                for (partitionIndex in 0 until boundedCount.toInt()) {
+                                    val entryOffset = entriesLba.toULong() * 512uL + partitionIndex.toULong() * entrySize.toULong()
+                                    if (entryOffset > Long.MAX_VALUE.toULong()) break
+                                    val entry = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, entryOffset.toLong(), entrySize.toInt()) ?: break
+                                    if (entry.size < 48 || !entry.copyOfRange(0,16).contentEquals(basicDataGuid)) continue
+                                    val startLba = ByteBuffer.wrap(entry,32,8).order(ByteOrder.LITTLE_ENDIAN).long
+                                    if (startLba <= 0L || startLba > Long.MAX_VALUE / 512L) continue
+                                    val candidateOffset = startLba * 512L
+                                    if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, candidateOffset, 512))) {
+                                        exfatBootOffset = candidateOffset
+                                        exfatPartitionStart = startLba
+                                        exfatPartitionScheme = "GPT"
+                                        break
+                                    }
                                 }
                             }
                         }
@@ -230,7 +260,7 @@ class PkgInspectorActivity : Activity() {
                         val boot = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, exfatBootOffset, 512)
                         append("FORMAT EXFAT\n")
                         append("Secteur de démarrage absolu : 0x").append(exfatBootOffset.toString(16).uppercase()).append('\n')
-                        if (exfatPartitionStart > 0L) append("Partition MBR : LBA ").append(exfatPartitionStart).append('\n')
+                        if (exfatPartitionStart > 0L) append("Partition ").append(exfatPartitionScheme).append(" : LBA ").append(exfatPartitionStart).append('\n')
                         if (boot == null || boot.size < 512) {
                             append("Secteur de démarrage incomplet : lecture refusée.")
                         } else {

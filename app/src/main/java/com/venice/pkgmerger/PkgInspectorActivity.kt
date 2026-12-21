@@ -1508,11 +1508,12 @@ class PkgInspectorActivity : Activity() {
         val uri=selectedUri ?: return
         val sourceExtension=selectedExtension
         val generation=inspectionGeneration
-        val eboot=indexedExecutables.firstOrNull { it.path.substringAfterLast('/').equals("eboot.bin",true) }
-        if(eboot==null) { showCategoryFiles("Exécutables",indexedExecutables); return }
+        val executableFiles=indexedExecutables.toList()
+        val eboot=executableFiles.firstOrNull { it.path.substringAfterLast('/').equals("eboot.bin",true) }
+        if(eboot==null) { showCategoryFiles("Exécutables",executableFiles); return }
         val loading=AlertDialog.Builder(this).setTitle("Exécutable PS5").setMessage("Analyse de eboot.bin…").create(); loading.show()
         worker.execute {
-            val content=readExecutableSummary(eboot,uri,sourceExtension,indexedExecutables.toList())
+            val content=readExecutableSummary(eboot,uri,sourceExtension,executableFiles)
             runOnUiThread { loading.dismiss(); if(!isFinishing && !isDestroyed && generation==inspectionGeneration) showTextPreview("Exécutable PS5",content) }
         }
     }
@@ -1573,15 +1574,16 @@ class PkgInspectorActivity : Activity() {
         val uri=selectedUri ?: return
         val sourceExtension=selectedExtension
         val generation=inspectionGeneration
-        val uds=indexedActivities.firstOrNull { it.path.endsWith("uds00.ucp",true) }
-        if(uds==null) { showCategoryFiles("Activités",indexedActivities); return }
+        val activityFiles=indexedActivities.toList()
+        val uds=activityFiles.firstOrNull { it.path.endsWith("uds00.ucp",true) }
+        if(uds==null) { showCategoryFiles("Activités",activityFiles); return }
         val loading=AlertDialog.Builder(this).setTitle("Activités PS5").setMessage("Lecture des données UDS…").create(); loading.show()
         worker.execute {
             val content=readUdsSummary(uds,uri,sourceExtension)
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
-                if(content==null) { Toast.makeText(this,"Les données Activities UDS n’ont pas pu être décodées.",Toast.LENGTH_LONG).show(); showCategoryFiles("Activités",indexedActivities) }
+                if(content==null) { Toast.makeText(this,"Les données Activities UDS n’ont pas pu être décodées.",Toast.LENGTH_LONG).show(); showCategoryFiles("Activités",activityFiles) }
                 else showTextPreview("Activités PS5",content)
             }
         }
@@ -1590,9 +1592,10 @@ class PkgInspectorActivity : Activity() {
         val uri=selectedUri ?: return
         val sourceExtension=selectedExtension
         val generation=inspectionGeneration
+        val trophyFiles=indexedTrophies.toList()
         val sourceFiles=inspection?.files.orEmpty().toList()
-        val packs=indexedTrophies.toList().filter { it.path.endsWith(".ucp",true) || it.path.endsWith(".trp",true) }
-        if(packs.isEmpty()) { showCategoryFiles("Trophées",indexedTrophies); return }
+        val packs=trophyFiles.filter { it.path.endsWith(".ucp",true) || it.path.endsWith(".trp",true) }
+        if(packs.isEmpty()) { showCategoryFiles("Trophées",trophyFiles); return }
         val loading=AlertDialog.Builder(this).setTitle("Trophées").setMessage("Lecture et décryptage des trophées…").create()
         loading.show()
         worker.execute {
@@ -1602,7 +1605,7 @@ class PkgInspectorActivity : Activity() {
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
-                if(parsed==null) { Toast.makeText(this,"Aucun pack de trophées décodable dans ce package.",Toast.LENGTH_LONG).show(); showCategoryFiles("Trophées",indexedTrophies); return@runOnUiThread }
+                if(parsed==null) { Toast.makeText(this,"Aucun pack de trophées décodable dans ce package.",Toast.LENGTH_LONG).show(); showCategoryFiles("Trophées",trophyFiles); return@runOnUiThread }
                 val (npid,entries)=parsed
                 if(entries.isEmpty()) { Toast.makeText(this,"Aucun trophée défini dans ce package.",Toast.LENGTH_LONG).show(); return@runOnUiThread }
                 val labels=entries.map { "🏆 " + it.id + " • " + it.name.ifBlank { "Sans nom" } + " • " + it.grade + if(it.hidden) " • Caché" else "" }.toTypedArray()

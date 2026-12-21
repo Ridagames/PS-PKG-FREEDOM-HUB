@@ -121,7 +121,7 @@ jobs:
           '''
           if needle not in source:
               raise SystemExit("Point d'insertion read_file_range introuvable")
-          source = source.replace(needle, addition + "\\n" + needle, 1)
+          source = source.replace(needle, addition + "\n" + needle, 1)
           path.write_text(source)
           PY
 

@@ -724,7 +724,6 @@ jobs:
           import android.provider.DocumentsContract
           import android.provider.OpenableColumns
           import android.provider.Settings
-          import android.util.Base64
           import android.view.Gravity
           import android.view.MotionEvent
           import android.view.View
@@ -807,6 +806,7 @@ jobs:
           
               private val busHandler = Handler(Looper.getMainLooper())
               private val random = Random()
+              @Volatile private var busRunActive = false
           
               private val NOTIF_ID_PROGRESS = 101
               private val NOTIF_ID_RESULT = 102
@@ -845,18 +845,20 @@ jobs:
               private lateinit var section2Title: TextView
               private lateinit var section3Title: TextView
               private lateinit var pkgIconView: ImageView
-              private lateinit var pkgIconFrame: FrameLayout
-              private var pkgIconGlowAnimator: ValueAnimator? = null
+          private lateinit var pkgIconFrame: FrameLayout
+          private var pkgIconGlowAnimator: ValueAnimator? = null
               private lateinit var infoLayout: LinearLayout
           
               private val cardViews = ArrayList<LinearLayout>()
               private val pkgInfoCache = HashMap<String, PkgInfo>()
-              private val dumpForgePkgCache = HashMap<String, DumpForgeInfo>()
-              private val dumpForgePkgLoading = HashSet<String>()
+              private val pkgInfoLoading = HashSet<String>()
+              private val pkgInfoWorker = Executors.newSingleThreadExecutor()
+              @Volatile private var selectionRequestId = 0
               private val pkgIconCache = HashMap<String, Bitmap>()
               private val pkgIconLoading = HashSet<String>()
               private val pkgIconTargets = HashMap<String, MutableList<WeakReference<ImageView>>>()
-              private val pkgIconWorker = Executors.newSingleThreadExecutor()
+              // Un seul worker partagé : inspection PKG puis jaquette, jamais en parallèle.
+              private val pkgIconWorker = pkgInfoWorker
               private var bugScreenshotUri: Uri? = null
               private var bugScreenshotLabel: TextView? = null
           
@@ -1011,16 +1013,20 @@ jobs:
                   
                   createNotificationChannel()
                   checkPermissions()
+          
+                  // Après un changement de langue, le redémarrage doit rouvrir
+                  // l'écran qui était actif au lieu de revenir systématiquement au Fusion/Splitter.
                   val reopenConverter = prefs.getBoolean("reopen_converter_after_restart", false)
                   if (reopenConverter) {
                       prefs.edit()
                           .remove("reopen_converter_after_restart")
                           .putBoolean("converter_active", true)
                           .apply()
-                      stopMainMediaForConverter()
+                      // Le convertisseur construit déjà son écran et recharge son univers.
+                      // applyTheme() reconstruirait Fusion/Splitter par-dessus et casserait son fond.
                       showConverterScreen()
                   } else {
-                      // Aucun écran convertisseur n'est restauré : purger un ancien état bloqué.
+                      // Si le convertisseur n'est pas restauré, nettoyer tout ancien état bloqué.
                       prefs.edit().putBoolean("converter_active", false).apply()
                       showMergerScreen()
                       applyTheme()
@@ -1223,7 +1229,7 @@ jobs:
                           } else if (!player.isPlaying) {
                               player.start()
                           }
-
+          
                           // Recharger la vidéo seulement si l'autre écran nous a transmis
                           // une nouvelle position, puis démarrer après la fin du seek.
                           if (resumePositionMs > 0 && bgVideoView != null) {
@@ -1344,11 +1350,14 @@ jobs:
           
               private fun stopFortniteBusAnimation() {
                   busHandler.removeCallbacksAndMessages(null)
+                  busImageView?.animate()?.cancel()
+                  busRunActive = false
                   busImageView?.visibility = View.GONE
               }
           
               private fun scheduleNextBusRun() {
-                  if (currentTheme != "FORTNITE") return
+                  if (currentTheme != "FORTNITE" || busRunActive) return
+                  busHandler.removeCallbacksAndMessages(null)
                   val delay = (5000 + random.nextInt(3500)).toLong()
                   busHandler.postDelayed({
                       runFortniteBus()
@@ -1359,6 +1368,8 @@ jobs:
               private fun runFortniteBus() {
                   if (currentTheme != "FORTNITE") return
                   val bus = busImageView ?: return
+                  if (busRunActive) return
+                  busRunActive = true
                   val parentWidth = rootFrameLayout.width
                   val screenWidth = if (parentWidth > 0) parentWidth.toFloat() else resources.displayMetrics.widthPixels.toFloat()
                   val rawHeight = rootFrameLayout.height.toFloat()
@@ -1401,6 +1412,7 @@ jobs:
                       .translationX(endX)
                       .setDuration(5500)
                       .withEndAction {
+                          busRunActive = false
                           bus.visibility = View.GONE
                           scheduleNextBusRun()
                       }
@@ -1446,6 +1458,12 @@ jobs:
           
               override fun onResume() {
                   super.onResume()
+                  // Si le convertisseur est l'écran actif, ne pas synchroniser/reconstruire
+                  // Fusion-Splitter par-dessus lui après un redémarrage ou un retour d'écran.
+                  if (prefs.getBoolean("converter_active", false)) {
+                      stopMainMediaForConverter()
+                      return
+                  }
                   syncAppModeFromPreferences()
                   syncThemeFromPreferences()
                   setupBackgroundMedia()
@@ -1498,6 +1516,9 @@ jobs:
                   if (intent.getBooleanExtra("open_update_check", false)) {
                       ui.post { checkForUpdates(); intent.removeExtra("open_update_check") }
                   }
+                  if (intent.getBooleanExtra("open_converter", false)) {
+                      ui.post { stopMainMediaForConverter(); showConverterScreen(); intent.removeExtra("open_converter") }
+                  }
               }
           
               override fun onPause() {
@@ -1521,21 +1542,21 @@ jobs:
                   themeVideoResumePositionMs = 0
                   return position
               }
-
+          
               internal fun setThemeVideoPositionFromConverter(positionMs: Int) {
                   themeVideoResumePositionMs = positionMs.coerceAtLeast(0)
               }
-
+          
               internal fun consumeThemeMusicPositionForConverter(): Int {
                   val position = themeMusicResumePositionMs
                   themeMusicResumePositionMs = 0
                   return position
               }
-
+          
               internal fun setThemeMusicPositionFromConverter(positionMs: Int) {
                   themeMusicResumePositionMs = positionMs.coerceAtLeast(0)
               }
-
+          
               internal fun setConverterScreenMediaVisible(visible: Boolean) {
                   if (visible) stopMainMediaForConverter() else setupBackgroundMedia()
               }
@@ -2006,17 +2027,19 @@ jobs:
               internal fun syncLanguageFromConverter(selectedLang: String) {
                   currentLang = selectedLang
               }
-
+          
+              // Actions exécutées dans l'instance actuelle : ne jamais relancer MainActivity
+              // depuis le convertisseur, car le convertisseur est déjà affiché par cette activité.
               override fun onConverterOpenBugReport() {
                   returnToConverterAfterAction = false
                   showBugReportDialog()
               }
-
+          
               override fun onConverterCheckUpdates() {
                   returnToConverterAfterAction = false
                   checkForUpdates()
               }
-
+          
               internal fun returnFromConverterScreen() {
                   // Réinitialiser l'état du lecteur du convertisseur avant de restaurer l'écran principal.
                   prefs.edit().putBoolean("converter_active", false).apply()
@@ -2438,9 +2461,9 @@ jobs:
               }
           
               private fun finishAndReturnToConverter() {
-                  if (!returnToConverterAfterAction) return
+                  // Le convertisseur et le menu principal appartiennent à la même Activity.
+                  // Fermer l'Activity ici fermerait toute l'application.
                   returnToConverterAfterAction = false
-                  finish()
               }
           
               private fun downloadAndInstallApk(apkUrl: String) {
@@ -2526,10 +2549,7 @@ jobs:
                   }
               }
           
-              internal fun showRestartPrompt(
-                  onLater: (() -> Unit)? = null,
-                  reopenConverter: Boolean = false
-              ) {
+              internal fun showRestartPrompt(onLater: (() -> Unit)? = null, reopenConverter: Boolean = isConverterScreenVisible()) {
                   val cfg = getThemeConfig(currentTheme)
                   val restartMsg = when (currentLang) {
                       "en" -> "Please restart the application to apply changes."
@@ -2612,11 +2632,18 @@ jobs:
                       if (onLater != null) onLater() else applyTheme()
                   }
                   btnRestart.setOnClickListener {
+                      // Mémoriser l'écran avant de relancer l'application.
+                      // Le nouveau MainActivity consommera ce marqueur une seule fois.
                       prefs.edit().putBoolean("reopen_converter_after_restart", reopenConverter).apply()
                       val intent = baseContext.packageManager.getLaunchIntentForPackage(baseContext.packageName)
-                      intent?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
-                      startActivity(intent)
-                      finish()
+                      if (intent != null) {
+                          intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
+                          startActivity(intent)
+                          finish()
+                      } else {
+                          prefs.edit().remove("reopen_converter_after_restart").apply()
+                          toast("Impossible de redémarrer l'application.")
+                      }
                   }
                   dialog.show()
               }
@@ -2702,24 +2729,44 @@ jobs:
                   }
           
                   if (req == 1) {
-                      uris.clear(); names.clear(); sizes.clear(); pkgInfoCache.clear(); synchronized(dumpForgePkgCache) { dumpForgePkgCache.clear() }; synchronized(dumpForgePkgLoading) { dumpForgePkgLoading.clear() }
+                      val selectedUris = ArrayList<Uri>()
                       val clip = data?.clipData
-                      var rejectedCount = 0
                       if (clip != null) {
-                          for (i in 0 until clip.itemCount) {
-                              val u = clip.getItemAt(i).uri
-                              if (isPkgFile(getFileName(u))) add(u) else rejectedCount++
-                          }
+                          for (i in 0 until clip.itemCount) selectedUris.add(clip.getItemAt(i).uri)
                       } else {
-                          data?.data?.let { u ->
-                              if (isPkgFile(getFileName(u))) add(u) else rejectedCount++
-                          }
+                          data?.data?.let { selectedUris.add(it) }
                       }
+                      val requestId = ++selectionRequestId
+                      uris.clear(); names.clear(); sizes.clear()
+                      synchronized(pkgInfoCache) { pkgInfoCache.clear(); pkgInfoLoading.clear() }
                       reversed = false
                       rewardChestView?.visibility = View.GONE
-                      refresh()
-                      if (rejectedCount > 0) {
-                          toast("Format non autorisé. Le Splitter/Fusion accepte uniquement les fichiers PKG et leurs parties.")
+                      listContainer.removeAllViews()
+                      checkView.text = "Lecture des fichiers sélectionnés…"
+                      pkgInfoWorker.execute {
+                          var rejectedCount = 0
+                          val selected = selectedUris.mapNotNull { uri ->
+                              val name = getFileName(uri)
+                              if (!isPkgFile(name)) {
+                                  rejectedCount++
+                                  null
+                              } else {
+                                  persist(uri)
+                                  Triple(uri, name, getMetadataSize(uri))
+                              }
+                          }
+                          ui.post {
+                              if (requestId == selectionRequestId && !isFinishing) {
+                                  uris.clear(); names.clear(); sizes.clear()
+                                  selected.forEach { (uri, name, fileSize) ->
+                                      uris.add(uri); names.add(name); sizes.add(fileSize)
+                                  }
+                                  refresh()
+                                  if (rejectedCount > 0) {
+                                      toast("Format non autorisé. Le Splitter/Fusion accepte uniquement les fichiers PKG et leurs parties.")
+                                  }
+                              }
+                          }
                       }
                   } else if (req == 2 || req == 4) {
                       val u = data?.data ?: return
@@ -2752,12 +2799,21 @@ jobs:
               private fun getFileName(u: Uri): String {
                   var n = "game.pkg"
                   try {
-                      contentResolver.query(u, null, null, null, null)?.use { c ->
-                          val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                          if (c.moveToFirst() && ni >= 0 && !c.isNull(ni)) c.getString(ni)?.let { if (it.isNotBlank()) n = it }
+                      contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                          val ni = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                          if (cursor.moveToFirst() && ni >= 0 && !cursor.isNull(ni)) cursor.getString(ni)?.let { if (it.isNotBlank()) n = it }
                       }
                   } catch (_: Exception) {}
                   return n
+              }
+          
+              private fun getMetadataSize(u: Uri): Long {
+                  return try {
+                      contentResolver.query(u, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                          val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+                          if (cursor.moveToFirst() && column >= 0 && !cursor.isNull(column)) cursor.getLong(column).coerceAtLeast(0L) else 0L
+                      } ?: 0L
+                  } catch (_: Exception) { 0L }
               }
           
               private fun loadTree(tree: Uri) {
@@ -2802,8 +2858,8 @@ jobs:
           
               private fun add(u: Uri) {
                   persist(u)
-                  var n = getFileName(u)
-                  var s = size(u)
+                  val n = getFileName(u)
+                  val s = getMetadataSize(u)
                   uris.add(u); names.add(n); sizes.add(s)
               }
           
@@ -2817,36 +2873,38 @@ jobs:
                   }
               }
           
-              private data class PkgInfo(val console: String, val valid: Boolean, val contentId: String, val region: String, val icon: Bitmap? = null, val dump: DumpForgeInfo? = null)
+              private data class PkgInfo(val console: String, val valid: Boolean, val contentId: String, val region: String, val icon: Bitmap? = null, val title: String = "", val titleId: String = "", val version: String = "", val firmware: String = "", val sdk: String = "", val details: List<String> = emptyList())
           
-              private fun analyzePkg(u: Uri): PkgInfo {
-                  val key = u.toString()
-                  pkgInfoCache[key]?.let { return it }
-                  // Le contrôle PKG reste léger et sert aux opérations split/merge.
-                  val header = PkgInspector.inspect(this, u)
-                  val dump = synchronized(dumpForgePkgCache) { dumpForgePkgCache[key] }
-                  val result = PkgInfo(
-                      if (header.valid) header.platform else "Invalide",
-                      header.valid,
-                      dump?.contentId?.takeIf { it.isNotBlank() } ?: header.contentId,
-                      dump?.region?.takeIf { it != "Inconnue" } ?: header.region,
-                      null,
-                      dump
-                  )
-                  pkgInfoCache[key] = result
-                  if (dump == null) {
-                      val start = synchronized(dumpForgePkgLoading) { dumpForgePkgLoading.add(key) }
-                      if (start) pkgIconWorker.execute {
-                          val inspected = try { DumpForgeInspector.inspectFile(applicationContext, u, "pkg") } catch (_: Throwable) { null }
-                          synchronized(dumpForgePkgCache) { if (inspected != null) dumpForgePkgCache[key] = inspected }
-                          synchronized(dumpForgePkgLoading) { dumpForgePkgLoading.remove(key) }
-                          ui.post {
-                              pkgInfoCache.remove(key)
-                              if (uris.any { it.toString() == key } && !isFinishing) refresh()
-                          }
-                      }
+              private fun cachedPkgInfo(u: Uri): PkgInfo? = synchronized(pkgInfoCache) { pkgInfoCache[u.toString()] }
+          
+              private fun requestPkgInfo(uri: Uri) {
+                  val key = uri.toString()
+                  val shouldStart = synchronized(pkgInfoCache) {
+                      pkgInfoCache.containsKey(key) || !pkgInfoLoading.add(key)
                   }
-                  return result
+                  if (shouldStart) return
+                  pkgInfoWorker.execute {
+                      val header = try { PkgInspector.inspect(applicationContext, uri) } catch (_: Throwable) {
+                          PkgInspector.Info(false, "Invalide", "", "Inconnue", 0L)
+                      }
+                      val forge = try { DumpForgeInspector.inspectFile(applicationContext, uri, "pkg") } catch (_: Throwable) { null }
+                      val result = if (forge != null) {
+                          PkgInfo(
+                              forge.platform.takeIf { it != "Inconnue" } ?: header.platform,
+                              header.valid || forge.contentId.isNotBlank(),
+                              forge.contentId.ifBlank { header.contentId },
+                              forge.region.takeIf { it != "Inconnue" } ?: header.region,
+                              null, forge.title, forge.titleId, forge.version, forge.firmware, forge.sdk, forge.details
+                          )
+                      } else {
+                          PkgInfo(if (header.valid) header.platform else "Invalide", header.valid, header.contentId, header.region, null)
+                      }
+                      synchronized(pkgInfoCache) {
+                          pkgInfoCache[key] = result
+                          pkgInfoLoading.remove(key)
+                      }
+                      ui.post { if (uris.any { it.toString() == key } && !isFinishing) refresh() }
+                  }
               }
               private fun requestPkgIcon(uri: Uri, target: ImageView) {
                   val key = uri.toString()
@@ -2896,14 +2954,13 @@ jobs:
                       val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
                       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                      if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 ||
-                          bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L
-                      ) return null
+                      if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 || bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L) return null
                       var sample = 1
                       while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
                       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                   } catch (_: Exception) { null }
               }
+          
               private fun refresh() {
                   if (!::listContainer.isInitialized) return
                   listContainer.removeAllViews()
@@ -2929,7 +2986,8 @@ jobs:
           
                   val order = order()
                   val total = order.sumOf { sizes[it] }
-                  val info = analyzePkg(uris[order[0]])
+                  val info = cachedPkgInfo(uris[order[0]])
+                  if (info == null) requestPkgInfo(uris[order[0]])
           
                   val orderWord = if (reversed) "inversé" else "croissant"
                   val partsWord = "partie(s)"
@@ -2949,7 +3007,8 @@ jobs:
                           }
                       }
           
-                      val itemInfo = analyzePkg(uris[idx])
+                      val itemInfo = cachedPkgInfo(uris[idx])
+                      if (itemInfo == null) requestPkgInfo(uris[idx])
                       val iconUri = uris[idx]
                       val iconKey = iconUri.toString()
                       val cachedIcon = synchronized(pkgIconCache) { pkgIconCache[iconKey] } ?: itemInfo.icon
@@ -2966,7 +3025,7 @@ jobs:
                       row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
                       if (cachedIcon == null) requestPkgIcon(iconUri, cover)
                       val itemText = TextView(this).apply {
-                          val platform = if (itemInfo.valid) " • ${itemInfo.console}" else ""
+                          val platform = if (itemInfo?.valid == true) " • ${itemInfo.console}" else if (itemInfo == null) " • Analyse…" else ""
                           text = "[${i + 1}] ${names[idx]}\n↳ ${fmt(sizes[idx])}$platform"
                           textSize = 11f
                           setTextColor(Color.WHITE)
@@ -2995,7 +3054,7 @@ jobs:
                       listContainer.addView(row, marginLp)
                   }
           
-                  if (info.valid) {
+                  if (info?.valid == true) {
                       pkgIconView.setImageDrawable(null)
                       pkgIconFrame.visibility = View.VISIBLE
                       requestPkgIcon(uris[order[0]], pkgIconView)
@@ -3017,14 +3076,20 @@ jobs:
                       pkgIconFrame.visibility = View.GONE
                   }
           
-                  checkView.text = if (info.valid) {
-                      info.dump?.display() ?: buildString {
+                  checkView.text = when {
+                      info == null -> "Analyse du PKG…"
+                      info.valid -> buildString {
                           append("► PKG ").append(info.console).append(" DETECTED\n")
+                          if (info.title.isNotBlank()) append("• JEU: ").append(info.title).append("\n")
+                          if (info.titleId.isNotBlank()) append("• TITLE ID: ").append(info.titleId).append("\n")
                           if (info.contentId.isNotEmpty()) append("• CID: ").append(info.contentId).append("\n")
                           append("• REGION: ").append(info.region)
+                          if (info.version.isNotBlank()) append("\n• VERSION: ").append(info.version)
+                          if (info.firmware.isNotBlank()) append("\n• FIRMWARE: ").append(info.firmware)
+                          if (info.sdk.isNotBlank()) append("\n• SDK: ").append(info.sdk)
+                          info.details.take(4).forEach { append("\n• ").append(it) }
                       }
-                  } else {
-                      tr("invalid_pkg_header")
+                      else -> tr("invalid_pkg_header")
                   }
               }
           
@@ -3103,10 +3168,6 @@ jobs:
                   val treeUri = output ?: return
                   if (uris.size != 1) { toast("Le découpage nécessite un seul fichier PKG."); return }
                   val sourceUri = uris[0]
-                  if (!analyzePkg(sourceUri).valid) {
-                      toast("En-tête PKG PS3/PS4/PS5 non reconnu.")
-                      return
-                  }
                   val verify = verifyBox.isChecked
                   processing = true
                   cancelled = false
@@ -3122,6 +3183,8 @@ jobs:
                       var failure: String? = null
                       var sourceHash: String? = null
                       try {
+                          val sourceInfo = PkgInspector.inspect(applicationContext, sourceUri)
+                          if (!sourceInfo.valid) throw IllegalStateException("En-tête PKG PS3/PS4/PS5 non reconnu.")
                           persist(sourceUri, false)
                           persist(treeUri, true)
                           val folder = DocumentFile.fromTreeUri(this, treeUri)
@@ -3254,10 +3317,6 @@ jobs:
                       return
                   }
                   if (list.any { it == out }) { toast("Le fichier de sortie ne peut pas être une source."); return }
-                  if (!analyzePkg(list.first()).valid) {
-                      toast("La première partie ne possède pas un en-tête PKG PS3/PS4/PS5 reconnu.")
-                      return
-                  }
                   val verify = verifyBox.isChecked
                   val expectedHash = hashField.text.toString().trim()
                   if (verify && expectedHash.isNotEmpty() && !expectedHash.matches(Regex("[0-9a-fA-F]{64}"))) {
@@ -3281,6 +3340,8 @@ jobs:
                       var computedHash: String? = null
                       val started = System.currentTimeMillis()
                       try {
+                          val firstInfo = PkgInspector.inspect(applicationContext, list.first())
+                          if (!firstInfo.valid) throw IllegalStateException("La première partie ne possède pas un en-tête PKG PS3/PS4/PS5 reconnu.")
                           val expectedCombined = if (verify) {
                               ui.post { statusView.text = "Calcul du SHA-256 des sources…" }
                               computeCombinedSha256(list)
@@ -3380,6 +3441,7 @@ jobs:
               }
           
               private fun size(u: Uri): Long = PkgInspector.size(this, u)
+          
               private fun fmt(b: Long): String {
                   if (b <= 0.toLong()) return "0 o"
                   val u = arrayOf("o", "Ko", "Mo", "Go", "To")
@@ -3458,10 +3520,14 @@ jobs:
           import android.net.Uri
           import android.os.Bundle
           import android.view.View
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.graphics.drawable.GradientDrawable
           import android.util.Base64
           import android.widget.Button
           import android.widget.EditText
           import android.widget.LinearLayout
+          import android.widget.HorizontalScrollView
           import android.widget.ImageView
           import android.widget.ScrollView
           import android.widget.TextView
@@ -3489,6 +3555,12 @@ jobs:
               private var inspectionGeneration = 0
               private val expanded = mutableSetOf<String>()
               private var filter = ""
+              private var currentTheme = "CLASSIC"
+              private var currentLang = "fr"
+              private lateinit var rootPanel: LinearLayout
+              private lateinit var actionStrip: LinearLayout
+              private lateinit var searchField: EditText
+              private lateinit var titleView: TextView
               private var indexedActivities:List<DumpForgeFile> = emptyList()
               private var indexedExecutables:List<DumpForgeFile> = emptyList()
               private var indexedTrophies:List<DumpForgeFile> = emptyList()
@@ -3506,27 +3578,192 @@ jobs:
           
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14)); setBackgroundColor(Color.rgb(15,23,42)) }
-                  root.addView(TextView(this).apply { text="🔍  PKG INSPECTOR"; textSize=20f; setTextColor(Color.WHITE); typeface=Typeface.DEFAULT_BOLD })
-                  root.addView(Button(this).apply { text="📂 Sélectionner un package"; setOnClickListener { choosePackage() } }, LinearLayout.LayoutParams(-1,dp(46)))
-                  metadata = TextView(this).apply { text="Sélectionne un package pour afficher ses informations."; textSize=12f; setTextColor(Color.LTGRAY); setPadding(dp(10),dp(10),dp(10),dp(10)); setBackgroundColor(Color.rgb(30,41,59)) }
-                  root.addView(metadata, LinearLayout.LayoutParams(-1,-2))
-                  root.addView(Button(this).apply { text="🖼 Artwork / Jaquette"; setOnClickListener { showArtwork() } },LinearLayout.LayoutParams(-1,dp(42)))
-                  root.addView(Button(this).apply { text="📋 PARAM.SFO / param.json"; setOnClickListener { showPackageParameters() } },LinearLayout.LayoutParams(-1,dp(42)))
-                  root.addView(Button(this).apply { text="📄 Exporter le rapport"; setOnClickListener { requestMetadataReport() } },LinearLayout.LayoutParams(-1,dp(42)))
-                  root.addView(Button(this).apply { text="📦 En-tête / Internes"; setOnClickListener { showPackageInternals() } },LinearLayout.LayoutParams(-1,dp(42)))
-                  val categories=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-                  categories.addView(Button(this).apply { text="🏆 Trophées"; setOnClickListener { showTrophies() } },LinearLayout.LayoutParams(0,dp(42),1f))
-                  categories.addView(Button(this).apply { text="🎮 Activités"; setOnClickListener { showActivities() } },LinearLayout.LayoutParams(0,dp(42),1f))
-                  categories.addView(Button(this).apply { text="⚙ Exécutables"; setOnClickListener { showExecutables() } },LinearLayout.LayoutParams(0,dp(42),1f))
-                  root.addView(categories,LinearLayout.LayoutParams(-1,dp(46)))
-                  val search = EditText(this).apply { hint="Rechercher un fichier ou dossier…"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); addTextChangedListener(object: android.text.TextWatcher { override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}; override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){ filter=s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty(); renderTree() }; override fun afterTextChanged(s:android.text.Editable?){} }) }
-                  root.addView(search, LinearLayout.LayoutParams(-1,dp(48)))
-                  val scroll = ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
-                  tree = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-                  scroll.addView(tree); root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-                  root.addView(Button(this).apply { text="← Retour au menu"; setOnClickListener { finish() } },LinearLayout.LayoutParams(-1,dp(44)))
-                  setContentView(root)
+                  val prefs=getSharedPreferences("pkg_prefs", MODE_PRIVATE)
+                  currentTheme=if(BuildConfig.FLAVOR=="lite") "CLASSIC" else (prefs.getString("theme","CLASSIC") ?: "CLASSIC")
+                  currentLang=prefs.getString("lang","fr") ?: "fr"
+                  val cfg=themeColors()
+                  window.statusBarColor=cfg.first
+                  window.navigationBarColor=cfg.first
+                  rootPanel=LinearLayout(this).apply {
+                      orientation=LinearLayout.VERTICAL
+                      setPadding(dp(14),dp(10),dp(14),dp(10))
+                      setBackgroundColor(cfg.first)
+                  }
+                  val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(4),0,dp(10)) }
+                  val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+                  titleView=TextView(this).apply { text="🔍  PKG INSPECTOR"; textSize=19f; setTextColor(cfg.third); typeface=Typeface.DEFAULT_BOLD }
+                  heading.addView(titleView)
+                  heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB"; textSize=9f; letterSpacing=.16f; setTextColor(cfg.second) })
+                  header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
+                  header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(92),dp(38)))
+                  rootPanel.addView(header)
+                  val content=ScrollView(this).apply { fillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
+                  val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+                  val selectCard=hubCard()
+                  selectCard.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(-1,dp(42)))
+                  column.addView(selectCard,cardLp())
+                  val infoCard=hubCard()
+                  metadata=TextView(this).apply {
+                      text=tr("select_hint"); textSize=12f; setTextColor(cfg.fourth)
+                      typeface=Typeface.MONOSPACE; setPadding(dp(10),dp(10),dp(10),dp(10))
+                  }
+                  infoCard.addView(metadata)
+                  column.addView(infoCard,cardLp())
+                  val actionCard=hubCard()
+                  actionStrip=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+                  val horizontal=HorizontalScrollView(this).apply {
+                      isHorizontalScrollBarEnabled=false
+                      overScrollMode=View.OVER_SCROLL_NEVER
+                      addView(actionStrip,HorizontalScrollView.LayoutParams(-2,-2))
+                  }
+                  actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(52)))
+                  rebuildActionStrip()
+                  column.addView(actionCard,cardLp())
+                  val treeCard=hubCard()
+                  treeCard.addView(TextView(this).apply { text="📁  "+tr("tree_title"); textSize=13f; setTextColor(cfg.second); typeface=Typeface.DEFAULT_BOLD; setPadding(0,0,0,dp(8)) })
+                  searchField=EditText(this).apply {
+                      hint=tr("search"); setSingleLine(true); textSize=13f
+                      setTextColor(Color.WHITE); setHintTextColor(cfg.fourth)
+                      background=GradientDrawable().apply { setColor(Color.TRANSPARENT); setStroke(dp(1),Color.parseColor(cfg.border)); cornerRadius=dp(6).toFloat() }
+                      setPadding(dp(10),0,dp(10),0)
+                      addTextChangedListener(object:android.text.TextWatcher {
+                          override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+                          override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){ filter=s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty(); renderTree() }
+                          override fun afterTextChanged(s:android.text.Editable?){}
+                      })
+                  }
+                  treeCard.addView(searchField,LinearLayout.LayoutParams(-1,dp(42)))
+                  tree=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(8),0,0) }
+                  treeCard.addView(tree)
+                  column.addView(treeCard,cardLp())
+                  content.addView(column)
+                  rootPanel.addView(content,LinearLayout.LayoutParams(-1,0,1f))
+                  rootPanel.addView(hubButton("←  "+tr("back"),"secondary",false) { finish() },LinearLayout.LayoutParams(-1,dp(40)))
+                  setContentView(rootPanel)
+                  styleTree()
+              }
+          
+              private data class HubPalette(val first:Int,val second:Int,val third:Int,val fourth:Int,val card:Int,val border:String,val primary:String,val secondary:String)
+              private fun themeColors():HubPalette = when(currentTheme) {
+                  "FORTNITE" -> HubPalette(Color.rgb(12,8,38),Color.rgb(0,217,255),Color.rgb(255,230,0),Color.rgb(157,178,245),Color.rgb(35,34,83),"#00D9FF","#1E2D6E","#4B1E6E")
+                  "GOW" -> HubPalette(Color.rgb(18,10,10),Color.rgb(255,69,0),Color.rgb(255,215,0),Color.rgb(184,134,11),Color.rgb(55,25,22),"#FF4500","#3D1414","#4A3B12")
+                  else -> HubPalette(Color.rgb(15,23,42),Color.rgb(56,189,248),Color.WHITE,Color.rgb(148,163,184),Color.rgb(30,41,59),"#334155","#0369A1","#334155")
+              }
+              private fun tr(key:String):String {
+                  val lang=currentLang
+                  val words=mapOf(
+                      "select" to listOf("SÉLECTIONNER UN PACKAGE","SELECT PACKAGE","SELECCIONAR PAQUETE","SELECIONAR PACOTE","PAKET AUSWÄHLEN"),
+                      "select_hint" to listOf("Sélectionne un package pour afficher ses informations.","Select a package to view its information.","Selecciona un paquete para ver su información.","Selecione um pacote para ver as informações.","Wähle ein Paket aus, um Informationen anzuzeigen."),
+                      "tree_title" to listOf("ARBORESCENCE DU PACKAGE","PACKAGE FILE TREE","ÁRBOL DE ARCHIVOS","ÁRVORE DE ARQUIVOS","PAKET-DATEIBAUM"),
+                      "search" to listOf("Rechercher un fichier ou dossier…","Search files or folders…","Buscar archivos o carpetas…","Pesquisar arquivos ou pastas…","Dateien oder Ordner suchen…"),
+                      "back" to listOf("RETOUR AU MENU","BACK TO MENU","VOLVER AL MENÚ","VOLTAR AO MENU","ZURÜCK ZUM MENÜ"),
+                      "art" to listOf("🖼 JAQUETTE","🖼 ARTWORK","🖼 PORTADA","🖼 CAPA","🖼 COVER"),
+                      "param" to listOf("📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO"),
+                      "report" to listOf("📄 RAPPORT","📄 REPORT","📄 INFORME","📄 RELATÓRIO","📄 BERICHT"),
+                      "internals" to listOf("📦 INTERNES","📦 INTERNALS","📦 INTERNOS","📦 INTERNOS","📦 INTERN"),
+                      "trophies" to listOf("🏆 TROPHÉES","🏆 TROPHIES","🏆 TROFEOS","🏆 TROFÉUS","🏆 TROPHÄEN"),
+                      "activities" to listOf("🎮 ACTIVITÉS","🎮 ACTIVITIES","🎮 ACTIVIDADES","🎮 ATIVIDADES","🎮 AKTIVITÄTEN"),
+                      "executables" to listOf("⚙ EXÉCUTABLES","⚙ EXECUTABLES","⚙ EJECUTABLES","⚙ EXECUTÁVEIS","⚙ AUSFÜHRBARE")
+                  )
+                  val idx=when(lang){"en"->1;"es"->2;"pt"->3;"de"->4;else->0}
+                  return words[key]?.get(idx) ?: key
+              }
+              private fun hubCard()=LinearLayout(this).apply {
+                  orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(10),dp(12),dp(10))
+                  val p=themeColors()
+                  background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(8).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
+                  elevation=dp(2).toFloat()
+              }
+              private fun cardLp()=LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(2) }
+              private fun hubButton(label:String,kind:String,compact:Boolean,onClick:()->Unit):View {
+                  val p=themeColors()
+                  val edge=when(kind){"primary"->p.second;else->p.border}
+                  val fill=when(kind){"primary"->p.primary;else->p.secondary}
+                  val normal=GradientDrawable().apply { setColor(Color.parseColor(fill)); cornerRadius=dp(6).toFloat(); setStroke(dp(1),Color.parseColor(edge)) }
+                  val pressed=GradientDrawable().apply { setColor(p.second); cornerRadius=dp(6).toFloat(); setStroke(dp(2),Color.WHITE) }
+                  val tv=TextView(this).apply { text=label; textSize=if(compact) 10.5f else 11f; typeface=Typeface.DEFAULT_BOLD; gravity=Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(if(compact)10 else 8),dp(7),dp(if(compact)10 else 8),dp(7)); background=normal; minWidth=dp(86) }
+                  tv.setOnClickListener {
+                      val vibrator=getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator
+                      if(android.os.Build.VERSION.SDK_INT>=26) vibrator?.vibrate(android.os.VibrationEffect.createOneShot(35,android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                      onClick()
+                  }
+                  tv.setOnTouchListener { v,event -> when(event.action) {
+                      MotionEvent.ACTION_DOWN -> { v.animate().scaleX(.96f).scaleY(.96f).setDuration(65).start(); v.background=pressed }
+                      MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> { v.animate().scaleX(1f).scaleY(1f).setDuration(90).start(); v.background=normal }
+                  }; false }
+                  return tv
+              }
+              private fun rebuildActionStrip() {
+                  actionStrip.removeAllViews()
+                  val actions=listOf(
+                      Triple(tr("art"),"primary") { showArtwork() },
+                      Triple(tr("param"),"secondary") { showPackageParameters() },
+                      Triple(tr("report"),"secondary") { requestMetadataReport() },
+                      Triple(tr("internals"),"secondary") { showPackageInternals() },
+                      Triple(tr("trophies"),"secondary") { showTrophies() },
+                      Triple(tr("activities"),"secondary") { showActivities() },
+                      Triple(tr("executables"),"secondary") { showExecutables() }
+                  )
+                  actions.forEach { (label,kind,action) ->
+                      actionStrip.addView(hubButton(label,kind,true,action),LinearLayout.LayoutParams(-2,dp(38)).apply { rightMargin=dp(7) })
+                  }
+              }
+              private fun styleTree() {
+                  val p=themeColors()
+                  metadata.setTextColor(p.fourth)
+              }
+              private fun showInspectorMenu() {
+                  val p=themeColors()
+                  val includeUniverse=BuildConfig.FLAVOR!="lite"
+                  HubSharedMenu.show(
+                      activity=this,cardColor=p.card,borderColor=p.border,primaryColor=p.third,
+                      labels=HubSharedMenu.Labels(
+                          title="⚙️ "+if(currentLang=="en") "OPTIONS & MENU" else "OPTIONS & MENU",
+                          mode=if(currentLang=="en") "📂 Merger / Splitter" else "📂 Fusion / Splitter",
+                          converter=if(currentLang=="en") "🔄 Converter" else "🔄 Convertisseur",
+                          inspector="🔍 Pkg Inspector",
+                          universe=if(currentLang=="en") "🎨 Change Universe" else "🎨 Changer d'Univers",
+                          language=if(currentLang=="en") "🌐 Change Language" else "🌐 Changer la Langue",
+                          updates=if(currentLang=="en") "🔄 Check for updates" else "🔄 Vérifier les mises à jour",
+                          bug=if(currentLang=="en") "🐞 Report a bug" else "🐞 Signaler un bug",
+                          about=if(currentLang=="en") "ℹ️ About" else "ℹ️ À propos"
+                      ),
+                      includeUniverse=includeUniverse,
+                      onMode={ openMainHub("open_main_menu") },
+                      onConverter={ openMainHub("open_converter") },
+                      onInspector={},
+                      onUniverse={ if(includeUniverse) chooseInspectorTheme() },
+                      onLanguage={ chooseInspectorLanguage() },
+                      onUpdates={ openMainHub("open_update_check") },
+                      onBug={ openMainHub("open_bug_report") },
+                      onAbout={ openMainHub("open_main_menu") }
+                  )
+              }
+              private fun openMainHub(action:String) {
+                  val intent=Intent(this,MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP); putExtra(action,true) }
+                  startActivity(intent)
+              }
+              private fun chooseInspectorLanguage() {
+                  val p=themeColors()
+                  HubSharedMenu.showLanguagePicker(this,p.card,p.border,p.third,currentLang) { selected ->
+                      if(selected!=currentLang) {
+                          getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).apply()
+                          currentLang=selected
+                          val msg=when(selected){"en"->"Restart the app to apply the language.";"es"->"Reinicia la aplicación para aplicar el idioma.";"pt"->"Reinicie o aplicativo para aplicar o idioma.";"de"->"Starte die App neu, um die Sprache anzuwenden.";else->"Redémarre l'application pour appliquer la langue."}
+                          AlertDialog.Builder(this).setTitle("🌐").setMessage(msg).setNegativeButton(if(selected=="en") "Later" else "Plus tard",null).setPositiveButton(if(selected=="en") "Restart" else "Redémarrer") { _,_ ->
+                              val launch=packageManager.getLaunchIntentForPackage(packageName)
+                              if(launch!=null) { launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch); finish() }
+                          }.show()
+                      }
+                  }
+              }
+              private fun chooseInspectorTheme() {
+                  val p=themeColors()
+                  HubSharedMenu.showUniversePicker(this,p.card,p.border,p.third,currentTheme,currentLang) { selected ->
+                      getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("theme",selected).apply()
+                      currentTheme=selected
+                      recreate()
+                  }
               }
           
               private fun choosePackage() {
@@ -4316,16 +4553,10 @@ jobs:
                   if(filter.isNotEmpty()) {
                       val matchingDirs=treeEntries.filter { it.directory && it.path.contains(filter,ignoreCase=true) }
                       val matchingDirPaths=matchingDirs.map { it.path }
-                      matchingDirs.forEach { entry ->
-                          rows.add(entry to entry.path.count { it=='/' }.coerceAtMost(7))
-                      }
-                      treeEntries.filter { !it.directory && (
-                          it.path.contains(filter,ignoreCase=true) ||
-                          matchingDirPaths.any { dir -> it.path.startsWith("$dir/",ignoreCase=true) }
-                      ) }.forEach { entry ->
-                          rows.add(entry to entry.path.count { it=='/' }.coerceAtMost(7))
-                      }
-                      rows.sortWith(compareBy<Pair<TreeEntry,Int>>({ it.first.path.lowercase(Locale.ROOT) },{ !it.first.directory }))
+                      matchingDirs.forEach { rows.add(it to it.path.count { c->c=='/' }.coerceAtMost(7)) }
+                      treeEntries.filter { !it.directory && (it.path.contains(filter,ignoreCase=true) || matchingDirPaths.any { dir->it.path.startsWith("$dir/",ignoreCase=true) }) }
+                          .forEach { rows.add(it to it.path.count { c->c=='/' }.coerceAtMost(7)) }
+                      rows.sortWith(compareBy<Pair<TreeEntry,Int>>({it.first.path.lowercase(Locale.ROOT)},{!it.first.directory}))
                   } else {
                       fun appendChildren(parent:String,depth:Int) {
                           childrenByParent[parent].orEmpty().forEach { entry ->
@@ -4335,20 +4566,33 @@ jobs:
                       }
                       appendChildren("",0)
                   }
-                  if(rows.isEmpty()) { addTreeRow(if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."); return }
+                  if(rows.isEmpty()) {
+                      val empty=TextView(this).apply { text=if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."; textSize=12f; setTextColor(themeColors().fourth); setPadding(dp(8),dp(14),dp(8),dp(14)) }
+                      tree.addView(empty); return
+                  }
                   rows.forEach { (entry,depth) ->
-                      val prefix="   ".repeat(depth)
-                      val label=if(entry.directory) {
-                          (if(entry.path in expanded) "▾ " else "▸ ")+prefix+"📁 "+entry.path.substringAfterLast('/')
-                      } else {
-                          prefix+(if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼 " else "📄 ")+entry.path.substringAfterLast('/')+"   "+humanSize(entry.size)
+                      val isDir=entry.directory
+                      val row=LinearLayout(this).apply {
+                          orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                          setPadding(dp(8)+dp(depth*13),dp(8),dp(8),dp(8))
+                          val p=themeColors()
+                          background=GradientDrawable().apply { setColor(if(isDir) Color.argb(75, Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(34,255,255,255)); cornerRadius=dp(5).toFloat() }
                       }
-                      addTreeRow(label) {
-                          if(entry.directory && filter.isEmpty()) {
-                              if(!expanded.add(entry.path)) expanded.remove(entry.path)
-                              renderTree()
-                          } else if(!entry.directory) showFileActions(entry)
+                      val icon=TextView(this).apply { text=if(isDir) (if(entry.path in expanded) "▾ 📁" else "▸ 📁") else if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼" else "📄"; textSize=13f; setPadding(0,0,dp(8),0) }
+                      val name=TextView(this).apply {
+                          text=entry.path.substringAfterLast('/')+(if(isDir) "" else "  ·  "+humanSize(entry.size))
+                          textSize=11.5f; setTextColor(if(isDir) themeColors().second else Color.WHITE)
+                          typeface=if(isDir) Typeface.DEFAULT_BOLD else Typeface.MONOSPACE
+                          maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
                       }
+                      row.addView(icon)
+                      row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
+                      row.setOnClickListener {
+                          if(isDir && filter.isEmpty()) { if(!expanded.add(entry.path)) expanded.remove(entry.path); renderTree() }
+                          else if(!isDir) showFileActions(entry)
+                      }
+                      row.setOnTouchListener { v,event -> if(event.action==MotionEvent.ACTION_DOWN) v.animate().scaleX(.99f).scaleY(.99f).setDuration(55).start() else if(event.action==MotionEvent.ACTION_UP || event.action==MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(75).start(); false }
+                      tree.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(4) })
                   }
               }
           

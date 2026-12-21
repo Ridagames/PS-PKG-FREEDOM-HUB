@@ -15,6 +15,8 @@ internal object NativeEngine {
 
     external fun extractCover(sourcePath: String, adapter: SafSourceAdapter): String
 
+    external fun readFileRange(sourcePath: String, adapter: SafSourceAdapter, internalPath: String, offset: Long, length: Int): ByteArray
+
     external fun cancel()
 
     external fun convert(

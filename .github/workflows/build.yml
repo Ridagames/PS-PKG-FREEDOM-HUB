@@ -3451,6 +3451,7 @@ jobs:
           import android.app.Activity
           import android.app.AlertDialog
           import android.content.Intent
+          import android.graphics.BitmapFactory
           import android.graphics.Color
           import android.graphics.Typeface
           import android.net.Uri
@@ -3459,6 +3460,7 @@ jobs:
           import android.widget.Button
           import android.widget.EditText
           import android.widget.LinearLayout
+          import android.widget.ImageView
           import android.widget.ScrollView
           import android.widget.TextView
           import android.widget.Toast
@@ -3471,6 +3473,8 @@ jobs:
               private lateinit var metadata: TextView
               private lateinit var tree: LinearLayout
               private var inspection: DumpForgeInfo? = null
+              private var selectedUri: Uri? = null
+              private var selectedExtension: String = "pkg"
               private val expanded = mutableSetOf<String>()
               private var filter = ""
               private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -3503,6 +3507,8 @@ jobs:
                   try { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
                   val name=try { contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) ?: "package.pkg" else "package.pkg" } ?: "package.pkg" } catch (_:Exception) { "package.pkg" }
                   val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
+                  selectedUri=uri
+                  selectedExtension=ext
                   if(ext!="pkg") { Toast.makeText(this,"Cette première version de Pkg Inspector ouvre les PKG.",Toast.LENGTH_LONG).show(); return }
                   metadata.text="Analyse du PKG…\nLecture des index internes, sans extraction."
                   tree.removeAllViews()
@@ -3548,10 +3554,51 @@ jobs:
                       val label=if(dir) (if(path in expanded) "▾ " else "▸ ")+prefix+"📁 "+path.substringAfterLast('/') else prefix+"📄 "+path.substringAfterLast('/')+"   "+humanSize(files[path]?.size ?: 0L)
                       addTreeRow(label) {
                           if(dir && filter.isEmpty()) { if(!expanded.add(path)) expanded.remove(path); renderTree() }
-                          else if(!dir) AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setMessage("Chemin interne : $path\nTaille : ${humanSize(files[path]?.size ?: 0L)}\n\nL'index du package est lu directement. Aucun fichier du jeu n'a été extrait.").setPositiveButton("OK",null).show()
+                          else if(!dir) previewFile(path, files[path]?.size ?: 0L)
                       }
                   }
               }
+              private fun previewFile(path:String, fileSize:Long) {
+                  val uri=selectedUri ?: return
+                  val ext=path.substringAfterLast('.',"").lowercase(Locale.ROOT)
+                  val image=ext in setOf("png","jpg","jpeg","webp","bmp")
+                  val textFile=ext in setOf("txt","json","xml","ini","cfg","log","md","yml","yaml")
+                  val limit=if(image) 4*1024*1024 else if(textFile) 64*1024 else 512
+                  val count=minOf(fileSize,limit.toLong()).toInt()
+                  val loading=AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setMessage("Lecture du fichier interne…").create()
+                  loading.show()
+                  worker.execute {
+                      val bytes=DumpForgeInspector.readRange(this,uri,selectedExtension,path,0L,count)
+                      runOnUiThread {
+                          loading.dismiss()
+                          if(isFinishing || isDestroyed) return@runOnUiThread
+                          if(bytes==null) { Toast.makeText(this,"Aperçu impossible.",Toast.LENGTH_SHORT).show(); return@runOnUiThread }
+                          if(image) {
+                              val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+                              if(bitmap==null) showTextPreview(path,"Image non décodable avec la fenêtre de lecture disponible.")
+                              else {
+                                  val imageView=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(8),dp(8),dp(8),dp(8)) }
+                                  AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setView(imageView).setPositiveButton("Fermer",null).show()
+                              }
+                          } else if(textFile) {
+                              val content=bytes.toString(Charsets.UTF_8).replace("\u0000","")
+                              showTextPreview(path,content + if(fileSize>bytes.size) "\n… aperçu limité à ${bytes.size} octets" else "")
+                          } else {
+                              val hex=bytes.chunked(16).mapIndexed { row, chunk ->
+                                  (row*16).toString(16).padStart(8,'0')+"  "+chunk.joinToString(" ") { b -> "%02X".format(b.toInt() and 255) }
+                              }.joinToString("\n")
+                              showTextPreview(path,"Fichier binaire • ${humanSize(fileSize)}\nAperçu hexadécimal\n\n$hex")
+                          }
+                      }
+                  }
+              }
+          
+              private fun showTextPreview(path:String, content:String) {
+                  val view=TextView(this).apply { text=content; textSize=11f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setPadding(dp(14),dp(12),dp(14),dp(12)) }
+                  val scroll=ScrollView(this).apply { addView(view) }
+                  AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setView(scroll).setPositiveButton("Fermer",null).show()
+              }
+          
               private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
               private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
               override fun onDestroy() { worker.shutdownNow(); super.onDestroy() }

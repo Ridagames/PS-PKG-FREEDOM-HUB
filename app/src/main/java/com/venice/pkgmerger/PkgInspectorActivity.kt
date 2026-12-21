@@ -2,6 +2,7 @@ package com.venice.pkgmerger
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -1139,15 +1140,10 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showFileActions(entry:TreeEntry) {
-        val actions=arrayOf("Aperçu du fichier","Informations du fichier","Extraire uniquement ce fichier")
-        AlertDialog.Builder(this).setTitle(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size))
-            .setItems(actions) { _,which ->
-                when(which) {
-                    0 -> previewFile(entry.rawPath,entry.size)
-                    1 -> showFileInformation(entry)
-                    2 -> requestSingleFileExport(entry)
-                }
-            }.setNegativeButton("Annuler",null).show()
+        val actions=listOf("👁  Aperçu du fichier","ⓘ  Informations du fichier","📤  Extraire uniquement ce fichier")
+        showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),actions) { which ->
+            when(which) { 0 -> previewFile(entry.rawPath,entry.size); 1 -> showFileInformation(entry); 2 -> requestSingleFileExport(entry) }
+        }
     }
 
     private fun showFileInformation(entry:TreeEntry) {
@@ -2423,9 +2419,7 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showTextPreview(path:String, content:String) {
-        val view=TextView(this).apply { text=content; textSize=11f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setPadding(dp(14),dp(12),dp(14),dp(12)) }
-        val scroll=ScrollView(this).apply { addView(view) }
-        AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setView(scroll).setPositiveButton("Fermer",null).show()
+        showStyledText(path.substringAfterLast('/'),content,true)
     }
 
     private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }

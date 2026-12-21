@@ -205,9 +205,9 @@ class PkgInspectorActivity : Activity() {
                             0x80 -> "Finalized Retail"
                             else -> "Inconnu"
                         }).append('\n')
-                        append("Format version : ").append(
-                            ByteBuffer.wrap(header, 0x06, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
-                        ).append('\n')
+                        val fihVersion = ByteBuffer.wrap(header, 0x06, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+                        append("Format version : ").append(fihVersion).append('\n')
+                        append("Contrôle version FIH : ").append(if (fihVersion == 3) "Version PS5 attendue" else "Version inhabituelle (référence : 3)").append('\n')
                         val pfsOffset = u64(0x10)
                         val pfsSize = u64(0x18)
                         val superblockOffset = u64(0x20)
@@ -216,6 +216,7 @@ class PkgInspectorActivity : Activity() {
                             pfsOffset + pfsSize >= pfsOffset && pfsOffset + pfsSize <= Long.MAX_VALUE.toULong()) pfsOffset + pfsSize else ULong.MAX_VALUE
                         append("PFS image offset : 0x").append(pfsOffset.toString(16).uppercase()).append('\n')
                         append("PFS image size : 0x").append(pfsSize.toString(16).uppercase()).append('\n')
+                        append("Contrôle position PFS : ").append(if (pfsOffset == 0x10000uL) "Position PS5 attendue (0x10000)" else "Position inhabituelle (référence : 0x10000)").append('\n')
                         append("PFS superblock offset : 0x").append(superblockOffset.toString(16).uppercase()).append('\n')
                         append("Embedded CNT offset : 0x").append(cntOffset.toString(16).uppercase()).append('\n')
                         append("Contrôle image PFS : ").append(when {
@@ -267,6 +268,12 @@ class PkgInspectorActivity : Activity() {
                                     append("\nTaille données principales : 0x").append(beU32(0x1C).toString(16).uppercase())
                                     append("\nBody offset : 0x").append(beU64(0x20).toString(16).uppercase())
                                     append("\nBody size : 0x").append(beU64(0x28).toString(16).uppercase())
+                                    append("\nMandatory size : 0x").append(beU64(0x30).toString(16).uppercase())
+                                    append("\nPromote size : 0x").append(beU32(0x7C).toString(16).uppercase())
+                                    append("\nVersion date : 0x").append(beU32(0x80).toString(16).uppercase())
+                                    append("\nVersion hash : 0x").append(beU32(0x84).toString(16).uppercase())
+                                    append("\nIRO tag : 0x").append(beU32(0x98).toString(16).uppercase())
+                                    append("\nEKC version : 0x").append(beU32(0x9C).toString(16).uppercase())
                                     append("\nContent ID : ").append(cnt.copyOfRange(0x40, 0x64).toString(Charsets.US_ASCII).trimEnd('\u0000').ifBlank { "—" })
                                     append("\nDRM type : 0x").append(beU32(0x70).toString(16).uppercase())
                                     val ps5ContentType = beU32(0x74)

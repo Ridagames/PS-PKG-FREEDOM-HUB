@@ -477,7 +477,7 @@ class PkgInspectorActivity : Activity() {
                                                 0x40AL to "imagedigs.dat", 0x1001L to "playgo-chunk.dat",
                                                 0x1200L to "icon0.png", 0x1220L to "pic0.png", 0x1240L to "snd0.at9",
                                                 0x1280L to "icon0.dds", 0x12A0L to "pic0.dds", 0x12C0L to "pic1.dds",
-                                                0x2040L to "pic2.png", 0x2060L to "pic2.dds",
+                                                0x2060L to "pic2.dds",
                                                 0x2000L to "param.json", 0x2010L to "playgo-hash-table.dat",
                                                 0x2011L to "playgo-ficm.dat"
                                             )

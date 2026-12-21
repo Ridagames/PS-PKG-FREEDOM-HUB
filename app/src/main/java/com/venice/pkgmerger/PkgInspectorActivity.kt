@@ -353,6 +353,7 @@ class PkgInspectorActivity : Activity() {
                                                 })
                                                 append("\n  Chiffrée : ").append(if (encrypted) "Oui" else "Non")
                                             }
+                                            val packageSourceLength = inspection?.sourceBytes ?: 0L
                                             val cntLogicalEnd = rows.fold(0x5A0L) { maximum, row ->
                                                 val end = row.dataOffset + row.dataSize
                                                 if (end >= row.dataOffset && end <= Long.MAX_VALUE) maxOf(maximum, end) else maximum
@@ -367,9 +368,9 @@ class PkgInspectorActivity : Activity() {
                                             if (cntAlignedSize >= 0L) {
                                                 append("\nCNT aligné (0x10000) : taille 0x").append(cntAlignedSize.toString(16).uppercase())
                                                 append("\nFin CNT : 0x").append(cntSegmentEnd.toString(16).uppercase())
-                                                append("\nSegment SI : ").append(if (cntSegmentEnd in 0..sourceLength) {
+                                                append("\nSegment SI : ").append(if (cntSegmentEnd in 0..packageSourceLength) {
                                                     "offset 0x" + cntSegmentEnd.toString(16).uppercase() +
-                                                        " • taille " + (sourceLength - cntSegmentEnd) + " octets"
+                                                        " • taille " + (packageSourceLength - cntSegmentEnd) + " octets"
                                                 } else "limites non valides")
                                             } else {
                                                 append("\nTaille CNT alignée : dépassement numérique, calcul refusé.")

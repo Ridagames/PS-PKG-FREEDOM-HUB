@@ -2191,7 +2191,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             ui.post { if (uris.any { it.toString() == key } && !isFinishing) refresh() }
         }
     }
-    private fun requestPkgIcon(uri: Uri, target: ImageView) {
+    private fun requestPkgIcon(uri: Uri, target: ImageView, sourceSize: Long) {
         val key = uri.toString()
         var cached: Bitmap? = null
         var startLoading = false
@@ -2209,8 +2209,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
         if (!startLoading) return
         pkgIconWorker.execute {
-            val selectedSize = synchronized(uris) { val index = uris.indexOf(uri); if (index >= 0) sizes.getOrNull(index) ?: 0L else 0L }
-            val bitmap = if (selectedSize in 1L..MAX_COVER_PKG_SIZE) extractPkgIcon(uri) else null
+            val bitmap = if (sourceSize in 1L..MAX_COVER_PKG_SIZE) extractPkgIcon(uri) else null
             val targets = synchronized(pkgIconCache) {
                 if (bitmap != null) pkgIconCache[key] = bitmap
                 pkgIconLoading.remove(key)
@@ -2326,7 +2325,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 if (cachedIcon != null) setImageBitmap(cachedIcon)
             }
             row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
-            if (cachedIcon == null && sizes[idx] in 1L..MAX_COVER_PKG_SIZE) requestPkgIcon(iconUri, cover)
+            if (cachedIcon == null && sizes[idx] in 1L..MAX_COVER_PKG_SIZE) requestPkgIcon(iconUri, cover, sizes[idx])
             val itemText = TextView(this).apply {
                 val platform = if (itemInfo?.valid == true) " • ${itemInfo.console}" else if (itemInfo == null) " • Analyse…" else ""
                 text = "[${i + 1}] ${names[idx]}\n↳ ${fmt(sizes[idx])}$platform"
@@ -2360,7 +2359,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         if (info?.valid == true) {
             pkgIconView.setImageDrawable(null)
             pkgIconFrame.visibility = View.VISIBLE
-            if (sizes[order[0]] in 1L..MAX_COVER_PKG_SIZE) requestPkgIcon(uris[order[0]], pkgIconView)
+            if (sizes[order[0]] in 1L..MAX_COVER_PKG_SIZE) requestPkgIcon(uris[order[0]], pkgIconView, sizes[order[0]])
             pkgIconGlowAnimator?.cancel()
             pkgIconGlowAnimator = ValueAnimator.ofArgb(Color.parseColor(cfg.border), Color.WHITE).apply {
                 duration = 950L

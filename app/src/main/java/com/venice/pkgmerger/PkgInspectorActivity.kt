@@ -2437,6 +2437,81 @@ class PkgInspectorActivity : Activity() {
         showStyledText(path.substringAfterLast('/'),content,true)
     }
 
+    private fun showStyledText(title:String,content:String,copy:Boolean=true) {
+        val dialog=Dialog(this)
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
+            val p=themeColors()
+            background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+            addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+        }
+        val text=TextView(this).apply { this.text=content; textSize=11.5f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setTextIsSelectable(true); setPadding(dp(10),dp(10),dp(10),dp(10)) }
+        panel.addView(ScrollView(this).apply { addView(text); isFillViewport=false },LinearLayout.LayoutParams(-1,dp(340)))
+        val buttons=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        if(copy) buttons.addView(hubButton("📋 COPIER","primary",false) {
+            val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cb.setPrimaryClip(android.content.ClipData.newPlainText(title,content))
+            Toast.makeText(this@PkgInspectorActivity,"Informations copiées.",Toast.LENGTH_SHORT).show()
+        },LinearLayout.LayoutParams(0,dp(42),1f))
+        buttons.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
+        panel.addView(buttons,LinearLayout.LayoutParams(-1,dp(48)))
+        dialog.setContentView(panel); dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(260)),-2)
+    }
+
+    private fun showStyledChoices(title:String,items:List<String>,onSelect:(Int)->Unit) {
+        val dialog=Dialog(this)
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
+            val p=themeColors()
+            background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+            addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+        }
+        val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val scroll=ScrollView(this).apply { addView(list) }
+        items.forEachIndexed { index,label ->
+            list.addView(hubButton(label,"secondary",false) { dialog.dismiss(); onSelect(index) },LinearLayout.LayoutParams(-1,dp(42)).apply { bottomMargin=dp(6) })
+        }
+        panel.addView(scroll,LinearLayout.LayoutParams(-1,dp((items.size.coerceAtMost(7)*48).coerceIn(100,336))))
+        panel.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(-1,dp(40)))
+        dialog.setContentView(panel); dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(260)),-2)
+    }
+
+    private fun styledLoading(title:String,message:String):Dialog {
+        val dialog=Dialog(this)
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(20),dp(18),dp(20),dp(18))
+            val p=themeColors()
+            background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+            addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD })
+            addView(TextView(this@PkgInspectorActivity).apply { text=message; textSize=12f; setTextColor(p.fourth); setPadding(0,dp(8),0,dp(10)) })
+            addView(android.widget.ProgressBar(this@PkgInspectorActivity).apply { isIndeterminate=true })
+        }
+        dialog.setContentView(panel); dialog.setCancelable(false); dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(56)).coerceAtLeast(dp(240)),-2)
+        return dialog
+    }
+
+    private fun showStyledImage(title:String,bitmap:Bitmap) {
+        val dialog=Dialog(this)
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
+            val p=themeColors()
+            background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+            addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+        }
+        val image=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER }
+        panel.addView(ScrollView(this).apply { addView(image) },LinearLayout.LayoutParams(-1,dp(340)))
+        panel.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(-1,dp(42)))
+        dialog.setContentView(panel); dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(260)),-2)
+    }
+
     private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
     private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
     override fun onDestroy() { coverGlowAnimator?.cancel(); inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }

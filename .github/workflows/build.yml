@@ -3642,17 +3642,19 @@ jobs:
                   val header=read(0,0x80) ?: return null
                   if(header.size<0x80 || !header.copyOfRange(0,4).contentEquals(byteArrayOf(0xB2.toByte(),0x28,0xC6.toByte(),0x0A))) return null
                   val files=LinkedHashMap<String,Pair<Long,Long>>()
-                  var cursor=0x40L
-                  val tableLimit=minOf(file.size,0x40000L)
-                  while(cursor+64<=tableLimit && files.size<4096) {
-                      val row=read(cursor,64) ?: break
-                      if(row.size<64) break
-                      val name=row.copyOfRange(32,64).toString(Charsets.US_ASCII).substringBefore('\u0000').trim()
-                      if(name.isBlank()) break
-                      val offset=u32(row,4)
-                      val size=u32(row,12)
-                      if(offset>=0 && size>0 && offset+size<=file.size) files[name]=offset to size
-                      cursor+=64
+                  val tableLength=minOf((file.size-0x40L).coerceAtLeast(0L),0x40000L).toInt()
+                  val table=if(tableLength>=64) read(0x40L,tableLength) else null
+                  if(table!=null) {
+                      var cursor=0
+                      while(cursor+64<=table.size && files.size<4096) {
+                          val row=table.copyOfRange(cursor,cursor+64)
+                          val name=row.copyOfRange(32,64).toString(Charsets.US_ASCII).substringBefore('\u0000').trim()
+                          if(name.isBlank()) break
+                          val offset=u32(row,4)
+                          val size=u32(row,12)
+                          if(offset>=0 && size>0 && offset+size<=file.size) files[name]=offset to size
+                          cursor+=64
+                      }
                   }
                   val metaNames=files.keys.filter { it.startsWith("tropmeta_") && it.endsWith(".json") }.sorted()
                   val metaName=metaNames.firstOrNull { it=="tropmeta_en-US.json" } ?: metaNames.firstOrNull { it=="tropmeta_en-GB.json" } ?: metaNames.firstOrNull() ?: return null

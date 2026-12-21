@@ -2719,9 +2719,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
     private fun size(u: Uri): Long = PkgInspector.size(this, u)
 
-    private companion object {
-        const val MAX_COVER_PKG_SIZE = 4_000_000_000L
-    }
+    private val MAX_COVER_PKG_SIZE = 4_000_000_000L
     private fun fmt(b: Long): String {
         if (b <= 0.toLong()) return "0 o"
         val u = arrayOf("o", "Ko", "Mo", "Go", "To")

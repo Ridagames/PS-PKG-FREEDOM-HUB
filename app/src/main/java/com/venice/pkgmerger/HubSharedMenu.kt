@@ -63,7 +63,7 @@ internal object HubSharedMenu {
         val dialog = AlertDialog.Builder(activity).setView(panel).create()
         val scroll = ScrollView(activity).apply {
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            layoutParams = LinearLayout.LayoutParams(-1, dp(activity, 280))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(activity, if (includeUniverse) 280 else 240))
         }
         val items = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(items)

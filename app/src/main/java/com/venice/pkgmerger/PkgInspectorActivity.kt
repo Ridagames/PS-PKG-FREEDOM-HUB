@@ -18,6 +18,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -50,7 +52,7 @@ class PkgInspectorActivity : Activity() {
         val categories=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         categories.addView(Button(this).apply { text="🏆 Trophées"; setOnClickListener { showTrophies() } },LinearLayout.LayoutParams(0,dp(42),1f))
         categories.addView(Button(this).apply { text="🎮 Activités"; setOnClickListener { showActivities() } },LinearLayout.LayoutParams(0,dp(42),1f))
-        categories.addView(Button(this).apply { text="⚙ Exécutables"; setOnClickListener { showCategoryFiles("Exécutables",indexedExecutables) } },LinearLayout.LayoutParams(0,dp(42),1f))
+        categories.addView(Button(this).apply { text="⚙ Exécutables"; setOnClickListener { showExecutables() } },LinearLayout.LayoutParams(0,dp(42),1f))
         root.addView(categories,LinearLayout.LayoutParams(-1,dp(46)))
         val search = EditText(this).apply { hint="Rechercher un fichier ou dossier…"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); addTextChangedListener(object: android.text.TextWatcher { override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}; override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){ filter=s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty(); renderTree() }; override fun afterTextChanged(s:android.text.Editable?){} }) }
         root.addView(search, LinearLayout.LayoutParams(-1,dp(48)))
@@ -256,6 +258,49 @@ class PkgInspectorActivity : Activity() {
         return npid to result
     }
 
+    private fun readExecutableSummary(file:DumpForgeFile):String {
+        val uri=selectedUri ?: return "Package non sélectionné."
+        val length=minOf(file.size,4L*1024L*1024L).toInt()
+        val bytes=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,0L,length) ?: return "Lecture de eboot.bin impossible."
+        if(bytes.size<4) return "eboot.bin est trop petit pour contenir un en-tête ELF."
+        val buffer=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        fun u16(at:Int)=if(at>=0 && at+2<=bytes.size) buffer.getShort(at).toInt() and 0xffff else -1
+        fun u32(at:Int)=if(at>=0 && at+4<=bytes.size) buffer.getInt(at).toLong() and 0xffffffffL else -1L
+        fun u64(at:Int)=if(at>=0 && at+8<=bytes.size) buffer.getLong(at) else -1L
+        fun findElf():Int { for(i in 0..bytes.size-4) if(bytes[i]==0x7f.toByte() && bytes[i+1]==0x45.toByte() && bytes[i+2]==0x4c.toByte() && bytes[i+3]==0x46.toByte()) return i; return -1 }
+        val magic=u32(0)
+        val isSelf=magic==0xEEF51454L || magic==0x1D3D154FL
+        val segmentCount=if(isSelf) u16(0x18) else 0
+        var elfOffset=if(isSelf && segmentCount>=0) 0x20+segmentCount*0x20 else 0
+        if(elfOffset<0 || elfOffset+64>bytes.size || bytes[elfOffset]!=0x7f.toByte() || bytes[elfOffset+1]!=0x45.toByte() || bytes[elfOffset+2]!=0x4c.toByte() || bytes[elfOffset+3]!=0x46.toByte()) elfOffset=findElf()
+        if(elfOffset<0 || elfOffset+64>bytes.size) return buildString { append("SELF : ").append(isSelf).append("\n"); append("Aucun en-tête ELF lisible dans les 4 premiers Mio."); if(isSelf) append("\nLe SELF peut être chiffré ou son ELF se trouve au-delà de la fenêtre de lecture.") }
+        val elf=elfOffset
+        if(bytes[elf+5].toInt()!=1) return "Seuls les ELF little-endian sont pris en charge."
+        val phoff=u64(elf+0x20); val shoff=u64(elf+0x28)
+        val phentsize=u16(elf+0x36); val phnum=u16(elf+0x38); val shentsize=u16(elf+0x3a); val shnum=u16(elf+0x3c)
+        val out=StringBuilder("PS5 EXECUTABLE / SELF\n")
+        out.append("Fichier : ").append(file.path).append("\nTaille : ").append(humanSize(file.size)).append("\nFormat : ").append(if(isSelf) "SELF" else "ELF").append("\n")
+        if(isSelf) { out.append("SELF magic : 0x").append(magic.toString(16).uppercase(Locale.ROOT)).append("\nVersion : ").append(bytes[4].toInt() and 255).append("\nProgram type : 0x").append(u32(8).toString(16).uppercase(Locale.ROOT)).append("\nEn-tête SELF : ").append(u16(0x0c)).append(" octets\nMétadonnées SELF : ").append(u16(0x0e)).append(" octets\nSegments SELF : ").append(segmentCount).append("\nTaille déclarée : ").append(u64(0x10)).append(" octets\n") }
+        out.append("\nELF\nClasse : ").append(bytes[elf+4].toInt() and 255).append("\nEndianness : Little-endian\nType : 0x").append(u16(elf+16).toString(16).uppercase(Locale.ROOT)).append("\nMachine : 0x").append(u16(elf+18).toString(16).uppercase(Locale.ROOT)).append("\nPoint d’entrée : 0x").append(u64(elf+24).toString(16).uppercase(Locale.ROOT)).append("\nOffset des Program Headers : 0x").append(phoff.toString(16).uppercase(Locale.ROOT)).append("\nProgram Headers : ").append(phnum).append("\nOffset des Section Headers : 0x").append(shoff.toString(16).uppercase(Locale.ROOT)).append("\nSection Headers : ").append(shnum)
+        if(phoff>=0 && phentsize>=56 && phnum>0) {
+            val end=elf.toLong()+phoff+phentsize.toLong()*phnum
+            if(end<=bytes.size) { out.append("\n\nPROGRAM HEADERS"); for(i in 0 until phnum) { val at=elf+phoff.toInt()+i*phentsize; out.append("\n• #").append(i).append(" type=0x").append(u32(at).toString(16)).append(" flags=0x").append(u32(at+4).toString(16)).append(" offset=0x").append(u64(at+8).toString(16)).append(" size=").append(u64(at+0x20)) } }
+            else out.append("\n\nProgram headers : index hors de la fenêtre de lecture de 4 Mio.")
+        }
+        val modules=indexedExecutables.filter { it.path.endsWith(".prx",true) || it.path.endsWith(".sprx",true) }
+        if(modules.isNotEmpty()) { out.append("\n\nMODULES PRX / SPRX"); modules.take(200).forEach { out.append("\n• ").append(it.path).append(" — ").append(humanSize(it.size)) } }
+        return out.toString()
+    }
+
+    private fun showExecutables() {
+        val eboot=indexedExecutables.firstOrNull { it.path.substringAfterLast('/').equals("eboot.bin",true) }
+        if(eboot==null) { showCategoryFiles("Exécutables",indexedExecutables); return }
+        val loading=AlertDialog.Builder(this).setTitle("Exécutable PS5").setMessage("Analyse de eboot.bin…").create(); loading.show()
+        worker.execute {
+            val content=readExecutableSummary(eboot)
+            runOnUiThread { loading.dismiss(); if(!isFinishing && !isDestroyed) showTextPreview("Exécutable PS5",content) }
+        }
+    }
     private fun readUdsSummary(file:DumpForgeFile):String? {
         val uri=selectedUri ?: return null
         fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,length)

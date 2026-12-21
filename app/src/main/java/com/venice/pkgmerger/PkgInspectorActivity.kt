@@ -1770,7 +1770,8 @@ class PkgInspectorActivity : Activity() {
         val loading=AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setMessage("Lecture du fichier interne…").create()
         loading.show()
         worker.execute {
-            val bytes=DumpForgeInspector.readRange(this,uri,sourceExtension,path,0L,count)
+            val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,0L,count) }
+                catch (_:Exception) { null }
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
@@ -1829,7 +1830,8 @@ class PkgInspectorActivity : Activity() {
                 status.text="Lecture "+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                 worker.execute {
                     val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
-                    val bytes=DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount)
+                    val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount) }
+                        catch (_:Exception) { null }
                     val rendered=bytes?.toString(Charsets.UTF_8)?.replace("\u0000","")
                     runOnUiThread {
                         busy=false
@@ -1891,7 +1893,8 @@ class PkgInspectorActivity : Activity() {
                 status.text="Lecture "+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                 worker.execute {
                     val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
-                    val bytes=DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount)
+                    val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount) }
+                        catch (_:Exception) { null }
                     val rendered=bytes?.let { data ->
                         buildString {
                             append(String.format(Locale.ROOT,"OFFSET     HEX BYTES                                           ASCII%n"))

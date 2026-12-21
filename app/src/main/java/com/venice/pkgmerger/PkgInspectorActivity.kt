@@ -23,7 +23,6 @@ import java.nio.ByteOrder
 import org.json.JSONObject
 import android.util.Xml
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec

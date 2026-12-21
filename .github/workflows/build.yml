@@ -2826,27 +2826,27 @@ jobs:
               }
           
               private fun extractPkgIcon(u: Uri): Bitmap? {
-              // Même méthode que le convertisseur : lecture de l'entrée précise sce_sys/icon0.png
-              // via l'index PKG de Dump Forge, sans scanner ni copier le fichier complet.
-              val remotePath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.pkg"
-              val adapter = try { SafSourceAdapter(this, u, "__source__/source.pkg") } catch (_: Exception) { return null }
-              val result = try { NativeEngine.extractCover(remotePath, adapter) } catch (_: Exception) { "" } finally { adapter.close() }
-              if (!result.startsWith("OK:")) return null
-              val dataUrl = result.removePrefix("OK:")
-              val comma = dataUrl.indexOf(',')
-              if (!dataUrl.startsWith("data:image/png;base64,") || comma < 0) return null
-              return try {
-              val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
-              val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-              BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-              if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 || bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L) return null
-              var sample = 1
-              while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
-              BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-              } catch (_: Exception) { null }
+                  // Même méthode que le convertisseur : lecture de l'entrée précise sce_sys/icon0.png
+                  // via l'index PKG de Dump Forge, sans scanner ni copier le fichier complet.
+                  val remotePath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.pkg"
+                  val adapter = try { SafSourceAdapter(this, u, "__source__/source.pkg") } catch (_: Exception) { return null }
+                  val result = try { NativeEngine.extractCover(remotePath, adapter) } catch (_: Exception) { "" } finally { adapter.close() }
+                  if (!result.startsWith("OK:")) return null
+                  val dataUrl = result.removePrefix("OK:")
+                  val comma = dataUrl.indexOf(',')
+                  if (!dataUrl.startsWith("data:image/png;base64,") || comma < 0) return null
+                  return try {
+                      val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
+                      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                      if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 ||
+                          bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L
+                      ) return null
+                      var sample = 1
+                      while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
+                      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                  } catch (_: Exception) { null }
               }
-
-
               private fun refresh() {
                   if (!::listContainer.isInitialized) return
                   listContainer.removeAllViews()

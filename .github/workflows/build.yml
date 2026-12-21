@@ -3972,8 +3972,8 @@ jobs:
                   val keyCipher=Cipher.getInstance("AES/ECB/NoPadding")
                   keyCipher.init(Cipher.ENCRYPT_MODE,SecretKeySpec(trophyKey,"AES"))
                   val quickCipher=Cipher.getInstance("AES/ECB/NoPadding")
-                  // Match PkgViewer: resolve the NP Communication ID from npbind.dat / nptitle.dat.
-                  // Do not brute-force 100,000 IDs when the package does not provide it.
+                  // PkgViewer resolves the NP Communication ID from npbind.dat / nptitle.dat.
+                  // Never brute-force 100,000 IDs: if metadata is absent, report trophies as unavailable.
                   val validNpid=knownNpid?.takeIf { Regex("^NPWR\\d{5}_\\d{2}$").matches(it) } ?: return null
                   val candidates=sequenceOf(validNpid)
                   fun unpad(input:ByteArray):ByteArray? {
@@ -4433,34 +4433,34 @@ jobs:
                       }.setPositiveButton("Fermer",null).show()
               }
           
-                      private fun showPackageParameters() {
-                          val files=inspection?.files.orEmpty()
-                          val candidates=files.filter { file ->
-                              val name=file.path.substringAfterLast('/').lowercase(Locale.ROOT)
-                              name=="param.sfo" || name=="param.json"
-                          }.sortedWith(compareBy<DumpForgeFile>(
-                              { if(it.path.lowercase(Locale.ROOT).contains("sce_sys/")) 0 else 1 },
-                              { if(it.path.endsWith("param.sfo",true)) 0 else 1 },
-                              { it.path.count { ch -> ch=='/' } }
-                          ))
-                          if(candidates.isEmpty()) {
-                              Toast.makeText(this,"Aucun PARAM.SFO ou param.json trouvé dans ce package.",Toast.LENGTH_LONG).show()
-                              return
-                          }
-                          if(candidates.size==1) {
-                              val file=candidates.first()
-                              previewFile(file.path,file.size)
-                              return
-                          }
-                          val labels=candidates.map { file -> file.path.substringAfterLast('/')+"  •  "+file.path }.toTypedArray()
-                          AlertDialog.Builder(this).setTitle("Paramètres du jeu")
-                              .setItems(labels) { _,which ->
-                                  val file=candidates[which]
-                                  previewFile(file.path,file.size)
-                              }.setNegativeButton("Fermer",null).show()
-                      }
-                  
-                  private fun previewFile(path:String, fileSize:Long) {
+                  private fun showPackageParameters() {
+                  val files=inspection?.files.orEmpty()
+                  val candidates=files.filter { file ->
+                      val name=file.path.substringAfterLast('/').lowercase(Locale.ROOT)
+                      name=="param.sfo" || name=="param.json"
+                  }.sortedWith(compareBy<DumpForgeFile>(
+                      { if(it.path.lowercase(Locale.ROOT).contains("sce_sys/")) 0 else 1 },
+                      { if(it.path.endsWith("param.sfo",true)) 0 else 1 },
+                      { it.path.count { ch -> ch=='/' } }
+                  ))
+                  if(candidates.isEmpty()) {
+                      Toast.makeText(this,"Aucun PARAM.SFO ou param.json trouvé dans ce package.",Toast.LENGTH_LONG).show()
+                      return
+                  }
+                  if(candidates.size==1) {
+                      val file=candidates.first()
+                      previewFile(file.path,file.size)
+                      return
+                  }
+                  val labels=candidates.map { file -> file.path.substringAfterLast('/')+"  •  "+file.path }.toTypedArray()
+                  AlertDialog.Builder(this).setTitle("Paramètres du jeu")
+                      .setItems(labels) { _,which ->
+                          val file=candidates[which]
+                          previewFile(file.path,file.size)
+                      }.setNegativeButton("Fermer",null).show()
+              }
+          
+              private fun previewFile(path:String, fileSize:Long) {
                   val uri=selectedUri ?: return
                   val ext=path.substringAfterLast('.',"").lowercase(Locale.ROOT)
                   val image=ext in setOf("png","jpg","jpeg","webp","bmp")
@@ -4502,60 +4502,61 @@ jobs:
                   }
               }
           
-                  private fun showJsonTree(title:String, json:String, truncated:Boolean) {
-                      val rootValue=try { org.json.JSONTokener(json).nextValue() } catch (_:Exception) {
-                          showTextPreview(title,"JSON invalide ou incomplet.")
-                          return
-                      }
-                      val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(8),dp(8),dp(8),dp(8)) }
-                      val scroll=ScrollView(this).apply { addView(content); isFillViewport=false }
-                      var rendered=0
-                      fun addNode(parent:LinearLayout,name:String,value:Any?,depth:Int) {
-                          if(rendered>=10000) return
-                          rendered++
-                          val isObject=value is JSONObject
-                          val isArray=value is org.json.JSONArray
-                          val container=isObject || isArray
-                          val count=when(value) { is JSONObject -> value.length(); is org.json.JSONArray -> value.length(); else -> 0 }
-                          val row=TextView(this).apply {
-                              text=(if(container) "▶ " else "• ")+name+(if(container) "  ("+count+")" else " : "+when(value) {
-                                  null,JSONObject.NULL -> "null"
-                                  is String -> value
-                                  else -> value.toString()
-                              })
-                              textSize=13f
-                              setTextColor(if(container) Color.rgb(125,190,255) else Color.WHITE)
-                              setPadding(dp(8+depth*14),dp(7),dp(6),dp(7))
-                              setBackgroundColor(if(depth%2==0) Color.rgb(30,41,59) else Color.rgb(22,33,50))
-                          }
-                          parent.addView(row,LinearLayout.LayoutParams(-1,-2))
-                          if(!container) return
-                          val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; visibility=View.GONE }
-                          parent.addView(children,LinearLayout.LayoutParams(-1,-2))
-                          var opened=false
-                          row.setOnClickListener {
-                              opened=!opened
-                              children.visibility=if(opened) View.VISIBLE else View.GONE
-                              row.text=(if(opened) "▼ " else "▶ ")+name+"  ("+count+")"
-                              if(opened && children.childCount==0) {
-                                  when(value) {
-                                      is JSONObject -> {
-                                          val iterator=value.keys()
-                                          while(iterator.hasNext() && rendered<10000) {
-                                              val key=iterator.next()
-                                              addNode(children,key,value.opt(key),depth+1)
-                                          }
-                                      }
-                                      is org.json.JSONArray -> for(i in 0 until minOf(value.length(),10000-rendered)) addNode(children,"[$i]",value.opt(i),depth+1)
-                                  }
-                                  if(rendered>=10000) children.addView(TextView(this).apply { text="… limite d’affichage atteinte"; setTextColor(Color.LTGRAY); setPadding(dp(12),dp(8),dp(8),dp(8)) })
-                              }
-                          }
-                      }
-                      addNode(content,"racine",rootValue,0)
-                      if(truncated) content.addView(TextView(this).apply { text="Aperçu limité : le fichier dépasse 1 Mio."; setTextColor(Color.YELLOW); setPadding(dp(8),dp(10),dp(8),dp(8)) })
-                      AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Fermer",null).show()
+              private fun showJsonTree(title:String, json:String, truncated:Boolean) {
+                  val rootValue=try { org.json.JSONTokener(json).nextValue() } catch (_:Exception) {
+                      showTextPreview(title,"JSON invalide ou incomplet.")
+                      return
                   }
+                  val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(8),dp(8),dp(8),dp(8)) }
+                  val scroll=ScrollView(this).apply { addView(content); isFillViewport=false }
+                  var rendered=0
+                  fun addNode(parent:LinearLayout,name:String,value:Any?,depth:Int) {
+                      if(rendered>=10000) return
+                      rendered++
+                      val isObject=value is JSONObject
+                      val isArray=value is org.json.JSONArray
+                      val container=isObject || isArray
+                      val count=when(value) { is JSONObject -> value.length(); is org.json.JSONArray -> value.length(); else -> 0 }
+                      val row=TextView(this).apply {
+                          text=(if(container) "▶ " else "• ")+name+(if(container) "  ("+count+")" else " : "+when(value) {
+                              null,JSONObject.NULL -> "null"
+                              is String -> value
+                              else -> value.toString()
+                          })
+                          textSize=13f
+                          setTextColor(if(container) Color.rgb(125,190,255) else Color.WHITE)
+                          setPadding(dp(8+depth*14),dp(7),dp(6),dp(7))
+                          setBackgroundColor(if(depth%2==0) Color.rgb(30,41,59) else Color.rgb(22,33,50))
+                      }
+                      parent.addView(row,LinearLayout.LayoutParams(-1,-2))
+                      if(!container) return
+                      val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; visibility=View.GONE }
+                      parent.addView(children,LinearLayout.LayoutParams(-1,-2))
+                      var opened=false
+                      row.setOnClickListener {
+                          opened=!opened
+                          children.visibility=if(opened) View.VISIBLE else View.GONE
+                          row.text=(if(opened) "▼ " else "▶ ")+name+"  ("+count+")"
+                          if(opened && children.childCount==0) {
+                              when(value) {
+                                  is JSONObject -> {
+                                      val iterator=value.keys()
+                                      while(iterator.hasNext() && rendered<10000) {
+                                          val key=iterator.next()
+                                          addNode(children,key,value.opt(key),depth+1)
+                                      }
+                                  }
+                                  is org.json.JSONArray -> for(i in 0 until minOf(value.length(),10000-rendered)) addNode(children,"[$i]",value.opt(i),depth+1)
+                              }
+                              if(rendered>=10000) children.addView(TextView(this).apply { text="… limite d’affichage atteinte"; setTextColor(Color.LTGRAY); setPadding(dp(12),dp(8),dp(8),dp(8)) })
+                          }
+                      }
+                  }
+                  addNode(content,"racine",rootValue,0)
+                  if(truncated) content.addView(TextView(this).apply { text="Aperçu limité : le fichier dépasse 1 Mio."; setTextColor(Color.YELLOW); setPadding(dp(8),dp(10),dp(8),dp(8)) })
+                  AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Fermer",null).show()
+              }
+          
               private fun parseSfo(bytes:ByteArray):String? {
                   fun u16(at:Int):Int {
                       if(at<0 || at+2>bytes.size) return -1

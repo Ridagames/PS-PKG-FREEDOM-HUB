@@ -182,17 +182,82 @@ class PkgInspectorActivity : Activity() {
                     val ufs2Signature = ufsMagicBytes?.size == 4 &&
                         (ByteBuffer.wrap(ufsMagicBytes).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL) == 0x19540119L
                     if (exfatSignature) {
-                        append("FORMAT EXFAT\n")
-                        append("Signature EXFAT détectée à l'offset 0x03.\n")
-                        append("Le conteneur est identifié ; le décodage du volume et de sa table de fichiers reste distinct de l'en-tête.")
+                        val boot = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 512)
+                        append("FORMAT EXFAT\\n")
+                        if (boot == null || boot.size < 512) {
+                            append("Secteur de démarrage incomplet : lecture refusée.")
+                        } else {
+                            fun exU16(p: Int) = ByteBuffer.wrap(boot, p, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+                            fun exU32(p: Int) = ByteBuffer.wrap(boot, p, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                            fun exU64(p: Int) = ByteBuffer.wrap(boot, p, 8).order(ByteOrder.LITTLE_ENDIAN).long.toULong()
+                            val sectorShift = boot[108].toInt() and 255
+                            val clusterShift = boot[109].toInt() and 255
+                            val sectorSize = if (sectorShift in 9..12) 1L shl sectorShift else 0L
+                            val clusterSize = if (sectorSize > 0L && clusterShift <= 25 && sectorShift + clusterShift <= 25) sectorSize shl clusterShift else 0L
+                            val volumeLength = exU64(72)
+                            val fatOffset = exU32(80)
+                            val fatLength = exU32(84)
+                            val heapOffset = exU32(88)
+                            val clusterCount = exU32(92)
+                            val rootCluster = exU32(96)
+                            append("OEM ID : ").append(boot.copyOfRange(3, 11).toString(Charsets.US_ASCII)).append('\\n')
+                            append("Partition offset : ").append(exU64(64)).append(" secteurs\\n")
+                            append("Volume length : ").append(volumeLength).append(" secteurs\\n")
+                            append("FAT offset / longueur : ").append(fatOffset).append(" / ").append(fatLength).append(" secteurs\\n")
+                            append("Cluster heap offset : ").append(heapOffset).append(" secteurs\\n")
+                            append("Nombre de clusters : ").append(clusterCount).append('\\n')
+                            append("Cluster racine : ").append(rootCluster).append('\\n')
+                            append("Secteur : ").append(if (sectorSize > 0L) "$sectorSize octets" else "shift invalide").append('\\n')
+                            append("Cluster : ").append(if (clusterSize > 0L) "$clusterSize octets" else "shift invalide").append('\\n')
+                            append("Révision : 0x").append(exU16(104).toString(16).uppercase()).append('\\n')
+                            append("Flags volume : 0x").append(exU16(106).toString(16).uppercase()).append('\\n')
+                            append("FATs : ").append(boot[110].toInt() and 255).append('\\n')
+                            append("Contrôle géométrie : ").append(when {
+                                sectorSize == 0L || clusterSize == 0L -> "shifts invalides"
+                                clusterCount < 2L || rootCluster < 2L || rootCluster >= clusterCount + 2L -> "compteurs/cluster racine invalides"
+                                else -> "champs de base cohérents"
+                            })
+                            append("\\nNote : si le volume commence dans une partition, son secteur de démarrage peut être décalé ; l'indexeur natif reste la référence pour l'arborescence.")
+                        }
                     } else if (pfsSignature) {
-                        append("FORMAT PFS PS5\n")
-                        append("Signature PFS détectée à l'offset 0x08 (magic 20130315).\n")
-                        append("Image PFS reconnue ; aucune structure interne n'est interprétée ici sans son lecteur dédié.")
+                        val pfs = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 0x48)
+                        append("FORMAT PFS PS5\\n")
+                        if (pfs == null || pfs.size < 0x48) append("Superblock incomplet.")
+                        else {
+                            fun pfsU16(p: Int) = ByteBuffer.wrap(pfs, p, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+                            fun pfsU32(p: Int) = ByteBuffer.wrap(pfs, p, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                            fun pfsU64(p: Int) = ByteBuffer.wrap(pfs, p, 8).order(ByteOrder.LITTLE_ENDIAN).long.toULong()
+                            val version = pfsU64(0)
+                            val blockSize = pfsU32(0x20)
+                            val inodeCount = pfsU64(0x30)
+                            val inodeBlocks = pfsU64(0x40)
+                            append("Version : ").append(version).append('\\n')
+                            append("Magic : ").append(pfsU64(8)).append(" (20130315 attendu)\\n")
+                            append("Mode : 0x").append(pfsU16(0x1C).toString(16).uppercase()).append('\\n')
+                            append("Taille bloc : ").append(blockSize).append(" octets\\n")
+                            append("Nombre d'inodes : ").append(inodeCount).append('\\n')
+                            append("Blocs table inodes : ").append(inodeBlocks).append('\\n')
+                            append("Contrôle PFS : ").append(if (version in 1uL..2uL && blockSize in 0x1000L..0x400000L && blockSize and (blockSize - 1L) == 0L && inodeCount > 0uL) "structure de base plausible" else "champs invalides ou format non pris en charge")
+                            val mode = pfsU16(0x1C)
+                            if ((mode and 0x1) != 0 || (mode and 0x2) != 0 || (mode and 0x4) != 0) append("\\nAttention : signature/encryption ou inodes 64 bits ; ce lecteur PFS simple peut refuser l'image.")
+                        }
                     } else if (ufs2Signature) {
-                        append("FORMAT UFS2\n")
-                        append("Magic UFS2 détectée à l'offset 0x1055C.\n")
-                        append("Système de fichiers reconnu ; le décodage du superblock et des extents reste séparé.")
+                        val sb = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0x10000L, 0x560)
+                        append("FORMAT FFPKG / UFS2\\n")
+                        if (sb == null || sb.size < 0x560) append("Superblock UFS2 incomplet à 0x10000.")
+                        else {
+                            fun ufsU32(p: Int) = ByteBuffer.wrap(sb, p, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                            fun ufsU64(p: Int) = ByteBuffer.wrap(sb, p, 8).order(ByteOrder.LITTLE_ENDIAN).long.toULong()
+                            append("Magic UFS2 : 0x").append(ufsU32(1372).toString(16).uppercase()).append('\\n')
+                            append("Taille filesystem : ").append(ufsU64(1080)).append(" blocs\\n")
+                            append("Inode table start : ").append(ufsU32(16)).append('\\n')
+                            append("Nombre de groupes : ").append(ufsU32(44)).append('\\n')
+                            append("Taille bloc : ").append(ufsU32(48)).append(" octets\\n")
+                            append("Taille fragment : ").append(ufsU32(52)).append(" octets\\n")
+                            append("Inodes par groupe : ").append(ufsU32(184)).append('\\n')
+                            append("Fragments par groupe : ").append(ufsU32(188)).append('\\n')
+                            append("Contrôle UFS2 : ").append(if (ufsU32(1372) == 0x19540119L && ufsU32(48) in 512L..1048576L && ufsU32(52) in 512L..1048576L) "magic et tailles plausibles" else "superblock suspect ou incomplet")
+                        }
                     } else if (magic == "\u007fFIH" && header.size >= 0x60) {
                         fun u64(offset: Int): ULong = ByteBuffer.wrap(header, offset, 8)
                             .order(ByteOrder.LITTLE_ENDIAN).long.toULong()
@@ -323,6 +388,7 @@ class PkgInspectorActivity : Activity() {
                                                 0x2000L to "param.json", 0x2010L to "playgo-hash-table.dat",
                                                 0x2011L to "playgo-ficm.dat"
                                             )
+                                            val packageSourceLength = inspection?.sourceBytes ?: 0L
                                             append("\n\nTABLE DES ENTRÉES CNT (").append(rows.size).append(")")
                                             rows.forEach { row ->
                                                 val name = names?.let { bytes ->
@@ -355,7 +421,6 @@ class PkgInspectorActivity : Activity() {
                                                 })
                                                 append("\n  Chiffrée : ").append(if (encrypted) "Oui" else "Non")
                                             }
-                                            val packageSourceLength = inspection?.sourceBytes ?: 0L
                                             val cntAvailable = if (packageSourceLength >= cntBase) packageSourceLength - cntBase else 0L
                                             val cntLogicalEnd = rows.fold(0x5A0L) { maximum, row ->
                                                 val end = row.dataOffset + row.dataSize

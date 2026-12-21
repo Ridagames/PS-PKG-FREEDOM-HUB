@@ -1,9 +1,5 @@
 package com.venice.pkgmerger
 
-// Limite de lecture pour les jaquettes : l'aperçu ne doit jamais scanner
-// l'intégralité d'un PKG volumineux.
-private const val MAX_PKG_ICON_SCAN_BYTES = 64L * 1024L * 1024L
-
 import android.Manifest
 import android.annotation.SuppressLint
 import android.animation.ValueAnimator
@@ -2231,16 +2227,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                     return true
                 }
 
-                // Une jaquette se trouve dans les métadonnées du PKG. Ne jamais
-                // parcourir des dizaines de Go pour la chercher : le chargement est
-                // asynchrone et limité à une fenêtre bornée.
-                var scannedBytes = 0L
-                while (scannedBytes < MAX_PKG_ICON_SCAN_BYTES) {
-                    val requestSize = minOf(buffer.size.toLong(), MAX_PKG_ICON_SCAN_BYTES - scannedBytes).toInt()
-                    val n = input.read(buffer, 0, requestSize)
+                while (true) {
+                    val n = input.read(buffer)
                     if (n < 0) break
                     if (n == 0) continue
-                    scannedBytes += n
 
                     for (i in 0 until n) {
                         val value = buffer[i]

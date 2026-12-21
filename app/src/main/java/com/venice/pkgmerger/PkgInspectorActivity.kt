@@ -353,6 +353,27 @@ class PkgInspectorActivity : Activity() {
                                                 })
                                                 append("\n  Chiffrée : ").append(if (encrypted) "Oui" else "Non")
                                             }
+                                            val cntLogicalEnd = rows.fold(0x5A0L) { maximum, row ->
+                                                val end = row.dataOffset + row.dataSize
+                                                if (end >= row.dataOffset && end <= Long.MAX_VALUE) maxOf(maximum, end) else maximum
+                                            }
+                                            val cntAlignedSize = if (cntLogicalEnd <= Long.MAX_VALUE - 0xFFFFL)
+                                                (cntLogicalEnd + 0xFFFFL) and -0x10000L else -1L
+                                            val cntSegmentEnd = if (cntAlignedSize >= 0L && cntBase <= Long.MAX_VALUE - cntAlignedSize)
+                                                cntBase + cntAlignedSize else -1L
+                                            append("\n\nSEGMENTS DU PACKAGE PS5")
+                                            append("\nCNT logique : offset 0x").append(cntBase.toString(16).uppercase())
+                                                .append(" • taille 0x").append(cntLogicalEnd.toString(16).uppercase())
+                                            if (cntAlignedSize >= 0L) {
+                                                append("\nCNT aligné (0x10000) : taille 0x").append(cntAlignedSize.toString(16).uppercase())
+                                                append("\nFin CNT : 0x").append(cntSegmentEnd.toString(16).uppercase())
+                                                append("\nSegment SI : ").append(if (cntSegmentEnd in 0..sourceLength) {
+                                                    "offset 0x" + cntSegmentEnd.toString(16).uppercase() +
+                                                        " • taille " + (sourceLength - cntSegmentEnd) + " octets"
+                                                } else "limites non valides")
+                                            } else {
+                                                append("\nTaille CNT alignée : dépassement numérique, calcul refusé.")
+                                            }
                                         } else append("\n\nTable d'entrées CNT incomplète ou illisible.")
                                     } else append("\n\nTable d'entrées hors limites ou trop volumineuse : lecture refusée.")
                                 }

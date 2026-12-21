@@ -1519,6 +1519,9 @@ jobs:
                   if (intent.getBooleanExtra("open_converter", false)) {
                       ui.post { stopMainMediaForConverter(); showConverterScreen(); intent.removeExtra("open_converter") }
                   }
+                  if (intent.getBooleanExtra("open_about", false)) {
+                      ui.post { toast("PS PKG Freedom Hub v2.2.0"); intent.removeExtra("open_about") }
+                  }
               }
           
               override fun onPause() {
@@ -3712,21 +3715,22 @@ jobs:
                   val p=themeColors()
                   metadata.setTextColor(p.fourth)
               }
+              private fun menuText(fr:String,en:String,es:String,pt:String,de:String):String = when(currentLang){"en"->en;"es"->es;"pt"->pt;"de"->de;else->fr}
               private fun showInspectorMenu() {
                   val p=themeColors()
                   val includeUniverse=BuildConfig.FLAVOR!="lite"
                   HubSharedMenu.show(
                       activity=this,cardColor=p.card,borderColor=p.border,primaryColor=p.third,
                       labels=HubSharedMenu.Labels(
-                          title="⚙️ "+if(currentLang=="en") "OPTIONS & MENU" else "OPTIONS & MENU",
-                          mode=if(currentLang=="en") "📂 Merger / Splitter" else "📂 Fusion / Splitter",
-                          converter=if(currentLang=="en") "🔄 Converter" else "🔄 Convertisseur",
+                          title="⚙️ "+menuText("OPTIONS & MENU","OPTIONS & MENU","OPCIONES Y MENÚ","OPÇÕES E MENU","OPTIONEN & MENÜ"),
+                          mode=menuText("📂 Fusion / Splitter","📂 Merger / Splitter","📂 Fusión / Divisor","📂 Fusão / Divisor","📂 Zusammenfügen / Teilen"),
+                          converter=menuText("🔄 Convertisseur","🔄 Converter","🔄 Convertidor","🔄 Conversor","🔄 Konverter"),
                           inspector="🔍 Pkg Inspector",
-                          universe=if(currentLang=="en") "🎨 Change Universe" else "🎨 Changer d'Univers",
-                          language=if(currentLang=="en") "🌐 Change Language" else "🌐 Changer la Langue",
-                          updates=if(currentLang=="en") "🔄 Check for updates" else "🔄 Vérifier les mises à jour",
-                          bug=if(currentLang=="en") "🐞 Report a bug" else "🐞 Signaler un bug",
-                          about=if(currentLang=="en") "ℹ️ About" else "ℹ️ À propos"
+                          universe=menuText("🎨 Changer d'Univers","🎨 Change Universe","🎨 Cambiar universo","🎨 Mudar universo","🎨 Universum ändern"),
+                          language=menuText("🌐 Changer la Langue","🌐 Change Language","🌐 Cambiar idioma","🌐 Mudar idioma","🌐 Sprache ändern"),
+                          updates=menuText("🔄 Vérifier les mises à jour","🔄 Check for updates","🔄 Buscar actualizaciones","🔄 Verificar atualizações","🔄 Nach Updates suchen"),
+                          bug=menuText("🐞 Signaler un bug","🐞 Report a bug","🐞 Informar de un error","🐞 Reportar um erro","🐞 Fehler melden"),
+                          about=menuText("ℹ️ À propos","ℹ️ About","ℹ️ Acerca de","ℹ️ Sobre","ℹ️ Über")
                       ),
                       includeUniverse=includeUniverse,
                       onMode={ openMainHub("open_main_menu") },
@@ -3736,7 +3740,7 @@ jobs:
                       onLanguage={ chooseInspectorLanguage() },
                       onUpdates={ openMainHub("open_update_check") },
                       onBug={ openMainHub("open_bug_report") },
-                      onAbout={ openMainHub("open_main_menu") }
+                      onAbout={ openMainHub("open_about") }
                   )
               }
               private fun openMainHub(action:String) {

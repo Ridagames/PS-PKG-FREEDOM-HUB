@@ -19,8 +19,10 @@ internal object PkgInspector {
         val size: Long
     )
 
+    // Le Content ID complet peut contenir le préfixe éditeur/région et le suffixe _00-...
+    // On garde séparément l'identifiant produit pour détecter la console.
     private val idPattern = Regex(
-        """(?:([A-Z]{2}\d{4})-)?((?:CUSA|CUSX|PPSA|PPSH|PPSM|PPSL|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5})""",
+        """(?:([A-Z]{2}\d{4})-)?((?:CUSA|CUSX|PPSA|PPSH|PPSM|PPSL|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|BCJS|BLKS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5})(?:_([A-Z0-9-]{1,32}))?""",
         RegexOption.IGNORE_CASE
     )
 
@@ -72,38 +74,42 @@ internal object PkgInspector {
                 )
                 if (!magic) return@use Info(false, "Invalide", "", "Inconnue", totalSize)
 
-                // Le Content ID se trouve dans l'en-tête PKG (offset 0x30). Le scan limité
-                // de l'en-tête élargie sert de secours aux variantes qui déplacent ce champ.
-                val fixedId = if (read > 0x30) {
-                    String(header, 0x30, minOf(0x50, read - 0x30), Charsets.ISO_8859_1)
-                } else ""
+                // Cherche dans tout l'en-tête (4 Ko maximum) : l'offset du Content ID
+                // varie selon les familles de PKG. Le champ fixe n'est qu'un secours.
                 val text = String(header, 0, read, Charsets.ISO_8859_1)
-                val match = idPattern.find(fixedId) ?: idPattern.find(text)
-                val contentId = match?.groupValues?.getOrNull(2)?.uppercase(Locale.ROOT).orEmpty()
-                val regionPrefix = match?.groupValues?.getOrNull(1)?.uppercase(Locale.ROOT).orEmpty()
+                val fixedId = if (read > 0x30) {
+                    String(header, 0x30, minOf(0x80, read - 0x30), Charsets.ISO_8859_1)
+                } else ""
+                val match = idPattern.find(text) ?: idPattern.find(fixedId)
+                val productId = match?.groupValues?.getOrNull(2)?.uppercase(Locale.ROOT).orEmpty()
+                // Ne pas tronquer le Content ID : conserver aussi le préfixe éditeur
+                // et le suffixe de licence lorsqu'ils sont présents.
+                val contentId = match?.value?.uppercase(Locale.ROOT).orEmpty()
+                // Le préfixe est par exemple UP0001 ou EP0001 : la région est ses 2 premières lettres.
+                val regionPrefix = match?.groupValues?.getOrNull(1)?.take(2)?.uppercase(Locale.ROOT).orEmpty()
 
                 val platform = when {
-                    contentId.startsWith("PPSA") || contentId.startsWith("PPSH") ||
-                        contentId.startsWith("PPSM") || contentId.startsWith("PPSL") -> "PS5"
-                    contentId.startsWith("CUSA") || contentId.startsWith("CUSX") ||
-                        contentId.startsWith("LAPY") -> "PS4"
-                    contentId.startsWith("BLES") || contentId.startsWith("BLUS") ||
-                        contentId.startsWith("BLJM") || contentId.startsWith("BLAS") ||
-                        contentId.startsWith("BCES") || contentId.startsWith("BCUS") ||
-                        contentId.startsWith("NPEA") || contentId.startsWith("NPEB") ||
-                        contentId.startsWith("NPEJ") || contentId.startsWith("NPJA") ||
-                        contentId.startsWith("NPUB") || contentId.startsWith("NPUA") -> "PS3"
+                    productId.startsWith("PPSA") || productId.startsWith("PPSH") ||
+                        productId.startsWith("PPSM") || productId.startsWith("PPSL") -> "PS5"
+                    productId.startsWith("CUSA") || productId.startsWith("CUSX") ||
+                        productId.startsWith("LAPY") -> "PS4"
+                    productId.startsWith("BLES") || productId.startsWith("BLUS") ||
+                        productId.startsWith("BLJM") || productId.startsWith("BLAS") ||
+                        productId.startsWith("BCES") || productId.startsWith("BCUS") ||
+                        productId.startsWith("NPEA") || productId.startsWith("NPEB") ||
+                        productId.startsWith("NPEJ") || productId.startsWith("NPJA") ||
+                        productId.startsWith("NPUB") || productId.startsWith("NPUA") -> "PS3"
                     else -> "Inconnue"
                 }
 
                 val region = when {
-                    contentId.startsWith("BLES") || contentId.startsWith("BCES") ||
-                        contentId.startsWith("NPEA") || contentId.startsWith("NPEB") -> "Europe"
-                    contentId.startsWith("BLUS") || contentId.startsWith("BCUS") ||
-                        contentId.startsWith("NPUB") -> "États-Unis"
-                    contentId.startsWith("BLJM") || contentId.startsWith("NPJA") ||
-                        contentId.startsWith("NPEJ") -> "Japon"
-                    contentId.startsWith("BLAS") || contentId.startsWith("NPUA") -> "Asie"
+                    productId.startsWith("BLES") || productId.startsWith("BCES") ||
+                        productId.startsWith("NPEA") || productId.startsWith("NPEB") -> "Europe"
+                    productId.startsWith("BLUS") || productId.startsWith("BCUS") ||
+                        productId.startsWith("NPUB") -> "États-Unis"
+                    productId.startsWith("BLJM") || productId.startsWith("NPJA") ||
+                        productId.startsWith("NPEJ") -> "Japon"
+                    productId.startsWith("BLAS") || productId.startsWith("NPUA") -> "Asie"
                     regionPrefix in setOf("EP", "BP", "EU") -> "Europe"
                     regionPrefix in setOf("UP", "US") -> "États-Unis"
                     regionPrefix == "HP" -> "Asie"

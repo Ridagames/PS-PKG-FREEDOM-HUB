@@ -29,9 +29,7 @@ internal object PkgInspector {
         val descriptorSize = try {
             resolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 val statSize = Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
-                if (statSize > 0L) statSize
-                else runCatching { Os.lseek(pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_END) }
-                    .getOrDefault(0L).coerceAtLeast(0L)
+                statSize
             } ?: 0L
         } catch (_: Exception) { 0L }
         if (descriptorSize > 0L) return descriptorSize
@@ -52,9 +50,10 @@ internal object PkgInspector {
             resolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 val fd = pfd.fileDescriptor
                 val stat = Os.fstat(fd)
-                val totalSize = stat.st_size.coerceAtLeast(0L).takeIf { it > 0L }
-                    ?: runCatching { Os.lseek(fd, 0L, android.system.OsConstants.SEEK_END) }.getOrDefault(0L).coerceAtLeast(0L)
-                        .takeIf { it > 0L } ?: size(context, uri)
+                // Ne jamais faire SEEK_END sur un descripteur SAF : certains fournisseurs
+                // matérialisent ou parcourent le fichier entier (plusieurs dizaines de Go).
+                // fstat + métadonnées SAF suffisent ; une taille inconnue reste à 0.
+                val totalSize = stat.st_size.coerceAtLeast(0L).takeIf { it > 0L } ?: size(context, uri)
                 if (totalSize in 1L..127L) return@use Info(false, "Inconnu", "", "Inconnue", totalSize)
 
                 val header = ByteArray(0x1000)

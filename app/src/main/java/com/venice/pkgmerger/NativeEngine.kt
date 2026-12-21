@@ -11,7 +11,7 @@ internal object NativeEngine {
 
     external fun inspect(sourcePath: String): String
 
-    external fun inspectRemote(sourcePath: String, adapter: SafSourceAdapter): String
+    external fun inspectRemote(sourcePath: String, adapter: Any): String
 
     external fun extractCover(sourcePath: String, adapter: SafSourceAdapter): String
 

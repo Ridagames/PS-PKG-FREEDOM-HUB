@@ -177,9 +177,11 @@ class PkgInspectorActivity : Activity() {
                     if (magic == "\u007fFIH" && header.size >= 0x60) {
                         fun u64(offset: Int): ULong = ByteBuffer.wrap(header, offset, 8)
                             .order(ByteOrder.LITTLE_ENDIAN).long.toULong()
+                        val signed = header[0x05].toInt() and 255
+                        val cntOffset = u64(0x58)
                         append("FORMAT PS5 FIH\n")
-                        append("Signed byte : 0x").append("%02X".format(header[0x05].toInt() and 255)).append('\n')
-                        append("Type : ").append(when (header[0x05].toInt() and 255) {
+                        append("Signed byte : 0x").append("%02X".format(signed)).append('\n')
+                        append("Type : ").append(when (signed) {
                             0x00 -> "Finalized Debug"
                             0x80 -> "Finalized Retail"
                             else -> "Inconnu"
@@ -190,29 +192,18 @@ class PkgInspectorActivity : Activity() {
                         append("PFS image offset : 0x").append(u64(0x10).toString(16).uppercase()).append('\n')
                         append("PFS image size : 0x").append(u64(0x18).toString(16).uppercase()).append('\n')
                         append("PFS superblock offset : 0x").append(u64(0x20).toString(16).uppercase()).append('\n')
-                        val cntOffset = u64(0x58)
                         append("Embedded CNT offset : 0x").append(cntOffset.toString(16).uppercase()).append('\n')
-                        append("\nLes offsets sont lus directement dans l'en-tête FIH, sans extraction.")
                         if (cntOffset > 0uL && cntOffset <= Long.MAX_VALUE.toULong()) {
-                            append("\n\nEN-TÊTE CNT EMBARQUÉ (0x5A0 octets)")
+                            append("\nEN-TÊTE CNT EMBARQUÉ (0x5A0 octets)")
                             val cnt = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, cntOffset.toLong(), 0x5A0)
-                            if (cnt == null || cnt.size < 4) {
-                                append("\nLecture CNT impossible ou hors limites.")
+                            if (cnt == null || cnt.size < 0x5A0) {
+                                append("\nLecture CNT impossible, incomplète ou hors limites.")
                             } else {
                                 val cntMagic = cnt.copyOfRange(0, 4).toString(Charsets.US_ASCII)
                                 append("\nSignature CNT : ").append(cntMagic)
-                                if (cntMagic != "\u007fCNT") append("\n⚠ Signature inattendue : aucune interprétation des champs CNT.")
-                                append("\nDonnées brutes :")
-                                var pos = 0
-                                while (pos < cnt.size) {
-                                    val end = minOf(pos + 16, cnt.size)
-                                    append("\n%04X".format(pos)).append("  ")
-                                    for (j in pos until end) append("%02X ".format(cnt[j].toInt() and 255))
-                                    pos = end
-                                }
-                            }
-                        }
-                                if (cntMagic == "\u007fCNT" && cnt.size >= 0x5A0) {
+                                if (cntMagic != "\u007fCNT") {
+                                    append("\n⚠ Signature inattendue : aucune interprétation CNT appliquée.")
+                                } else {
                                     fun beU16(p: Int) = ByteBuffer.wrap(cnt, p, 2).order(ByteOrder.BIG_ENDIAN).short.toInt() and 0xFFFF
                                     fun beU32(p: Int) = ByteBuffer.wrap(cnt, p, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
                                     fun beU64(p: Int) = ByteBuffer.wrap(cnt, p, 8).order(ByteOrder.BIG_ENDIAN).long.toULong()
@@ -234,8 +225,8 @@ class PkgInspectorActivity : Activity() {
                                     append("\nContent type : 0x").append(beU32(0x74).toString(16).uppercase())
                                     append("\nContent flags : 0x").append(beU32(0x78).toString(16).uppercase())
                                     val tableLength = count * 0x20L
-                                    if (count in 1..0x10000 && tableOffset >= 0x5A0 && tableLength <= 4L * 1024 * 1024 &&
-                                        tableOffset + tableLength <= Long.MAX_VALUE.toULong()) {
+                                    if (count >= 1L && count <= 0x10000L && tableOffset >= 0x5A0L &&
+                                        tableLength <= 4L * 1024 * 1024 && tableOffset + tableLength <= Long.MAX_VALUE) {
                                         val table = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
                                             cntOffset.toLong() + tableOffset, tableLength.toInt())
                                         if (table != null && table.size.toLong() == tableLength) {
@@ -247,14 +238,15 @@ class PkgInspectorActivity : Activity() {
                                                 rows.add(CntEntryRow(field(0), field(4), field(8), field(12), field(16), field(20)))
                                             }
                                             val namesEntry = rows.firstOrNull { it.id == 0x200L }
-                                            val names = if (namesEntry != null && namesEntry.dataSize in 1..(4L * 1024 * 1024))
+                                            val names = if (namesEntry != null && namesEntry.dataSize >= 1L &&
+                                                namesEntry.dataSize <= 4L * 1024 * 1024 && namesEntry.dataOffset <= Long.MAX_VALUE - cntOffset.toLong()) {
                                                 DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
                                                     cntOffset.toLong() + namesEntry.dataOffset, namesEntry.dataSize.toInt())
-                                            else null
+                                            } else null
                                             append("\n\nTABLE DES ENTRÉES CNT (").append(rows.size).append(")")
                                             rows.forEach { row ->
                                                 val name = names?.let { bytes ->
-                                                    if (row.nameOffset < bytes.size && row.nameOffset <= Int.MAX_VALUE.toLong()) {
+                                                    if (row.nameOffset < bytes.size.toLong() && row.nameOffset <= Int.MAX_VALUE.toLong()) {
                                                         val begin = row.nameOffset.toInt()
                                                         val finish = (begin until bytes.size).firstOrNull { bytes[it].toInt() == 0 } ?: bytes.size
                                                         if (finish > begin) bytes.copyOfRange(begin, finish).toString(Charsets.UTF_8) else ""
@@ -272,7 +264,16 @@ class PkgInspectorActivity : Activity() {
                                         } else append("\n\nTable d'entrées CNT incomplète ou illisible.")
                                     } else append("\n\nTable d'entrées hors limites ou trop volumineuse : lecture refusée.")
                                 }
-
+                                append("\n\nEn-tête CNT brut :")
+                                var pos = 0
+                                while (pos < cnt.size) {
+                                    val limit = minOf(pos + 16, cnt.size)
+                                    append("\n%04X".format(pos)).append("  ")
+                                    for (j in pos until limit) append("%02X ".format(cnt[j].toInt() and 255))
+                                    pos = limit
+                                }
+                            }
+                        } else append("\n\nOffset CNT invalide : lecture refusée.")
                     } else {
                         append("En-tête brut (premiers 128 octets)\n")
                         val limit = minOf(header.size, 128)

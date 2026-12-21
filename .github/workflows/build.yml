@@ -3478,6 +3478,9 @@ jobs:
               private var selectedExtension: String = "pkg"
               private val expanded = mutableSetOf<String>()
               private var filter = ""
+    private var indexedActivities:List<DumpForgeFile> = emptyList()
+    private var indexedExecutables:List<DumpForgeFile> = emptyList()
+    private var indexedTrophies:List<DumpForgeFile> = emptyList()
               private data class TreeEntry(val path:String,val directory:Boolean,val size:Long)
               private var treeEntries:List<TreeEntry> = emptyList()
               private var childrenByParent:Map<String,List<TreeEntry>> = emptyMap()
@@ -3491,6 +3494,11 @@ jobs:
                   metadata = TextView(this).apply { text="Sélectionne un package pour afficher ses informations."; textSize=12f; setTextColor(Color.LTGRAY); setPadding(dp(10),dp(10),dp(10),dp(10)); setBackgroundColor(Color.rgb(30,41,59)) }
                   root.addView(metadata, LinearLayout.LayoutParams(-1,-2))
                   root.addView(Button(this).apply { text="🖼 Artwork / Jaquette"; setOnClickListener { showArtwork() } },LinearLayout.LayoutParams(-1,dp(42)))
+                  val categories=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+                  categories.addView(Button(this).apply { text="🏆 Trophées"; setOnClickListener { showCategoryFiles("Trophées",indexedTrophies) } },LinearLayout.LayoutParams(0,dp(42),1f))
+                  categories.addView(Button(this).apply { text="🎮 Activités"; setOnClickListener { showCategoryFiles("Activités",indexedActivities) } },LinearLayout.LayoutParams(0,dp(42),1f))
+                  categories.addView(Button(this).apply { text="⚙ Exécutables"; setOnClickListener { showCategoryFiles("Exécutables",indexedExecutables) } },LinearLayout.LayoutParams(0,dp(42),1f))
+                  root.addView(categories,LinearLayout.LayoutParams(-1,dp(46)))
                   val search = EditText(this).apply { hint="Rechercher un fichier ou dossier…"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); addTextChangedListener(object: android.text.TextWatcher { override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}; override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){ filter=s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty(); renderTree() }; override fun afterTextChanged(s:android.text.Editable?){} }) }
                   root.addView(search, LinearLayout.LayoutParams(-1,dp(48)))
                   val scroll = ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
@@ -3527,6 +3535,9 @@ jobs:
                           if(isFinishing || isDestroyed) return@runOnUiThread
                           if(result==null) { metadata.text="Inspection impossible : package chiffré, illisible ou non pris en charge."; return@runOnUiThread }
                           inspection=result
+                          indexedTrophies=result.files.filter { isTrophyFile(it.path) }
+                          indexedActivities=result.files.filter { isActivityFile(it.path) }
+                          indexedExecutables=result.files.filter { isExecutableFile(it.path) }
                           treeEntries=index?.first.orEmpty()
                           childrenByParent=index?.second.orEmpty()
                           expanded.clear()
@@ -3603,7 +3614,35 @@ jobs:
                   }
               }
           
-              private fun showArtwork() {
+                  private fun isTrophyFile(path:String):Boolean {
+        val p=path.lowercase(Locale.ROOT)
+        return p.contains("trophy") || p.endsWith(".trp") || p.endsWith(".ucp")
+    }
+
+    private fun isActivityFile(path:String):Boolean {
+        val p=path.lowercase(Locale.ROOT)
+        return p.contains("/activity/") || p.contains("/activities/") || p.startsWith("activity/") || p.startsWith("activities/")
+    }
+
+    private fun isExecutableFile(path:String):Boolean {
+        val p=path.lowercase(Locale.ROOT)
+        val name=p.substringAfterLast('/')
+        return name=="eboot.bin" || name.endsWith(".self") || name.endsWith(".sprx") || name.endsWith(".prx") || name.endsWith(".elf")
+    }
+
+    private fun showCategoryFiles(title:String, files:List<DumpForgeFile>) {
+        if(files.isEmpty()) {
+            Toast.makeText(this,"Aucun fichier $title détecté dans l’index du package.",Toast.LENGTH_LONG).show()
+            return
+        }
+        val ordered=files.sortedBy { it.path.lowercase(Locale.ROOT) }
+        val labels=ordered.map { it.path.substringAfterLast('/')+"  •  "+humanSize(it.size) }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("$title • ${ordered.size} fichier(s)")
+            .setItems(labels) { _, which -> previewFile(ordered[which].path,ordered[which].size) }
+            .setPositiveButton("Fermer",null).show()
+    }
+
+    private fun showArtwork() {
                   val data=inspection?.coverDataUrl.orEmpty()
                   val encoded=data.substringAfter(',',"")
                   if(encoded.isBlank()) { Toast.makeText(this,"Aucune jaquette disponible dans ce package.",Toast.LENGTH_SHORT).show(); return }

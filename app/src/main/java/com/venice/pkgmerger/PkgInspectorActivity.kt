@@ -783,20 +783,26 @@ class PkgInspectorActivity : Activity() {
                 if(old==null || (isImage0 && !old.rawPath.startsWith("Image0/",true))) byPath[key]=entry
             }
         }
-        val dirs=linkedSetOf<String>()
-        byPath.keys.forEach { path ->
+        // Keep original path casing for directories: byPath keys are lowercase lookup keys only.
+        val dirsByKey=linkedMapOf<String,String>()
+        fun addDirectoryAndParents(path:String) {
+            if(path.isBlank()) return
             val parts=path.split('/')
-            for(i in 1 until parts.size) dirs.add(parts.take(i).joinToString("/"))
+            for(i in 1..parts.size) {
+                val directory=parts.take(i).joinToString("/")
+                dirsByKey.putIfAbsent(directory.lowercase(Locale.ROOT),directory)
+            }
+        }
+        byPath.values.forEach { entry ->
+            val parent=entry.path.substringBeforeLast('/',"")
+            if(parent.isNotBlank()) addDirectoryAndParents(parent)
         }
         data.emptyDirs.forEach { raw ->
             val logical=logicalPath(raw)
-            if(logical.isNotBlank()) {
-                dirs.add(logical)
-                val parts=logical.split('/')
-                for(i in 1 until parts.size) dirs.add(parts.take(i).joinToString("/"))
-            }
+            if(logical.isNotBlank()) addDirectoryAndParents(logical)
         }
-        val entries=(dirs.map { TreeEntry(it,true,0L,it) }+byPath.values).distinctBy { it.path }
+        val entries=(dirsByKey.values.map { TreeEntry(it,true,0L,it) }+byPath.values)
+            .distinctBy { it.path.lowercase(Locale.ROOT) }
         val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) }))
         val grouped=sorted.groupBy { it.path.substringBeforeLast('/',"") }
         return Pair(sorted,grouped)

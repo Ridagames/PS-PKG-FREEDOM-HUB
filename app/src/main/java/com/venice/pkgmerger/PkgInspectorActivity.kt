@@ -266,7 +266,7 @@ class PkgInspectorActivity : Activity() {
                             if(name.isBlank() || offset<0 || size<0 || offset>file.size || size>file.size-offset) { valid=false; break }
                             candidate.add(Triple(name,offset,size))
                         }
-                        if(valid) entries.addAll(candidate)
+                        if(valid && candidate.any { it.first.endsWith(".ESFM",true) || it.first.endsWith(".SFM",true) || it.first.endsWith(".PNG",true) }) entries.addAll(candidate)
                     }
                 }
             }
@@ -419,32 +419,54 @@ class PkgInspectorActivity : Activity() {
         val keyCipher=Cipher.getInstance("AES/ECB/NoPadding")
         keyCipher.init(Cipher.ENCRYPT_MODE,SecretKeySpec(trophyKey,"AES"))
         val quickCipher=Cipher.getInstance("AES/ECB/NoPadding")
-        val iv=blob.copyOfRange(0,16)
-        val firstBlock=blob.copyOfRange(16,32)
         val candidates=if(knownNpid!=null && Regex("^NPWR\\d{5}_\\d{2}$").matches(knownNpid)) sequenceOf(knownNpid)
             else (0 until 100000).asSequence().map { String.format(Locale.ROOT,"NPWR%05d_00",it) }
+        fun unpad(input:ByteArray):ByteArray? {
+            if(input.isEmpty()) return null
+            val padding=input.last().toInt() and 255
+            if(padding !in 1..16 || padding>input.size) return null
+            for(i in input.size-padding until input.size) if((input[i].toInt() and 255)!=padding) return null
+            return input.copyOfRange(0,input.size-padding)
+        }
+        fun validXml(bytes:ByteArray):ByteArray? {
+            var xml=bytes
+            var leading=0
+            while(leading<xml.size && xml[leading]==0.toByte()) leading++
+            if(leading==16) xml=xml.copyOfRange(16,xml.size)
+            val text=xml.copyOfRange(0,minOf(200,xml.size)).toString(Charsets.UTF_8).trimStart()
+            if(!(text.startsWith("<?xml") || text.startsWith("<trophy") || text.startsWith("<!--"))) return null
+            val printable=xml.count { val c=it.toInt() and 255; c in 32..126 || c==9 || c==10 || c==13 }
+            if(printable<xml.size*0.7) return null
+            return xml
+        }
         for(candidate in candidates) {
             val padded=ByteArray(16)
             candidate.toByteArray(Charsets.US_ASCII).copyInto(padded)
             val derived=keyCipher.doFinal(padded)
             quickCipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(derived,"AES"))
-            val decrypted=quickCipher.doFinal(firstBlock)
-            if(((decrypted[0].toInt() xor iv[0].toInt()) and 255)!=0x3C) continue
-            val cipher=Cipher.getInstance("AES/CBC/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(derived,"AES"),IvParameterSpec(iv))
-            val plain=cipher.doFinal(blob.copyOfRange(16,blob.size))
-            if(plain.isEmpty()) continue
-            val padding=plain.last().toInt() and 255
-            if(padding !in 1..16 || padding>plain.size) continue
-            var validPadding=true
-            for(i in plain.size-padding until plain.size) if((plain[i].toInt() and 255)!=padding) { validPadding=false; break }
-            if(!validPadding) continue
-            val xml=plain.copyOfRange(0,plain.size-padding)
-            val head=xml.copyOfRange(0,minOf(200,xml.size)).toString(Charsets.UTF_8).lowercase(Locale.ROOT)
-            if(!head.contains("trophy")) continue
-            val printable=xml.count { val c=it.toInt() and 255; c in 32..126 || c==9 || c==10 || c==13 }
-            if(printable<xml.size*0.7) continue
-            return candidate to xml
+
+            // Loopayeh format: first 16 bytes are the IV; XML follows after CBC decryption.
+            val loopIv=blob.copyOfRange(0,16)
+            val loopFirst=quickCipher.doFinal(blob.copyOfRange(16,32))
+            val loopCandidate=(loopFirst[0].toInt() xor loopIv[0].toInt()) and 255
+            if(loopCandidate==0x3C) {
+                val cipher=Cipher.getInstance("AES/CBC/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(derived,"AES"),IvParameterSpec(loopIv))
+                val plain=unpad(cipher.doFinal(blob.copyOfRange(16,blob.size)))
+                val xml=plain?.let { validXml(it) }
+                if(xml!=null) return candidate to xml
+            }
+
+            // PkgViewer / PS4PKGTool variant: the full ESFM is CBC-encrypted with a zero IV
+            // and decrypts to a 16-byte zero prefix followed by TROP.SFM XML.
+            val first=quickCipher.doFinal(blob.copyOfRange(0,16))
+            if(first.all { it==0.toByte() }) {
+                val cipher=Cipher.getInstance("AES/CBC/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(derived,"AES"),IvParameterSpec(ByteArray(16)))
+                val plain=unpad(cipher.doFinal(blob))
+                val xml=plain?.let { validXml(it) }
+                if(xml!=null) return candidate to xml
+            }
         }
         return null
     }

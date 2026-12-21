@@ -2273,7 +2273,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         val order = order()
         val total = order.sumOf { sizes[it] }
         val info = cachedPkgInfo(uris[order[0]])
-        if (info == null) requestPkgInfo(uris[order[0]])
+        // Diagnostic : inspection PKG désactivée temporairement.
 
         val orderWord = if (reversed) "inversé" else "croissant"
         val partsWord = "partie(s)"
@@ -2294,7 +2294,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             }
 
             val itemInfo = cachedPkgInfo(uris[idx])
-            if (itemInfo == null) requestPkgInfo(uris[idx])
+            // Diagnostic : inspection PKG désactivée temporairement.
             val iconUri = uris[idx]
             val iconKey = iconUri.toString()
             val cachedIcon = synchronized(pkgIconCache) { pkgIconCache[iconKey] } ?: itemInfo.icon

@@ -2347,7 +2347,26 @@ class PkgInspectorActivity : Activity() {
         }
         addNode(content,"racine",rootValue,0)
         if(truncated) content.addView(TextView(this).apply { text="Aperçu limité : le fichier dépasse 1 Mio."; setTextColor(Color.YELLOW); setPadding(dp(8),dp(10),dp(8),dp(8)) })
-        showStyledText(title,json,true)
+        val dialog=Dialog(this)
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
+            val p=themeColors()
+            background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+            addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+        }
+        panel.addView(scroll,LinearLayout.LayoutParams(-1,dp(340)))
+        if(truncated) panel.addView(TextView(this).apply { text="Aperçu limité à 1 Mio."; setTextColor(Color.YELLOW); textSize=11f })
+        val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        actions.addView(hubButton("📋 COPIER JSON","primary",false) {
+            val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cb.setPrimaryClip(android.content.ClipData.newPlainText(title,json))
+            Toast.makeText(this@PkgInspectorActivity,"JSON copié.",Toast.LENGTH_SHORT).show()
+        },LinearLayout.LayoutParams(0,dp(40),1f))
+        actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
+        panel.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
+        dialog.setContentView(panel); dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(24)).coerceAtLeast(dp(280)),dp(460))
     }
 
     private fun parseSfo(bytes:ByteArray):String? {

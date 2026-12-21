@@ -2178,78 +2178,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
     private fun cachedPkgInfo(u: Uri): PkgInfo? = synchronized(pkgInfoCache) { pkgInfoCache[u.toString()] }
 
-    private fun requestPkgInfo(uri: Uri) {
-        val key = uri.toString()
-        val shouldStart = synchronized(pkgInfoCache) {
-            pkgInfoCache.containsKey(key) || !pkgInfoLoading.add(key)
-        }
-        if (shouldStart) return
-        pkgInfoWorker.execute {
-            val info = try { PkgInspector.inspect(applicationContext, uri) } catch (_: Throwable) {
-                PkgInspector.Info(false, "Invalide", "", "Inconnue", 0L)
-            }
-            val result = PkgInfo(if (info.valid) info.platform else "Invalide", info.valid, info.contentId, info.region, null)
-            synchronized(pkgInfoCache) {
-                pkgInfoCache[key] = result
-                pkgInfoLoading.remove(key)
-            }
-            ui.post { if (uris.any { it.toString() == key } && !isFinishing) refresh() }
-        }
-    }
-    private fun requestPkgIcon(uri: Uri, target: ImageView) {
-        val key = uri.toString()
-        var cached: Bitmap? = null
-        var startLoading = false
-        synchronized(pkgIconCache) {
-            cached = pkgIconCache[key]
-            if (cached == null) {
-                val targets = pkgIconTargets.getOrPut(key) { ArrayList() }
-                if (targets.none { it.get() === target }) targets.add(WeakReference(target))
-                startLoading = pkgIconLoading.add(key)
-            }
-        }
-        if (cached != null) {
-            target.setImageBitmap(cached)
-            return
-        }
-        if (!startLoading) return
-        pkgIconWorker.execute {
-            val bitmap = extractPkgIcon(uri)
-            val targets = synchronized(pkgIconCache) {
-                if (bitmap != null) pkgIconCache[key] = bitmap
-                pkgIconLoading.remove(key)
-                pkgIconTargets.remove(key)?.mapNotNull { it.get() } ?: emptyList()
-            }
-            ui.post {
-                if (bitmap != null) {
-                    targets.forEach { imageView ->
-                        if (imageView.parent != null) imageView.setImageBitmap(bitmap)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun extractPkgIcon(u: Uri): Bitmap? {
-        // Même méthode que le convertisseur : lecture de l'entrée précise sce_sys/icon0.png
-        // via l'index PKG de Dump Forge, sans scanner ni copier le fichier complet.
-        val remotePath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.pkg"
-        val adapter = try { SafSourceAdapter(this, u, "__source__/source.pkg") } catch (_: Exception) { return null }
-        val result = try { NativeEngine.extractCover(remotePath, adapter) } catch (_: Exception) { "" } finally { adapter.close() }
-        if (!result.startsWith("OK:")) return null
-        val dataUrl = result.removePrefix("OK:")
-        val comma = dataUrl.indexOf(',')
-        if (!dataUrl.startsWith("data:image/png;base64,") || comma < 0) return null
-        return try {
-            val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 || bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L) return null
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-        } catch (_: Exception) { null }
-    }
+    // Diagnostic gros PKG : inspection et extraction de jaquette désactivées.
+    // Les emplacements UI restent présents ; aucun accès PKG n'est lancé ici.
 
     private fun refresh() {
         if (!::listContainer.isInitialized) return
@@ -2276,8 +2206,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
         val order = order()
         val total = order.sumOf { sizes[it] }
-        val info = cachedPkgInfo(uris[order[0]])
-        // Diagnostic : inspection PKG désactivée temporairement.
+        // Diagnostic gros PKG : aucune inspection de métadonnées pendant la sélection.
 
         val orderWord = if (reversed) "inversé" else "croissant"
         val partsWord = "partie(s)"
@@ -2298,12 +2227,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 }
             }
 
-            val itemInfo = cachedPkgInfo(uris[idx])
-            // Diagnostic : inspection PKG désactivée temporairement.
-            val iconUri = uris[idx]
-            val iconKey = iconUri.toString()
-            // Diagnostic : aucune jaquette PKG ne doit être chargée ni affichée.
-            val cachedIcon: Bitmap? = null
+            // Jaquette désactivée pour ce diagnostic : l'emplacement visuel reste disponible.
             val cover = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = GradientDrawable().apply {
@@ -2312,10 +2236,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 }
                 clipToOutline = true
                 outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-                if (cachedIcon != null) setImageBitmap(cachedIcon)
+                setImageDrawable(null)
             }
-            cover.visibility = View.GONE
-            row.addView(cover, LinearLayout.LayoutParams(0, dp(54)))
+            row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
             // Diagnostic : extraction de jaquette désactivée temporairement.
             val itemText = TextView(this).apply {
                 val platform = ""
@@ -2348,37 +2271,15 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             listContainer.addView(row, marginLp)
         }
 
-        if (false) {
-            pkgIconView.setImageDrawable(null)
-            pkgIconFrame.visibility = View.VISIBLE
-            // Diagnostic : extraction de jaquette désactivée temporairement.
-            pkgIconGlowAnimator?.cancel()
-            pkgIconGlowAnimator = ValueAnimator.ofArgb(Color.parseColor(cfg.border), Color.WHITE).apply {
-                duration = 950L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
-                addUpdateListener { animator ->
-                    (pkgIconFrame.background as? GradientDrawable)?.setStroke(dp(2), animator.animatedValue as Int)
-                    pkgIconFrame.invalidate()
-                }
-                start()
-            }
-        } else {
-            pkgIconGlowAnimator?.cancel()
-            pkgIconGlowAnimator = null
-            pkgIconView.setImageDrawable(null)
-            pkgIconFrame.visibility = View.GONE
-        }
+        // Cadre de jaquette conservé, extraction désactivée.
+        pkgIconGlowAnimator?.cancel()
+        pkgIconGlowAnimator = null
+        pkgIconView.setImageDrawable(null)
+        pkgIconFrame.visibility = View.VISIBLE
 
-        checkView.text = when {
-            info == null -> "Analyse du PKG…"
-            info.valid -> buildString {
-                append("► PKG ").append(info.console).append(" DETECTED\n")
-                if (info.contentId.isNotEmpty()) append("• CID: ").append(info.contentId).append("\n")
-                append("• REGION: ").append(info.region)
-            }
-            else -> tr("invalid_pkg_header")
-        }
+        // Métadonnées désactivées pour isoler le gel des gros PKG.
+        checkView.text = ""
+
     }
 
     private fun order(): List<Int> {

@@ -3666,6 +3666,7 @@ jobs:
                                       val sectorSize = if (sectorShift in 9..12) 1L shl sectorShift else 0L
                                       val clusterSize = if (sectorSize > 0L && clusterShift <= 25 && sectorShift + clusterShift <= 25) sectorSize shl clusterShift else 0L
                                       val volumeLength = exU64(72)
+                                      val volumeLengthLong = if (volumeLength <= Long.MAX_VALUE.toULong()) volumeLength.toLong() else -1L
                                       val fatOffset = exU32(80)
                                       val fatLength = exU32(84)
                                       val heapOffset = exU32(88)
@@ -3694,9 +3695,9 @@ jobs:
                                           sectorSize == 0L || clusterSize == 0L -> "shifts invalides"
                                           !bootSignatureValid -> "signature de démarrage invalide"
                                           clusterCount < 2L || rootCluster < 2L || rootCluster >= clusterCount + 2L -> "compteurs/cluster racine invalides"
-                                          fatEnd < fatOffset || fatEnd > volumeLength -> "FAT hors volume"
+                                          fatEnd < fatOffset || (volumeLengthLong < 0L || fatEnd > volumeLengthLong) -> "FAT hors volume"
                                           fatCapacityBytes < requiredFatBytes -> "FAT trop petite pour les clusters déclarés"
-                                          heapOffset >= volumeLength -> "cluster heap hors volume"
+                                          (volumeLengthLong < 0L || heapOffset >= volumeLengthLong) -> "cluster heap hors volume"
                                           volumeBytes < 0L -> "taille de volume hors limites numériques"
                                           sourceLengthForProbe > 0L && volumeBytes > sourceLengthForProbe -> "volume déclaré plus grand que le fichier source"
                                           else -> "champs de base cohérents"

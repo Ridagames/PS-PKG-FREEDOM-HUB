@@ -828,6 +828,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         if (intent.getBooleanExtra("open_converter", false)) {
             ui.post { stopMainMediaForConverter(); showConverterScreen(); intent.removeExtra("open_converter") }
         }
+        if (intent.getBooleanExtra("open_about", false)) {
+            ui.post { toast("PS PKG Freedom Hub v2.2.0"); intent.removeExtra("open_about") }
+        }
     }
 
     override fun onPause() {

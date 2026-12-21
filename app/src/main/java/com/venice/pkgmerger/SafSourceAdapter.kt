@@ -30,11 +30,15 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
     fun list(path: String): String = JSONArray().toString()
 
     fun readAt(path: String, offset: Long, length: Int): ByteArray {
-        if (path != sourcePath || offset < 0L || length < 0 || length > MAX_READ_BYTES)
+        if (path != sourcePath || offset < 0L || length < 0 || length > MAX_READ_BYTES ||
+            offset > Long.MAX_VALUE - length.toLong())
             throw IOException("Lecture SAF invalide")
         val pfd = resolver.openFileDescriptor(source.uri, "r")
             ?: throw IOException("Ouverture SAF de la source impossible")
         return pfd.use {
+            val actualSize = Os.fstat(it.fileDescriptor).st_size
+            if (actualSize > 0L && (offset > actualSize || length.toLong() > actualSize - offset))
+                throw IOException("Lecture SAF hors limites du fichier")
             val output = ByteArray(length)
             var done = 0
             while (done < length) {

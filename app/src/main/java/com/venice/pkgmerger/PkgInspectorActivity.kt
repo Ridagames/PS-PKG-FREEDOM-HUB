@@ -504,6 +504,52 @@ class PkgInspectorActivity : Activity() {
         return npid to result
     }
 
+    private fun readUcpTrophiesLoopayeh(file:DumpForgeFile):Pair<String,List<TrophyEntry>>? {
+        val uri=selectedUri ?: return null
+        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,length)
+        fun be32(b:ByteArray,p:Int):Long {
+            if(p<0 || p+4>b.size) return -1L
+            return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
+        }
+        val header=read(0,0x40) ?: return null
+        if(header.size<0x40 || !header.copyOfRange(0,4).contentEquals(byteArrayOf(0xB2.toByte(),0x28,0xC6.toByte(),0x0A))) return null
+        val tableLength=minOf((file.size-0x40L).coerceAtLeast(0L),64L*10000L).toInt()
+        if(tableLength<64) return null
+        val table=read(0x40L,tableLength) ?: return null
+        val entries=LinkedHashMap<String,Pair<Long,Long>>()
+        var i=0
+        while(i+64<=table.size && entries.size<10000) {
+            val at=i
+            val name=table.copyOfRange(at+32,at+64).toString(Charsets.US_ASCII).substringBefore('\u0000')
+            if(name.isBlank() || name.any { it.code !in 32..126 }) break
+            val offset=be32(table,at+4)
+            val size=be32(table,at+12)
+            if(offset<0 || size<0 || offset>file.size || size>file.size-offset) break
+            if(size>0) entries[name]=offset to size
+            else if(offset!=0L) break
+            i+=64
+        }
+        if(entries.isEmpty()) return null
+        val metaNames=entries.keys.filter { it.startsWith("tropmeta_",true) && it.endsWith(".json",true) }.sorted()
+        val picked=listOf("tropmeta_en-US.json","tropmeta_en-GB.json").firstOrNull { entries.containsKey(it) }
+            ?: metaNames.firstOrNull() ?: return null
+        val range=entries[picked] ?: return null
+        if(range.second !in 1L..(2L*1024L*1024L)) return null
+        val bytes=read(range.first,range.second.toInt()) ?: return null
+        val root=try { JSONObject(bytes.toString(Charsets.UTF_8)) } catch (_:Exception) { return null }
+        val npid=root.optString("trophyNpCommId").takeUnless { it=="null" }.orEmpty()
+        val trophyMetadata=root.optJSONObject("metadata")?.optJSONArray("trophyMetadata") ?: return null
+        val result=ArrayList<TrophyEntry>()
+        for(index in 0 until trophyMetadata.length()) {
+            val item=trophyMetadata.optJSONObject(index) ?: continue
+            val id=item.opt("id")?.toString() ?: continue
+            val iconRange=entries["trop"+id+".png"]
+            val icon=if(iconRange!=null && iconRange.second in 1L..(1024L*1024L)) read(iconRange.first,iconRange.second.toInt()) else null
+            result.add(TrophyEntry(id,item.optString("name"),item.optString("detail"),"Inconnu",false,icon))
+        }
+        return if(result.isEmpty()) null else npid to result
+    }
+
     private fun readExecutableSummary(file:DumpForgeFile):String {
         val uri=selectedUri ?: return "Package non sélectionné."
         val length=minOf(file.size,4L*1024L*1024L).toInt()
@@ -622,7 +668,7 @@ class PkgInspectorActivity : Activity() {
         loading.show()
         worker.execute {
             val parsed=packs.firstNotNullOfOrNull { file ->
-                if(file.path.endsWith(".ucp",true)) readUcpTrophies(file) else readTrpTrophies(file)
+                if(file.path.endsWith(".ucp",true)) readUcpTrophies(file) ?: readUcpTrophiesLoopayeh(file) else readTrpTrophies(file)
             }
             runOnUiThread {
                 loading.dismiss()

@@ -5157,6 +5157,23 @@ jobs:
                           else -> valueBytes.joinToString(" ") { "%02X".format(it.toInt() and 255) }
                       }
                       if(key.isNotBlank()) out.append(key).append(" = ").append(value).append('\n')
+                      if(key.equals("PUBTOOLINFO",true) && value.isNotBlank()) {
+                          out.append("\nINFORMATIONS DE BUILD\n")
+                          val fields=value.split(',').mapNotNull { token ->
+                              val separator=token.indexOf('=')
+                              if(separator<=0) null else token.substring(0,separator).trim().lowercase(Locale.ROOT) to token.substring(separator+1).trim()
+                          }
+                          fields.forEach { (field,fieldValue) ->
+                              val label=when(field) {
+                                  "c_date" -> "Date de création"
+                                  "c_time" -> "Heure de création"
+                                  "sdk_ver" -> "Version SDK PS4"
+                                  "st_type" -> "Type de stockage"
+                                  else -> field
+                              }
+                              if(fieldValue.isNotBlank()) out.append(label).append(" : ").append(fieldValue).append('\n')
+                          }
+                      }
                   }
                   return out.toString().takeIf { it.lines().size>2 }
               }

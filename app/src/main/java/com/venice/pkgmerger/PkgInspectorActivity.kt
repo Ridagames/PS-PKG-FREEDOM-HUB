@@ -307,6 +307,26 @@ class PkgInspectorActivity : Activity() {
                                 .append(if (u32(0x70) == 15L) " (PS4)" else " (inconnu)").append('\n')
                             append("Content type : 0x").append(u32(0x74).toString(16).uppercase()).append('\n')
                             append("Content flags : 0x").append(u32(0x78).toString(16).uppercase()).append('\n')
+                            val pkgFlags = u32(0x04)
+                            val contentType = u32(0x74)
+                            val contentFlags = u32(0x78)
+                            val dpProbe = (((contentType and 0xFFL) shl 8) or (contentFlags ushr 24)).toInt()
+                            val typeProbe = ((pkgFlags ushr 16) and 0xFFFFL).toInt()
+                            val state = when {
+                                dpProbe == 0x1E43 -> "Official DP"
+                                typeProbe == 0x8300 || typeProbe == 0x8100 -> "Official"
+                                else -> "Fake"
+                            }
+                            val contentTypeName = when (contentType.toInt()) {
+                                0x1A -> "GD • jeu"
+                                0x1E -> "DP • mise à jour"
+                                0x1B -> "AC • contenu additionnel"
+                                0x1C -> "AL • add-on sans données"
+                                else -> "Type non répertorié"
+                            }
+                            append("Type de contenu : ").append(contentTypeName).append('\n')
+                            append("État du package : ").append(state).append('\n')
+
                             append("Promote size : 0x").append(u32(0x7C).toString(16).uppercase()).append('\n')
                             append("Version date : 0x").append(u32(0x80).toString(16).uppercase()).append('\n')
                             append("Version hash : 0x").append(u32(0x84).toString(16).uppercase()).append('\n')
@@ -373,8 +393,11 @@ class PkgInspectorActivity : Activity() {
                                         append("\n  Flags1 : 0x").append(row.flags1.toString(16).uppercase())
                                         append("\n  Flags2 : 0x").append(row.flags2.toString(16).uppercase())
                                         append("\n  Data offset : 0x").append(row.dataOffset.toString(16).uppercase())
-                                        append("\n  Data size : ").append(row.dataSize).append(" octets")
-                                        append("\n  Stockage chiffré : ").append(if ((row.flags1 and 0x80000000L) != 0L) "Oui" else "Non")
+                                        val encrypted = (row.flags1 and 0x80000000L) != 0L
+                                        val storedSize = if (encrypted) (row.dataSize + 15L) and -16L else row.dataSize
+                                        append("\n  Data size logique : ").append(row.dataSize).append(" octets")
+                                        append("\n  Data size stockée : ").append(storedSize).append(" octets")
+                                        append("\n  Stockage chiffré : ").append(if (encrypted) "Oui" else "Non")
                                         append("\n  Index de clé : ").append((row.flags2 ushr 12) and 0x0FL)
                                     }
                                 } else append("\n\nTable d'entrées inaccessible ou incomplète.")

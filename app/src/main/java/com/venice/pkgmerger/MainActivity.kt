@@ -2043,6 +2043,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             val requestId = ++selectionRequestId
             uris.clear(); names.clear(); sizes.clear()
             synchronized(pkgInfoCache) { pkgInfoCache.clear(); pkgInfoLoading.clear() }
+            synchronized(pkgIconCache) { pkgIconCache.clear(); pkgIconLoading.clear(); pkgIconTargets.clear() }
             reversed = false
             rewardChestView?.visibility = View.GONE
             listContainer.removeAllViews()
@@ -2301,7 +2302,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             // Diagnostic : inspection PKG désactivée temporairement.
             val iconUri = uris[idx]
             val iconKey = iconUri.toString()
-            val cachedIcon = synchronized(pkgIconCache) { pkgIconCache[iconKey] } ?: itemInfo.icon
+            // Diagnostic : aucune jaquette PKG ne doit être chargée ni affichée.
+            val cachedIcon: Bitmap? = null
             val cover = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = GradientDrawable().apply {
@@ -2312,10 +2314,11 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 if (cachedIcon != null) setImageBitmap(cachedIcon)
             }
-            row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
+            cover.visibility = View.GONE
+            row.addView(cover, LinearLayout.LayoutParams(0, dp(54)))
             // Diagnostic : extraction de jaquette désactivée temporairement.
             val itemText = TextView(this).apply {
-                val platform = if (itemInfo?.valid == true) " • ${itemInfo.console}" else if (itemInfo == null) " • Analyse…" else ""
+                val platform = ""
                 val sizeLabel = if (sizes[idx] > 0L) fmt(sizes[idx]) else "Taille calculée au traitement"
                 text = "[${i + 1}] ${names[idx]}\n↳ $sizeLabel$platform"
                 textSize = 11f
@@ -2345,7 +2348,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             listContainer.addView(row, marginLp)
         }
 
-        if (info?.valid == true) {
+        if (false) {
             pkgIconView.setImageDrawable(null)
             pkgIconFrame.visibility = View.VISIBLE
             // Diagnostic : extraction de jaquette désactivée temporairement.

@@ -3541,6 +3541,7 @@ jobs:
                   worker.execute {
                       val result=DumpForgeInspector.inspectFile(this,uri,ext)
                       val index=result?.let { buildTreeIndex(it) }
+                      val classification=if(result!=null) classifyPackage(uri,ext) else ""
                       runOnUiThread {
                           if(isFinishing || isDestroyed) return@runOnUiThread
                           if(result==null) { metadata.text="Inspection impossible : package chiffré, illisible ou non pris en charge."; return@runOnUiThread }
@@ -3571,7 +3572,6 @@ jobs:
                               if(result.masterVersion.isNotBlank()) append("\nMASTER VERSION : ").append(result.masterVersion)
                               if(result.conceptId.isNotBlank()) append("\nCONCEPT ID : ").append(result.conceptId)
                               if(result.applicationDrmType.isNotBlank()) append("\nDRM : ").append(result.applicationDrmType)
-                              val classification = classifyPackage(uri, ext)
                               if(classification.isNotBlank()) append("\nPACKAGE : ").append(classification)
                               result.details.forEach { append("\n• ").append(it) }
                               result.findings.forEach { append("\n⚠ ").append(it) }
@@ -3598,15 +3598,22 @@ jobs:
               }
           
               private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> {
-                  val dirs=HashSet<String>()
-                  data.files.forEach { file ->
-                      val parts=file.path.split('/')
+                  fun normalize(path:String)=path.replace('\\','/').trim().trim('/').replace(Regex("/+"),"/")
+                  val dirs=linkedSetOf<String>()
+                  val files=data.files.mapNotNull { file ->
+                      val path=normalize(file.path)
+                      if(path.isBlank()) null else {
+                          val parts=path.split('/')
+                          for(i in 1 until parts.size) dirs.add(parts.take(i).joinToString("/"))
+                          TreeEntry(path,false,file.size)
+                      }
+                  }
+                  data.emptyDirs.map(::normalize).filter { it.isNotBlank() }.forEach { empty ->
+                      dirs.add(empty)
+                      val parts=empty.split('/')
                       for(i in 1 until parts.size) dirs.add(parts.take(i).joinToString("/"))
                   }
-                  dirs.addAll(data.emptyDirs)
-                  val entries=ArrayList<TreeEntry>(dirs.size+data.files.size)
-                  dirs.forEach { entries.add(TreeEntry(it,true,0L)) }
-                  data.files.forEach { entries.add(TreeEntry(it.path,false,it.size)) }
+                  val entries=(dirs.map { TreeEntry(it,true,0L) }+files).distinctBy { it.path }
                   val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) }))
                   val grouped=sorted.groupBy { it.path.substringBeforeLast('/',"") }
                   return Pair(sorted,grouped)
@@ -3617,9 +3624,9 @@ jobs:
                   tree.removeAllViews()
                   val rows=ArrayList<Pair<TreeEntry,Int>>()
                   if(filter.isNotEmpty()) {
-                      treeEntries.filter { it.path.lowercase(Locale.ROOT).contains(filter) }.forEach { entry ->
-                          rows.add(entry to entry.path.count { it=='/' }.coerceAtMost(7))
-                      }
+                      val matchingDirs=treeEntries.filter { it.directory && it.path.lowercase(Locale.ROOT).contains(filter) }.map { it.path }
+                      treeEntries.filter { !it.directory && (it.path.lowercase(Locale.ROOT).contains(filter) || matchingDirs.any { dir -> it.path.startsWith(dir+"/") }) }
+                          .forEach { entry -> rows.add(entry to entry.path.count { it=='/' }.coerceAtMost(7)) }
                   } else {
                       fun appendChildren(parent:String,depth:Int) {
                           childrenByParent[parent].orEmpty().forEach { entry ->

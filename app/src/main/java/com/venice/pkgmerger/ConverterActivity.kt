@@ -57,6 +57,9 @@ open class ConverterActivity : Activity() {
     private var universeBusPlayer: MediaPlayer? = null
     private var universeMusicPlayer: MediaPlayer? = null
     private var sourceUri: Uri? = null
+    private var sourceInspectionUri: Uri? = null
+    private var sourceInspectionInfo: DumpForgeInfo? = null
+    private var sourceInspectionLoadingUri: Uri? = null
     private var sourceIsDirectory = false
     private var destinationUri: Uri? = null
     private var sourceName = ""
@@ -1020,6 +1023,9 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                 sourceIsDirectory = false
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 sourceName = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: tr("source_file")
+                sourceInspectionUri = null
+                sourceInspectionInfo = null
+                sourceInspectionLoadingUri = null
                 selectedSourceIsPkg = sourceName.endsWith(".pkg", true)
                 sourceLabel.text = tr("file") + sourceName
                 updateSourceDetails()
@@ -1061,6 +1067,9 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                 destinationUri = null
                 destinationLabel.text = tr("no_destination")
                 sourceIsDirectory = true
+                sourceInspectionUri = null
+                sourceInspectionInfo = null
+                sourceInspectionLoadingUri = null
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 sourceName = DocumentFile.fromTreeUri(this, uri)?.name ?: tr("source_folder")
                 selectedSourceIsPkg = false
@@ -1103,17 +1112,31 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
     }
 
 
-    private data class ConverterPkgInfo(
-        val platform: String,
-        val contentId: String,
-        val region: String,
-        val valid: Boolean,
-        val size: Long
-    )
-
-    private fun inspectConverterPkg(uri: Uri): ConverterPkgInfo {
-        val info = PkgInspector.inspect(this, uri)
-        return ConverterPkgInfo(info.platform, info.contentId, info.region, info.valid, info.size)
+    private fun requestSourceInspection(uri: Uri, isDirectory: Boolean, name: String) {
+        if (sourceInspectionUri == uri && sourceInspectionInfo != null) return
+        if (sourceInspectionLoadingUri == uri) return
+        sourceInspectionUri = uri
+        sourceInspectionInfo = null
+        sourceInspectionLoadingUri = uri
+        sourceInfoLabel.text = "► ANALYSE DUMP FORGE…"
+        worker.execute {
+            val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            val info = try {
+                if (isDirectory) DumpForgeInspector.inspectFolder(applicationContext, uri)
+                else if (extension in setOf("pkg", "exfat", "ffpkg", "ffpfs", "ffpfsc"))
+                    DumpForgeInspector.inspectFile(applicationContext, uri, extension)
+                else null
+            } catch (_: Throwable) { null }
+            runOnUiThread {
+                if (sourceUri == uri) {
+                    sourceInspectionInfo = info
+                    sourceInspectionLoadingUri = null
+                    updateSourceDetails()
+                } else if (sourceInspectionLoadingUri == uri) {
+                    sourceInspectionLoadingUri = null
+                }
+            }
+        }
     }
 
     private fun updateSourceDetails() {
@@ -1121,31 +1144,22 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
         val selected = sourceUri
         val row = sourceInfoLabel.parent as? LinearLayout
         if (selected == null) { row?.visibility = View.GONE; return }
-        val details = if (sourceIsDirectory) {
-            val id = Regex("""(?:CUSA|PPSA|LAPY|BLES|BLUS|BLJM|BLAS|BCES|BCUS|NPEA|NPEB|NPEJ|NPJA|NPUB|NPUA)\d{5}""", RegexOption.IGNORE_CASE)
-                .find(sourceName)?.value?.uppercase(Locale.ROOT).orEmpty()
-            val platform = when {
-                id.startsWith("PPSA") -> "PS5"
-                id.startsWith("CUSA") || id.startsWith("LAPY") -> "PS4"
-                id.isNotEmpty() -> "PS3"
-                else -> "DUMP"
-            }
-            buildString {
-                append("► ").append(platform).append(" • DUMP")
-                if (id.isNotEmpty()) append("\n• ID: ").append(id)
-                append("\n• REGION: —")
-            }
-        } else if (selectedSourceIsPkg) {
-            val info = inspectConverterPkg(selected)
-            if (info.valid) buildString {
-                append("► PKG ").append(info.platform).append(" DETECTED")
-                if (info.contentId.isNotEmpty()) append("\n• CID: ").append(info.contentId)
-                append("\n• REGION: ").append(info.region)
-                if (info.size > 0L) append("\n• SIZE: ").append(fmt(info.size))
-            } else "► PKG • EN-TÊTE NON RECONNU"
-        } else "► FICHIER SOURCE\n• " + sourceName
-        sourceInfoLabel.text = details
         row?.visibility = View.VISIBLE
+        val info = if (sourceInspectionUri == selected) sourceInspectionInfo else null
+        if (info != null) {
+            sourceInfoLabel.text = info.display()
+            return
+        }
+        val supported = sourceIsDirectory ||
+            sourceName.substringAfterLast('.', "").lowercase(Locale.ROOT) in
+            setOf("pkg", "exfat", "ffpkg", "ffpfs", "ffpfsc")
+        if (supported) {
+            sourceInfoLabel.text = if (sourceInspectionLoadingUri == selected)
+                "► ANALYSE DUMP FORGE…" else "► INSPECTION EN ATTENTE…"
+            requestSourceInspection(selected, sourceIsDirectory, sourceName)
+        } else {
+            sourceInfoLabel.text = "► FICHIER SOURCE\n• " + sourceName
+        }
     }
 
     private fun clearSource() {
@@ -1157,6 +1171,9 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
         destinationUri = null
         sourceName = ""
         sourceIsDirectory = false
+        sourceInspectionUri = null
+        sourceInspectionInfo = null
+        sourceInspectionLoadingUri = null
         selectedSourceIsPkg = false
         sourceCoverBitmap = null
         sourceCover.setImageDrawable(null)

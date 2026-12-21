@@ -2191,7 +2191,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             ui.post { if (uris.any { it.toString() == key } && !isFinishing) refresh() }
         }
     }
-    private fun requestPkgIcon(uri: Uri, target: ImageView, sourceSize: Long) {
+    private fun requestPkgIcon(uri: Uri, target: ImageView) {
         val key = uri.toString()
         var cached: Bitmap? = null
         var startLoading = false
@@ -2209,7 +2209,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
         if (!startLoading) return
         pkgIconWorker.execute {
-            val bitmap = if (sourceSize in 1L..MAX_COVER_PKG_SIZE) extractPkgIcon(uri) else null
+            val bitmap = extractPkgIcon(uri)
             val targets = synchronized(pkgIconCache) {
                 if (bitmap != null) pkgIconCache[key] = bitmap
                 pkgIconLoading.remove(key)
@@ -2226,21 +2226,11 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     }
 
     private fun extractPkgIcon(u: Uri): Bitmap? {
-        // La jaquette est lue depuis l'entrée sce_sys/icon0.png du PKG par Dump Forge.
-        // Le moteur ouvre l'index du package et lit uniquement l'entrée ciblée via SAF.
+        // Même méthode que le convertisseur : lecture de l'entrée précise sce_sys/icon0.png
+        // via l'index PKG de Dump Forge, sans scanner ni copier le fichier complet.
         val remotePath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.pkg"
-        val adapter = try {
-            SafSourceAdapter(this, u, "__source__/source.pkg")
-        } catch (_: Exception) {
-            return null
-        }
-        val result = try {
-            NativeEngine.extractCover(remotePath, adapter)
-        } catch (_: Exception) {
-            ""
-        } finally {
-            adapter.close()
-        }
+        val adapter = try { SafSourceAdapter(this, u, "__source__/source.pkg") } catch (_: Exception) { return null }
+        val result = try { NativeEngine.extractCover(remotePath, adapter) } catch (_: Exception) { "" } finally { adapter.close() }
         if (!result.startsWith("OK:")) return null
         val dataUrl = result.removePrefix("OK:")
         val comma = dataUrl.indexOf(',')
@@ -2249,18 +2239,11 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 ||
-                bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L
-            ) return null
+            if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 || bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L) return null
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
-            BitmapFactory.decodeByteArray(
-                bytes, 0, bytes.size,
-                BitmapFactory.Options().apply { inSampleSize = sample }
-            )
-        } catch (_: Exception) {
-            null
-        }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        } catch (_: Exception) { null }
     }
 
     private fun refresh() {
@@ -2325,7 +2308,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 if (cachedIcon != null) setImageBitmap(cachedIcon)
             }
             row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(10) })
-            if (cachedIcon == null && sizes[idx] in 1L..MAX_COVER_PKG_SIZE) requestPkgIcon(iconUri, cover, sizes[idx])
+            if (cachedIcon == null) requestPkgIcon(iconUri, cover)
             val itemText = TextView(this).apply {
                 val platform = if (itemInfo?.valid == true) " • ${itemInfo.console}" else if (itemInfo == null) " • Analyse…" else ""
                 text = "[${i + 1}] ${names[idx]}\n↳ ${fmt(sizes[idx])}$platform"
@@ -2359,7 +2342,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         if (info?.valid == true) {
             pkgIconView.setImageDrawable(null)
             pkgIconFrame.visibility = View.VISIBLE
-            if (sizes[order[0]] in 1L..MAX_COVER_PKG_SIZE) requestPkgIcon(uris[order[0]], pkgIconView, sizes[order[0]])
+            requestPkgIcon(uris[order[0]], pkgIconView)
             pkgIconGlowAnimator?.cancel()
             pkgIconGlowAnimator = ValueAnimator.ofArgb(Color.parseColor(cfg.border), Color.WHITE).apply {
                 duration = 950L
@@ -2738,7 +2721,6 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
     private fun size(u: Uri): Long = PkgInspector.size(this, u)
 
-    private val MAX_COVER_PKG_SIZE = 4_000_000_000L
     private fun fmt(b: Long): String {
         if (b <= 0.toLong()) return "0 o"
         val u = arrayOf("o", "Ko", "Mo", "Go", "To")

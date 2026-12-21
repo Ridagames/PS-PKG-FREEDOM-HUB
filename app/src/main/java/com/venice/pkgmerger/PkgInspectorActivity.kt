@@ -1330,14 +1330,33 @@ class PkgInspectorActivity : Activity() {
             localized[id]=item.optString("name") to item.optString("detail")
         }
         val defs=config.optJSONArray("trophies") ?: return null
+        if(defs.length()>500) return null
         val npid=config.optString("trophyNpCommId").takeUnless { it=="null" }.orEmpty()
         val result=ArrayList<TrophyEntry>()
+        var iconBytesTotal=0L
+        var iconCount=0
+        val pngSignature=byteArrayOf(0x89.toByte(),0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A)
         for(i in 0 until defs.length()) {
             val def=defs.optJSONObject(i) ?: continue
             val id=def.opt("id")?.toString() ?: continue
             val text=localized[id] ?: ("" to "")
             val iconRange=entries["trop"+id+".png"]
-            val icon=if(iconRange!=null && iconRange.second in 1..(1024L*1024L)) read(iconRange.first,iconRange.second.toInt()) else null
+            var icon:ByteArray?=null
+            if(iconRange!=null && iconCount<500 && iconRange.second in 33L..(1024L*1024L) &&
+                iconBytesTotal<=32L*1024L*1024L-iconRange.second) {
+                val candidate=read(iconRange.first,iconRange.second.toInt())
+                if(candidate!=null && candidate.size==iconRange.second.toInt() && candidate.size>=24 &&
+                    candidate.copyOfRange(0,8).contentEquals(pngSignature) &&
+                    candidate.copyOfRange(12,16).toString(Charsets.US_ASCII)=="IHDR") {
+                    val width=ByteBuffer.wrap(candidate,16,4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                    val height=ByteBuffer.wrap(candidate,20,4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                    if(width in 1L..1024L && height in 1L..1024L) {
+                        icon=candidate
+                        iconBytesTotal+=candidate.size
+                        iconCount++
+                    }
+                }
+            }
             val grade=when(def.optString("grade").uppercase(Locale.ROOT)) { "P"->"Platine"; "G"->"Or"; "S"->"Argent"; "B"->"Bronze"; else->def.optString("grade","Inconnu") }
             result.add(TrophyEntry(id,text.first,text.second,grade,def.optBoolean("hidden",false),icon))
         }
@@ -1430,12 +1449,31 @@ class PkgInspectorActivity : Activity() {
         val root=try { JSONObject(bytes.toString(Charsets.UTF_8)) } catch (_:Exception) { return null }
         val npid=root.optString("trophyNpCommId").takeUnless { it=="null" }.orEmpty()
         val trophyMetadata=root.optJSONObject("metadata")?.optJSONArray("trophyMetadata") ?: return null
+        if(trophyMetadata.length()>500) return null
         val result=ArrayList<TrophyEntry>()
+        var iconBytesTotal=0L
+        var iconCount=0
+        val pngSignature=byteArrayOf(0x89.toByte(),0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A)
         for(index in 0 until trophyMetadata.length()) {
             val item=trophyMetadata.optJSONObject(index) ?: continue
             val id=item.opt("id")?.toString() ?: continue
             val iconRange=entries["trop"+id+".png"]
-            val icon=if(iconRange!=null && iconRange.second in 1L..(1024L*1024L)) read(iconRange.first,iconRange.second.toInt()) else null
+            var icon:ByteArray?=null
+            if(iconRange!=null && iconCount<500 && iconRange.second in 33L..(1024L*1024L) &&
+                iconBytesTotal<=32L*1024L*1024L-iconRange.second) {
+                val candidate=read(iconRange.first,iconRange.second.toInt())
+                if(candidate!=null && candidate.size==iconRange.second.toInt() && candidate.size>=24 &&
+                    candidate.copyOfRange(0,8).contentEquals(pngSignature) &&
+                    candidate.copyOfRange(12,16).toString(Charsets.US_ASCII)=="IHDR") {
+                    val width=ByteBuffer.wrap(candidate,16,4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                    val height=ByteBuffer.wrap(candidate,20,4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                    if(width in 1L..1024L && height in 1L..1024L) {
+                        icon=candidate
+                        iconBytesTotal+=candidate.size
+                        iconCount++
+                    }
+                }
+            }
             result.add(TrophyEntry(id,item.optString("name"),item.optString("detail"),inferUcpGrade(icon,id),false,icon))
         }
         return if(result.isEmpty()) null else npid to result

@@ -219,18 +219,18 @@ class PkgInspectorActivity : Activity() {
                 about=if(currentLang=="en") "ℹ️ About" else "ℹ️ À propos"
             ),
             includeUniverse=includeUniverse,
-            onMode={ openMainHub() },
-            onConverter={ startActivity(Intent(this,ConverterActivity::class.java)) },
+            onMode={ openMainHub("open_main_menu") },
+            onConverter={ openMainHub("open_converter") },
             onInspector={},
             onUniverse={ if(includeUniverse) chooseInspectorTheme() },
             onLanguage={ chooseInspectorLanguage() },
-            onUpdates={ openMainHub() },
-            onBug={ openMainHub() },
-            onAbout={ openMainHub() }
+            onUpdates={ openMainHub("open_update_check") },
+            onBug={ openMainHub("open_bug_report") },
+            onAbout={ openMainHub("open_main_menu") }
         )
     }
-    private fun openMainHub() {
-        val intent=Intent(this,MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP) }
+    private fun openMainHub(action:String) {
+        val intent=Intent(this,MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP); putExtra(action,true) }
         startActivity(intent)
     }
     private fun chooseInspectorLanguage() {

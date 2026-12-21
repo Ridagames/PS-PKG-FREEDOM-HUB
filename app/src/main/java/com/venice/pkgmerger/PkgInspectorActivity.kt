@@ -3,6 +3,8 @@ package com.venice.pkgmerger
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.animation.ValueAnimator
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -43,6 +45,9 @@ import java.util.concurrent.Executors
 class PkgInspectorActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var metadata: TextView
+    private lateinit var coverFrame: LinearLayout
+    private lateinit var coverImage: ImageView
+    private var coverGlowAnimator: ValueAnimator? = null
     private lateinit var tree: LinearLayout
     private var inspection: DumpForgeInfo? = null
     private var selectedUri: Uri? = null
@@ -90,7 +95,7 @@ class PkgInspectorActivity : Activity() {
         heading.addView(titleView)
         heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB"; textSize=9f; letterSpacing=.16f; setTextColor(cfg.second) })
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(92),dp(38)))
+        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(116),dp(46)))
         rootPanel.addView(header)
         val content=ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
         val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
@@ -102,7 +107,14 @@ class PkgInspectorActivity : Activity() {
             text=tr("select_hint"); textSize=12f; setTextColor(cfg.fourth)
             typeface=Typeface.create("sans-serif",Typeface.NORMAL); letterSpacing=.015f; setLineSpacing(dp(3).toFloat(),1.04f); setPadding(dp(10),dp(10),dp(10),dp(10))
         }
+        coverFrame=LinearLayout(this).apply {
+            gravity=Gravity.CENTER; visibility=View.GONE; setPadding(dp(8),dp(8),dp(8),dp(8))
+            background=GradientDrawable().apply { setColor(cfg.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(cfg.border)) }
+        }
+        coverImage=ImageView(this).apply { adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; contentDescription="Jaquette du package" }
+        coverFrame.addView(coverImage,LinearLayout.LayoutParams(-1,dp(250)))
         infoCard.addView(metadata)
+        infoCard.addView(coverFrame,LinearLayout.LayoutParams(-1,-2))
         column.addView(infoCard,cardLp())
         val actionCard=hubCard()
         actionStrip=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -1157,19 +1169,9 @@ class PkgInspectorActivity : Activity() {
             append("\nTaille exacte : ").append(entry.size).append(" octets")
             append("\nTaille lisible : ").append(humanSize(entry.size))
             append("\nTaille hexadécimale : 0x").append(entry.size.toString(16).uppercase(Locale.ROOT))
-            append("\nType : fichier")
-            append("\nSource : lecture directe dans le package")
+            append("\nType : fichier\nSource : lecture directe dans le package")
         }
-        AlertDialog.Builder(this)
-            .setTitle("Informations du fichier")
-            .setMessage(details)
-            .setNeutralButton("Copier le chemin") { _,_ ->
-                val clipboard=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Chemin du fichier",rawPath))
-                Toast.makeText(this,"Chemin copié.",Toast.LENGTH_SHORT).show()
-            }
-            .setPositiveButton("Fermer",null)
-            .show()
+        showStyledText("Informations du fichier",details,true)
     }
 
     private fun requestSingleFileExport(entry:TreeEntry) {
@@ -1975,40 +1977,57 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showArtwork() {
-        val sourceUri=selectedUri ?: return
-        val sourceExtension=selectedExtension
-        val generation=inspectionGeneration
         val data=inspection?.coverDataUrl.orEmpty()
-        val hasCover=data.substringAfter(',',"").isNotBlank()
-        val artworkNames=setOf("icon0.png","pic0.png","pic1.png","pic2.png")
-        val artworkFiles=inspection?.files.orEmpty().toList().filter {
-            it.path.substringAfterLast('/').lowercase(Locale.ROOT) in artworkNames && it.size in 1L..(16L*1024L*1024L)
-        }.sortedBy { it.path.substringAfterLast('/').lowercase(Locale.ROOT) }
-        val choices=ArrayList<Pair<String,DumpForgeFile?>>()
-        if(hasCover) choices.add("Jaquette (Dump Forge)" to null)
-        artworkFiles.forEach { choices.add(it.path.substringAfterLast('/')+" • "+humanSize(it.size) to it) }
-        if(choices.isEmpty()) {
-            Toast.makeText(this,"Aucune jaquette ni image Artwork reconnue dans ce package.",Toast.LENGTH_SHORT).show()
+        val encoded=data.substringAfter(',',"")
+        val bitmap=if(encoded.isNotBlank()) runCatching {
+            val bytes=Base64.decode(encoded,Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+        }.getOrNull() else null
+        if(bitmap!=null) {
+            metadata.visibility=View.GONE
+            coverFrame.visibility=View.VISIBLE
+            coverImage.setImageBitmap(bitmap)
+            coverGlowAnimator?.cancel()
+            val base=Color.parseColor(themeColors().border)
+            coverGlowAnimator=ValueAnimator.ofArgb(base,Color.WHITE).apply {
+                duration=950L; repeatCount=ValueAnimator.INFINITE; repeatMode=ValueAnimator.REVERSE
+                addUpdateListener { anim ->
+                    (coverFrame.background as? GradientDrawable)?.setStroke(dp(2),anim.animatedValue as Int)
+                    coverFrame.invalidate()
+                }
+                start()
+            }
             return
         }
-        AlertDialog.Builder(this).setTitle("Artwork • ${choices.size} image(s)")
-            .setItems(choices.map { it.first }.toTypedArray()) { _,which ->
-                if(generation!=inspectionGeneration) return@setItems
-                val selected=choices[which].second
-                if(selected!=null) previewFile(selected.path,selected.size,sourceUri,sourceExtension,generation)
+        val artwork=inspection?.files.orEmpty().firstOrNull {
+            it.path.substringAfterLast('/').equals("icon0.png",true) || it.path.substringAfterLast('/').equals("pic0.png",true)
+        }
+        if(artwork==null) {
+            Toast.makeText(this,"Aucune jaquette reconnue dans ce package.",Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri=selectedUri ?: return
+        val ext=selectedExtension
+        val generation=inspectionGeneration
+        worker.execute {
+            val bytes=runCatching { DumpForgeInspector.readRange(this,uri,ext,artwork.path,0L,minOf(artwork.size,8L*1024L*1024L).toInt()) }.getOrNull()
+            val decoded=bytes?.let { BitmapFactory.decodeByteArray(it,0,it.size) }
+            runOnUiThread {
+                if(generation!=inspectionGeneration) return@runOnUiThread
+                if(decoded==null) Toast.makeText(this,"Jaquette illisible.",Toast.LENGTH_SHORT).show()
                 else {
-                    try {
-                        val encoded=data.substringAfter(',',"")
-                        val bytes=Base64.decode(encoded,Base64.DEFAULT)
-                        val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
-                        if(bitmap==null) Toast.makeText(this,"Image de jaquette illisible.",Toast.LENGTH_SHORT).show()
-                        else {
-                            val view=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(8),dp(8),dp(8),dp(8)) }
-                            AlertDialog.Builder(this).setTitle("Jaquette").setView(view).setPositiveButton("Fermer",null).show()
-                        }
-                    } catch (_:Exception) { Toast.makeText(this,"Impossible de lire la jaquette.",Toast.LENGTH_SHORT).show() }
+                    metadata.visibility=View.GONE
+                    coverFrame.visibility=View.VISIBLE
+                    coverImage.setImageBitmap(decoded)
+                    coverGlowAnimator?.cancel()
+                    coverGlowAnimator=ValueAnimator.ofArgb(Color.parseColor(themeColors().border),Color.WHITE).apply {
+                        duration=950L; repeatCount=ValueAnimator.INFINITE; repeatMode=ValueAnimator.REVERSE
+                        addUpdateListener { anim -> (coverFrame.background as? GradientDrawable)?.setStroke(dp(2),anim.animatedValue as Int); coverFrame.invalidate() }
+                        start()
+                    }
                 }
-            }.setPositiveButton("Fermer",null).show()
+            }
+        }
     }
 
         private fun requestMetadataReport() {
@@ -2424,5 +2443,5 @@ class PkgInspectorActivity : Activity() {
 
     private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
     private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
-    override fun onDestroy() { inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { coverGlowAnimator?.cancel(); inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
 }

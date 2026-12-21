@@ -48,6 +48,8 @@ class PkgInspectorActivity : Activity() {
     private var treeEntries:List<TreeEntry> = emptyList()
     private var childrenByParent:Map<String,List<TreeEntry>> = emptyMap()
     private var pendingExport:TreeEntry? = null
+    private var pendingExportSource:Uri? = null
+    private var pendingExportExtension: String? = null
     private val exportRequestCode=7413
     private val reportRequestCode=7414
     private var pendingReport:String?=null
@@ -96,10 +98,14 @@ class PkgInspectorActivity : Activity() {
         }
         if(requestCode==exportRequestCode) {
             val entry=pendingExport
+            val source=pendingExportSource
+            val extension=pendingExportExtension
             pendingExport=null
-            if(resultCode==RESULT_OK && entry!=null) {
+            pendingExportSource=null
+            pendingExportExtension=null
+            if(resultCode==RESULT_OK && entry!=null && source!=null && extension!=null) {
                 val destination=data?.data
-                if(destination!=null) exportSingleFile(destination,entry)
+                if(destination!=null) exportSingleFile(destination,entry,source,extension)
             }
             return
         }
@@ -931,6 +937,8 @@ class PkgInspectorActivity : Activity() {
             return
         }
         pendingExport=entry
+        pendingExportSource=selectedUri
+        pendingExportExtension=selectedExtension
         val safeName=entry.path.substringAfterLast('/').replace('/', '_').replace('\\','_').replace(':','_').ifBlank { "fichier.bin" }
         val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -945,8 +953,8 @@ class PkgInspectorActivity : Activity() {
         }
     }
 
-    private fun exportSingleFile(destination:Uri,entry:TreeEntry) {
-        val source=selectedUri ?: return
+    private fun exportSingleFile(destination:Uri,entry:TreeEntry,source:Uri,extension:String) {
+        val generation=inspectionGeneration
         metadata.text="Extraction du fichier : "+entry.path.substringAfterLast('/')+"\n"+humanSize(entry.size)+"\nLe reste du package n'est pas extrait."
         worker.execute {
             var written=0L
@@ -956,7 +964,7 @@ class PkgInspectorActivity : Activity() {
                     val chunkSize=1024*1024
                     while(written<entry.size) {
                         val count=minOf(chunkSize.toLong(),entry.size-written).toInt()
-                        val bytes=DumpForgeInspector.readRange(this,source,selectedExtension,entry.rawPath,written,count)
+                        val bytes=DumpForgeInspector.readRange(this,source,extension,entry.rawPath,written,count)
                             ?: throw IllegalStateException("Lecture impossible à l'offset "+written)
                         if(bytes.isEmpty() || bytes.size>count) throw IllegalStateException("Bloc de données invalide")
                         output.write(bytes)
@@ -968,7 +976,7 @@ class PkgInspectorActivity : Activity() {
                 failure=e.message ?: "Erreur inconnue"
             }
             runOnUiThread {
-                if(isFinishing || isDestroyed) return@runOnUiThread
+                if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
                 if(failure==null && written==entry.size) {
                     metadata.text="Extraction terminée : "+entry.path.substringAfterLast('/')+"\n"+humanSize(written)
                     Toast.makeText(this,"Fichier extrait : "+humanSize(written),Toast.LENGTH_LONG).show()

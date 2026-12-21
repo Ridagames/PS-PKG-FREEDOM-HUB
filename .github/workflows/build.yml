@@ -3688,51 +3688,6 @@ jobs:
           }
           
           EOF
-
-          # Le workflow régénère MainActivity.kt depuis son modèle intégré.
-          # Appliquer ici les désactivations après génération pour qu'elles arrivent réellement dans l'APK.
-          python3 - <<'PY'
-          from pathlib import Path
-
-          path = Path("app/src/main/java/com/venice/pkgmerger/MainActivity.kt")
-          source = path.read_text()
-          refresh_at = source.index("private fun refresh()")
-
-          replacements = [
-              ('val info = analyzePkg(uris[order[0]])',
-               'val info = PkgInfo("Invalide", false, "", "", null)'),
-              ('val itemInfo = analyzePkg(uris[idx])',
-               'val itemInfo = PkgInfo("Invalide", false, "", "", null)'),
-              ('val cachedIcon = synchronized(pkgIconCache) { pkgIconCache[iconKey] } ?: itemInfo.icon',
-               'val cachedIcon: Bitmap? = null'),
-              ('if (cachedIcon == null) requestPkgIcon(iconUri, cover)',
-               '// Extraction de jaquette désactivée pendant ce diagnostic.'),
-              ('val platform = if (itemInfo.valid) " • ${itemInfo.console}" else ""',
-               'val platform = ""'),
-          ]
-          for old, new in replacements:
-              if old not in source[refresh_at:]:
-                  raise SystemExit("Motif de désactivation introuvable dans MainActivity.kt : " + old)
-              source = source.replace(old, new, 1)
-
-          start = source.index("                  if (info.valid) {", refresh_at)
-          end = source.index("                  checkView.text = if (info.valid) {", start)
-          header = """                  // Cadre conservé dans l'interface, sans lecture ni affichage de jaquette.
-                  pkgIconGlowAnimator?.cancel()
-                  pkgIconGlowAnimator = null
-                  pkgIconView.setImageDrawable(null)
-                  pkgIconFrame.visibility = View.VISIBLE
-
-          """
-          source = source[:start] + header + source[end:]
-
-          check_start = source.index("                  checkView.text = if (info.valid) {", start)
-          check_end = source.index("\n              }\n\n              private fun order()", check_start)
-          source = source[:check_start] + '                  checkView.text = ""' + source[check_end:]
-
-          path.write_text(source)
-          print("Diagnostic Splitter appliqué au MainActivity généré : inspection et jaquettes non exécutées.")
-          PY
       - name: Préparer la clé de signature permanente
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}

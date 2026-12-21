@@ -3491,7 +3491,7 @@ jobs:
               private var indexedActivities:List<DumpForgeFile> = emptyList()
               private var indexedExecutables:List<DumpForgeFile> = emptyList()
               private var indexedTrophies:List<DumpForgeFile> = emptyList()
-              private data class TreeEntry(val path:String,val directory:Boolean,val size:Long)
+              private data class TreeEntry(val path:String,val directory:Boolean,val size:Long,val rawPath:String=path)
               private var treeEntries:List<TreeEntry> = emptyList()
               private var childrenByParent:Map<String,List<TreeEntry>> = emptyMap()
               private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -3605,27 +3605,48 @@ jobs:
           
                   private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> {
                   fun normalize(path:String)=path.replace('\\','/').trim().trim('/').replace(Regex("/+"),"/")
-                  val dirs=linkedSetOf<String>()
-                  val files=data.files.mapNotNull { file ->
-                      val path=normalize(file.path)
-                      if(path.isBlank()) null else {
-                          val parts=path.split('/')
-                          for(i in 1 until parts.size) dirs.add(parts.take(i).joinToString("/"))
-                          TreeEntry(path,false,file.size)
+                  fun logicalPath(raw:String):String {
+                      val path=normalize(raw)
+                      if(!data.platform.contains("PS4",true)) return path
+                      return when {
+                          path.startsWith("Image0/",true) -> path.substringAfter('/',"")
+                          path.startsWith("Sc0/sce_sys/",true) -> "sce_sys/"+path.substringAfter("Sc0/sce_sys/", "")
+                          path.startsWith("Sc0/",true) -> "sce_sys/"+path.substringAfter("Sc0/","")
+                          path.equals("Image0",true) || path.equals("Sc0",true) -> ""
+                          else -> path
                       }
                   }
-                  data.emptyDirs.map(::normalize).filter { it.isNotBlank() }.forEach { empty ->
-                      dirs.add(empty)
-                      val parts=empty.split('/')
+                  val byPath=linkedMapOf<String,TreeEntry>()
+                  data.files.forEach { file ->
+                      val raw=normalize(file.path)
+                      val logical=logicalPath(raw)
+                      if(logical.isNotBlank()) {
+                          val entry=TreeEntry(logical,false,file.size,raw)
+                          val old=byPath[logical]
+                          val isImage0=raw.startsWith("Image0/",true)
+                          if(old==null || (isImage0 && !old.rawPath.startsWith("Image0/",true))) byPath[logical]=entry
+                      }
+                  }
+                  val dirs=linkedSetOf<String>()
+                  byPath.keys.forEach { path ->
+                      val parts=path.split('/')
                       for(i in 1 until parts.size) dirs.add(parts.take(i).joinToString("/"))
                   }
-                  val entries=(dirs.map { TreeEntry(it,true,0L) }+files).distinctBy { it.path }
+                  data.emptyDirs.forEach { raw ->
+                      val logical=logicalPath(raw)
+                      if(logical.isNotBlank()) {
+                          dirs.add(logical)
+                          val parts=logical.split('/')
+                          for(i in 1 until parts.size) dirs.add(parts.take(i).joinToString("/"))
+                      }
+                  }
+                  val entries=(dirs.map { TreeEntry(it,true,0L,it) }+byPath.values).distinctBy { it.path }
                   val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) }))
                   val grouped=sorted.groupBy { it.path.substringBeforeLast('/',"") }
                   return Pair(sorted,grouped)
               }
           
-              private fun renderTree() {
+                  private fun renderTree() {
                   if(inspection==null) return
                   tree.removeAllViews()
                   val rows=ArrayList<Pair<TreeEntry,Int>>()
@@ -3654,7 +3675,7 @@ jobs:
                           if(entry.directory && filter.isEmpty()) {
                               if(!expanded.add(entry.path)) expanded.remove(entry.path)
                               renderTree()
-                          } else if(!entry.directory) previewFile(entry.path,entry.size)
+                          } else if(!entry.directory) previewFile(entry.rawPath,entry.size)
                       }
                   }
               }

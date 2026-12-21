@@ -100,7 +100,7 @@ class PkgInspectorActivity : Activity() {
         heading.addView(titleView)
         heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB"; textSize=9f; letterSpacing=.16f; setTextColor(cfg.second) })
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(116),dp(46)))
+        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(136),dp(50)))
         rootPanel.addView(header)
         val content=ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
         val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
@@ -119,6 +119,16 @@ class PkgInspectorActivity : Activity() {
         coverImage=ImageView(this).apply { adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; contentDescription="Jaquette du package" }
         coverFrame.addView(coverImage,LinearLayout.LayoutParams(-1,dp(250)))
         infoCard.addView(metadata)
+        val infoActions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        infoActions.addView(hubButton("📋 COPIER LES INFORMATIONS","secondary",true) {
+            val value=metadata.text?.toString().orEmpty()
+            if(value.isNotBlank()) {
+                val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cb.setPrimaryClip(android.content.ClipData.newPlainText("Informations du package",value))
+                Toast.makeText(this@PkgInspectorActivity,"Informations du package copiées.",Toast.LENGTH_SHORT).show()
+            }
+        },LinearLayout.LayoutParams(-1,dp(38)))
+        infoCard.addView(infoActions,LinearLayout.LayoutParams(-1,dp(42)))
         infoCard.addView(coverFrame,LinearLayout.LayoutParams(-1,-2))
         column.addView(infoCard,cardLp())
         val actionCard=hubCard()
@@ -145,6 +155,20 @@ class PkgInspectorActivity : Activity() {
             })
         }
         treeCard.addView(searchField,LinearLayout.LayoutParams(-1,dp(42)))
+        val treeControls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        treeControls.addView(hubButton("＋ OUVRIR TOUT","secondary",true) {
+            if(treeEntries.size>5000) {
+                showStyledText("Arborescence volumineuse","Ce package contient "+treeEntries.size+" entrées. Pour éviter de bloquer le téléphone, ouvre les dossiers progressivement ou utilise la recherche.",true)
+            } else {
+                expanded.clear()
+                expanded.addAll(treeEntries.filter { it.directory }.map { it.path })
+                renderTree()
+            }
+        },LinearLayout.LayoutParams(0,dp(36),1f))
+        treeControls.addView(hubButton("－ FERMER TOUT","secondary",true) {
+            expanded.clear(); renderTree()
+        },LinearLayout.LayoutParams(0,dp(36),1f).apply { leftMargin=dp(6) })
+        treeCard.addView(treeControls,LinearLayout.LayoutParams(-1,dp(42)))
         treeStatus=TextView(this).apply {
             text="Aucun package chargé"; textSize=10.5f; setTextColor(cfg.fourth)
             setPadding(dp(4),dp(7),dp(4),dp(2))
@@ -284,6 +308,7 @@ class PkgInspectorActivity : Activity() {
     private fun rebuildActionStrip() {
         actionStrip.removeAllViews()
         val actions=listOf(
+            Triple("ℹ INFORMATIONS","secondary") { showPackageInformation() },
             Triple(tr("art"),"primary") { showArtwork() },
             Triple(tr("param"),"secondary") { showPackageParameters() },
             Triple(tr("report"),"secondary") { requestMetadataReport() },
@@ -2028,6 +2053,12 @@ class PkgInspectorActivity : Activity() {
         showStyledChoices(title+" • "+ordered.size+" fichier(s)",labels) { which ->
             if(generation==inspectionGeneration) previewFile(ordered[which].path,ordered[which].size,sourceUri,sourceExtension,generation)
         }
+    }
+
+    private fun showPackageInformation() {
+        coverFrame.visibility=View.GONE
+        metadata.visibility=View.VISIBLE
+        coverGlowAnimator?.cancel()
     }
 
     private fun showArtwork() {

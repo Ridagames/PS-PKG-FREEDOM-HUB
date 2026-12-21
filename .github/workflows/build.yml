@@ -3638,8 +3638,28 @@ jobs:
                                   append("PFS image offset : 0x").append(u64(0x10).toString(16).uppercase()).append('\n')
                                   append("PFS image size : 0x").append(u64(0x18).toString(16).uppercase()).append('\n')
                                   append("PFS superblock offset : 0x").append(u64(0x20).toString(16).uppercase()).append('\n')
-                                  append("Embedded CNT offset : 0x").append(u64(0x58).toString(16).uppercase()).append('\n')
+                                  val cntOffset = u64(0x58)
+                                  append("Embedded CNT offset : 0x").append(cntOffset.toString(16).uppercase()).append('\n')
                                   append("\nLes offsets sont lus directement dans l'en-tête FIH, sans extraction.")
+                                  if (cntOffset > 0uL && cntOffset <= Long.MAX_VALUE.toULong()) {
+                                      append("\n\nEN-TÊTE CNT EMBARQUÉ (0x5A0 octets)")
+                                      val cnt = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, cntOffset.toLong(), 0x5A0)
+                                      if (cnt == null || cnt.size < 4) {
+                                          append("\nLecture CNT impossible ou hors limites.")
+                                      } else {
+                                          val cntMagic = cnt.copyOfRange(0, 4).toString(Charsets.US_ASCII)
+                                          append("\nSignature CNT : ").append(cntMagic)
+                                          if (cntMagic != "\u007fCNT") append("\n⚠ Signature inattendue : aucune interprétation des champs CNT.")
+                                          append("\nDonnées brutes :")
+                                          var pos = 0
+                                          while (pos < cnt.size) {
+                                              val end = minOf(pos + 16, cnt.size)
+                                              append("\n%04X".format(pos)).append("  ")
+                                              for (j in pos until end) append("%02X ".format(cnt[j].toInt() and 255))
+                                              pos = end
+                                          }
+                                      }
+                                  }
                               } else {
                                   append("En-tête brut (premiers 128 octets)\n")
                                   val limit = minOf(header.size, 128)

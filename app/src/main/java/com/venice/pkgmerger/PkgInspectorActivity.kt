@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.animation.ValueAnimator
-import android.app.Dialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -2126,8 +2125,6 @@ class PkgInspectorActivity : Activity() {
             val file=candidates[which]
             if(generation==inspectionGeneration) previewFile(file.path,file.size,sourceUri,sourceExtension,generation)
         }
-    }
-
     }
 
     private fun previewFile(path:String,fileSize:Long,sourceUri:Uri?=selectedUri,sourceExtension:String=selectedExtension,generation:Int=inspectionGeneration) {

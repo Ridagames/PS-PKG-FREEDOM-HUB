@@ -3826,12 +3826,12 @@ jobs:
                                                           val fihPfsEnd = if (pfsOffset <= Long.MAX_VALUE.toULong() &&
                                                               pfsSize <= Long.MAX_VALUE.toULong() && pfsOffset + pfsSize >= pfsOffset &&
                                                               pfsOffset + pfsSize <= Long.MAX_VALUE.toULong()) (pfsOffset + pfsSize).toLong() else -1L
-                                                          append("\\nContrôle FIH : ").append(if (packageSourceLength >= 0x10000L) "région 0x10000 présente" else "région FIH incomplète")
-                                                          append("\\nContrôle PFS → CNT : ").append(if (fihPfsEnd >= 0L && fihPfsEnd == cntBase) "continuité correcte" else "écart ou offsets invalides")
-                                                          append("\\nContrôle CNT → SI : ").append(if (cntSegmentEnd >= cntBase && cntSegmentEnd <= packageSourceLength) "segment SI dans le fichier" else "limites invalides")
+                                                          append("\nContrôle FIH : ").append(if (packageSourceLength >= 0x10000L) "région 0x10000 présente" else "région FIH incomplète")
+                                                          append("\nContrôle PFS → CNT : ").append(if (fihPfsEnd >= 0L && fihPfsEnd == cntBase) "continuité correcte" else "écart ou offsets invalides")
+                                                          append("\nContrôle CNT → SI : ").append(if (cntSegmentEnd >= cntBase && cntSegmentEnd <= packageSourceLength) "segment SI dans le fichier" else "limites invalides")
                                                           if (cntSegmentEnd >= 0L && cntSegmentEnd <= packageSourceLength - 4L) {
                                                               val siMagic = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, cntSegmentEnd, 4)
-                                                              append("\\nSignature SI : ").append(siMagic?.toString(Charsets.US_ASCII) ?: "lecture impossible")
+                                                              append("\nSignature SI : ").append(siMagic?.toString(Charsets.US_ASCII) ?: "lecture impossible")
                                                               append(if (siMagic?.contentEquals(byteArrayOf(0x50, 0x4B, 0x03, 0x04)) == true) " • ZIP local header reconnu" else " • signature ZIP non reconnue")
                                                           } else {
                                                               append("\\nSignature SI : segment absent ou trop court")

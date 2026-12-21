@@ -5504,16 +5504,14 @@ jobs:
                   val generation=inspectionGeneration
                   val snapshot=files.toList()
                   if(snapshot.isEmpty()) {
-                      Toast.makeText(this,"Aucun fichier $title détecté dans l’index du package.",Toast.LENGTH_LONG).show()
+                      Toast.makeText(this,"Aucun fichier "+title+" détecté dans l’index du package.",Toast.LENGTH_LONG).show()
                       return
                   }
                   val ordered=snapshot.sortedBy { it.path.lowercase(Locale.ROOT) }
-                  val labels=ordered.map { it.path.substringAfterLast('/')+"  •  "+humanSize(it.size) }.toTypedArray()
-                  AlertDialog.Builder(this).setTitle("$title • ${ordered.size} fichier(s)")
-                      .setItems(labels) { _, which ->
-                          if(generation==inspectionGeneration) previewFile(ordered[which].path,ordered[which].size,sourceUri,sourceExtension,generation)
-                      }
-                      .setPositiveButton("Fermer",null).show()
+                  val labels=ordered.map { it.path.substringAfterLast('/')+"  •  "+humanSize(it.size) }
+                  showStyledChoices(title+" • "+ordered.size+" fichier(s)",labels) { which ->
+                      if(generation==inspectionGeneration) previewFile(ordered[which].path,ordered[which].size,sourceUri,sourceExtension,generation)
+                  }
               }
           
               private fun showArtwork() {
@@ -5663,12 +5661,13 @@ jobs:
                       previewFile(file.path,file.size,sourceUri,sourceExtension,generation)
                       return
                   }
-                  val labels=candidates.map { file -> file.path.substringAfterLast('/')+"  •  "+file.path }.toTypedArray()
-                  AlertDialog.Builder(this).setTitle("Paramètres du jeu")
-                      .setItems(labels) { _,which ->
-                          val file=candidates[which]
-                          if(generation==inspectionGeneration) previewFile(file.path,file.size,sourceUri,sourceExtension,generation)
-                      }.setNegativeButton("Fermer",null).show()
+                  val labels=candidates.map { file -> file.path.substringAfterLast('/')+"  •  "+file.path }
+                  showStyledChoices("Paramètres du jeu",labels) { which ->
+                      val file=candidates[which]
+                      if(generation==inspectionGeneration) previewFile(file.path,file.size,sourceUri,sourceExtension,generation)
+                  }
+              }
+          
               }
           
               private fun previewFile(path:String,fileSize:Long,sourceUri:Uri?=selectedUri,sourceExtension:String=selectedExtension,generation:Int=inspectionGeneration) {

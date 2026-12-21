@@ -3587,17 +3587,23 @@ jobs:
                   if(header.size<8) return ""
                   val magic=header.copyOfRange(0,4).toString(Charsets.US_ASCII)
                   return when(magic) {
-                      "\u007fFIH" -> if((header[5].toInt() and 255)==0x80) "OFC (Official)" else "FPKG (Fake)"
+                      "\u007fFIH" -> if(header.size>5 && (header[5].toInt() and 255)==0x80) "OFC (Official)" else "FPKG (Fake)"
                       "\u007fLIH" -> "Backport (LIH)"
                       "\u007fCNT" -> {
-                          val pkgType=((header[4].toLong() and 255) shl 24) or ((header[5].toLong() and 255) shl 16) or ((header[6].toLong() and 255) shl 8) or (header[7].toLong() and 255)
-                          if((pkgType and 0x80000000L)!=0L) "OFC (Official)" else "FPKG (Fake)"
+                          val contentId=if(header.size>=0x64) header.copyOfRange(0x40,0x64).toString(Charsets.US_ASCII).substringBefore('\u0000') else ""
+                          val titleSegment=contentId.substringAfter('-', "").take(9)
+                          if(titleSegment.startsWith("PPSA",true)) {
+                              "PS5 CNT • classification non déterminée"
+                          } else {
+                              val pkgType=((header[4].toLong() and 255) shl 24) or ((header[5].toLong() and 255) shl 16) or ((header[6].toLong() and 255) shl 8) or (header[7].toLong() and 255)
+                              if((pkgType and 0x80000000L)!=0L) "OFC (Official)" else "FPKG (Fake)"
+                          }
                       }
                       else -> ""
                   }
               }
           
-              private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> {
+                  private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> {
                   fun normalize(path:String)=path.replace('\\','/').trim().trim('/').replace(Regex("/+"),"/")
                   val dirs=linkedSetOf<String>()
                   val files=data.files.mapNotNull { file ->
@@ -4295,18 +4301,38 @@ jobs:
           
               private fun showArtwork() {
                   val data=inspection?.coverDataUrl.orEmpty()
-                  val encoded=data.substringAfter(',',"")
-                  if(encoded.isBlank()) { Toast.makeText(this,"Aucune jaquette disponible dans ce package.",Toast.LENGTH_SHORT).show(); return }
-                  try {
-                      val bytes=Base64.decode(encoded,Base64.DEFAULT)
-                      val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
-                      if(bitmap==null) { Toast.makeText(this,"Image de jaquette illisible.",Toast.LENGTH_SHORT).show(); return }
-                      val view=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(8),dp(8),dp(8),dp(8)) }
-                      AlertDialog.Builder(this).setTitle("Artwork / Jaquette").setView(view).setPositiveButton("Fermer",null).show()
-                  } catch (_:Exception) { Toast.makeText(this,"Impossible de lire la jaquette.",Toast.LENGTH_SHORT).show() }
+                  val hasCover=data.substringAfter(',',"").isNotBlank()
+                  val artworkNames=setOf("icon0.png","pic0.png","pic1.png","pic2.png")
+                  val artworkFiles=inspection?.files.orEmpty().filter {
+                      it.path.substringAfterLast('/').lowercase(Locale.ROOT) in artworkNames && it.size in 1L..(16L*1024L*1024L)
+                  }.sortedBy { it.path.substringAfterLast('/').lowercase(Locale.ROOT) }
+                  val choices=ArrayList<Pair<String,DumpForgeFile?>>()
+                  if(hasCover) choices.add("Jaquette (Dump Forge)" to null)
+                  artworkFiles.forEach { choices.add(it.path.substringAfterLast('/')+" • "+humanSize(it.size) to it) }
+                  if(choices.isEmpty()) {
+                      Toast.makeText(this,"Aucune jaquette ni image Artwork reconnue dans ce package.",Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  AlertDialog.Builder(this).setTitle("Artwork • \${choices.size} image(s)")
+                      .setItems(choices.map { it.first }.toTypedArray()) { _,which ->
+                          val selected=choices[which].second
+                          if(selected!=null) previewFile(selected.path,selected.size)
+                          else {
+                              try {
+                                  val encoded=data.substringAfter(',',"")
+                                  val bytes=Base64.decode(encoded,Base64.DEFAULT)
+                                  val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+                                  if(bitmap==null) Toast.makeText(this,"Image de jaquette illisible.",Toast.LENGTH_SHORT).show()
+                                  else {
+                                      val view=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(8),dp(8),dp(8),dp(8)) }
+                                      AlertDialog.Builder(this).setTitle("Jaquette").setView(view).setPositiveButton("Fermer",null).show()
+                                  }
+                              } catch (_:Exception) { Toast.makeText(this,"Impossible de lire la jaquette.",Toast.LENGTH_SHORT).show() }
+                          }
+                      }.setPositiveButton("Fermer",null).show()
               }
           
-              private fun previewFile(path:String, fileSize:Long) {
+                  private fun previewFile(path:String, fileSize:Long) {
                   val uri=selectedUri ?: return
                   val ext=path.substringAfterLast('.',"").lowercase(Locale.ROOT)
                   val image=ext in setOf("png","jpg","jpeg","webp","bmp")

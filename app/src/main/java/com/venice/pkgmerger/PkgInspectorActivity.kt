@@ -61,7 +61,10 @@ class PkgInspectorActivity : Activity() {
         val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
         selectedUri=uri
         selectedExtension=ext
-        if(ext!="pkg") { Toast.makeText(this,"Cette première version de Pkg Inspector ouvre les PKG.",Toast.LENGTH_LONG).show(); return }
+        if(ext !in setOf("pkg","exfat","ffpkg","ffpfs","ffpfsc")) {
+            Toast.makeText(this,"Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG, FFPFS et FFPFSC.",Toast.LENGTH_LONG).show()
+            return
+        }
         metadata.text="Analyse du PKG…\nLecture des index internes, sans extraction."
         tree.removeAllViews()
         worker.execute {
@@ -81,8 +84,11 @@ class PkgInspectorActivity : Activity() {
                     append("\nVERSION : ").append(result.version.ifBlank { "—" })
                     append("\nFIRMWARE : ").append(result.firmware.ifBlank { "—" })
                     append("\nSDK : ").append(result.sdk.ifBlank { "—" })
+                    append("\nTYPE PS4 : ").append(result.ps4Kind.ifBlank { "—" })
                     append("\nFICHIERS : ").append(result.files.size)
-                    append("\nTAILLE DES FICHIERS : ").append(humanSize(result.totalBytes))
+                    append("\nTAILLE DES DONNÉES : ").append(humanSize(result.totalBytes))
+                    if(result.sourceBytes>0) append("\nTAILLE DU CONTENEUR : ").append(humanSize(result.sourceBytes))
+                    if(result.entitlementKey.isNotBlank()) append("\nENTITLEMENT KEY : ").append(result.entitlementKey)
                     result.details.forEach { append("\n• ").append(it) }
                     result.findings.forEach { append("\n⚠ ").append(it) }
                 }

@@ -342,6 +342,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
 
         checkFirstRunWelcome()
+        if (prefs.getBoolean("reopen_pkg_inspector_after_restart", false)) {
+            prefs.edit().remove("reopen_pkg_inspector_after_restart").apply()
+            ui.post { startActivity(Intent(this, PkgInspectorActivity::class.java)) }
+        }
     }
 
     private fun checkFirstRunWelcome() {

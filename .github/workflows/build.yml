@@ -4249,7 +4249,18 @@ jobs:
                       val logical=logicalPath(raw)
                       if(logical.isNotBlank()) addDirectoryAndParents(logical)
                   }
-                  val entries=(dirsByKey.values.map { TreeEntry(it,true,0L,it) }+byPath.values)
+                  val canonicalFiles=byPath.values.map { entry ->
+                      val parts=entry.path.split('/')
+                      val canonicalPath=parts.mapIndexed { index,part ->
+                          if(index==parts.lastIndex) part
+                          else {
+                              val parent=parts.take(index+1).joinToString("/")
+                              dirsByKey[parent.lowercase(Locale.ROOT)] ?: parent
+                          }
+                      }.joinToString("/")
+                      TreeEntry(canonicalPath,false,entry.size,entry.rawPath)
+                  }
+                  val entries=(dirsByKey.values.map { TreeEntry(it,true,0L,it) }+canonicalFiles)
                       .distinctBy { it.path.lowercase(Locale.ROOT) }
                   val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) }))
                   val grouped=sorted.groupBy { it.path.substringBeforeLast('/',"") }

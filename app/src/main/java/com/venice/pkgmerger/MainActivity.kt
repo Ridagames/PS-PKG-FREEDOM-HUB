@@ -36,6 +36,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.util.Base64
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
@@ -2327,7 +2328,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             if (itemInfo == null) requestPkgInfo(uris[idx])
             val iconUri = uris[idx]
             val iconKey = iconUri.toString()
-            val cachedIcon = synchronized(pkgIconCache) { pkgIconCache[iconKey] } ?: itemInfo.icon
+            val cachedIcon = synchronized(pkgIconCache) { pkgIconCache[iconKey] } ?: itemInfo?.icon
             val cover = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = GradientDrawable().apply {

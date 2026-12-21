@@ -78,6 +78,13 @@ internal object DumpForgeInspector {
         return try { parse(NativeEngine.inspectRemote(remotePath, adapter)) } catch (_: Throwable) { null } finally { adapter.close() }
     }
 
+    fun readRange(context: Context, uri: Uri, extension: String, internalPath: String, offset: Long, length: Int): ByteArray? {
+        val safeExtension = extension.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "pkg" }
+        val relative = "__source__/source.$safeExtension"
+        val remotePath = "flink://$SAF_KEY/$relative"
+        val adapter = try { SafSourceAdapter(context, uri, relative) } catch (_: Exception) { return null }
+        return try { NativeEngine.readFileRange(remotePath, adapter, internalPath, offset, length) } catch (_: Throwable) { null } finally { adapter.close() }
+    }
     fun inspectFolder(context: Context, treeUri: Uri): DumpForgeInfo? {
         val relative = "__source__"
         val remotePath = "flink://$SAF_KEY/$relative"

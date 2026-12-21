@@ -1127,7 +1127,7 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
         sourceInspectionUri = uri
         sourceInspectionInfo = null
         sourceInspectionLoadingUri = uri
-        sourceInfoLabel.text = "► ANALYSE DUMP FORGE…"
+        sourceInfoLabel.text = "► ANALYSE DU FICHIER…"
         worker.execute {
             val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
             val info = try {

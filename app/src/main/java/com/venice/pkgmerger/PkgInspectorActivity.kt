@@ -203,7 +203,7 @@ class PkgInspectorActivity : Activity() {
         val declared=be64(header,8)
         val count=be32(header,16)
         val entrySize=be32(header,20)
-        if(version!=1L || declared!=file.size || count !in 1..100000 || entrySize !in 48..4096) return null
+        if(version!=1L || declared!=file.size || count<1L || count>100000L || entrySize<48L || entrySize>4096L) return null
         val tableBytes=count*entrySize
         if(tableBytes>4L*1024L*1024L || 0x60L+tableBytes>file.size) return null
         val table=read(0x60L,tableBytes.toInt()) ?: return null

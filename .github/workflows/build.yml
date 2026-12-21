@@ -3477,6 +3477,9 @@ jobs:
               private var selectedExtension: String = "pkg"
               private val expanded = mutableSetOf<String>()
               private var filter = ""
+              private data class TreeEntry(val path:String,val directory:Boolean,val size:Long)
+              private var treeEntries:List<TreeEntry> = emptyList()
+              private var childrenByParent:Map<String,List<TreeEntry>> = emptyMap()
               private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
           
               override fun onCreate(savedInstanceState: Bundle?) {
@@ -3517,10 +3520,14 @@ jobs:
                   tree.removeAllViews()
                   worker.execute {
                       val result=DumpForgeInspector.inspectFile(this,uri,ext)
+                      val index=result?.let { buildTreeIndex(it) }
                       runOnUiThread {
                           if(isFinishing || isDestroyed) return@runOnUiThread
                           if(result==null) { metadata.text="Inspection impossible : PKG chiffré, illisible ou non pris en charge."; return@runOnUiThread }
-                          inspection=result; expanded.clear()
+                          inspection=result
+                          treeEntries=index?.first.orEmpty()
+                          childrenByParent=index?.second.orEmpty()
+                          expanded.clear()
                           metadata.text=buildString {
                               append("FICHIER : ").append(name)
                               append("\nTYPE : ").append(result.kind)
@@ -3545,25 +3552,55 @@ jobs:
                   }
               }
           
+              private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> {
+                  val dirs=HashSet<String>()
+                  data.files.forEach { file ->
+                      val parts=file.path.split('/')
+                      for(i in 1 until parts.size) dirs.add(parts.take(i).joinToString("/"))
+                  }
+                  dirs.addAll(data.emptyDirs)
+                  val entries=ArrayList<TreeEntry>(dirs.size+data.files.size)
+                  dirs.forEach { entries.add(TreeEntry(it,true,0L)) }
+                  data.files.forEach { entries.add(TreeEntry(it.path,false,it.size)) }
+                  val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) }))
+                  val grouped=sorted.groupBy { it.path.substringBeforeLast('/',"") }
+                  return Pair(sorted,grouped)
+              }
+          
               private fun renderTree() {
-                  val data=inspection ?: return
+                  if(inspection==null) return
                   tree.removeAllViews()
-                  val files=data.files.associateBy { it.path }
-                  val dirs=(data.files.flatMap { f -> val parts=f.path.split('/'); (1 until parts.size).map { parts.take(it).joinToString("/") } } + data.emptyDirs).toSet()
-                  val paths=(dirs+files.keys).filter { filter.isEmpty() || it.lowercase(Locale.ROOT).contains(filter) }.sortedWith(compareBy<String>({ !dirs.contains(it) },{ it.lowercase(Locale.ROOT) }))
-                  val visible=paths.filter { p -> if(filter.isNotEmpty()) true else { val parent=p.substringBeforeLast('/',""); parent.isEmpty() || parent in expanded } }
-                  if(visible.isEmpty()) { addTreeRow(if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."); return }
-                  visible.forEach { path ->
-                      val dir=dirs.contains(path)
-                      val depth=path.count { it=='/' }.coerceAtMost(7)
+                  val rows=ArrayList<Pair<TreeEntry,Int>>()
+                  if(filter.isNotEmpty()) {
+                      treeEntries.filter { it.path.lowercase(Locale.ROOT).contains(filter) }.forEach { entry ->
+                          rows.add(entry to entry.path.count { it=='/' }.coerceAtMost(7))
+                      }
+                  } else {
+                      fun appendChildren(parent:String,depth:Int) {
+                          childrenByParent[parent].orEmpty().forEach { entry ->
+                              rows.add(entry to depth.coerceAtMost(7))
+                              if(entry.directory && entry.path in expanded) appendChildren(entry.path,depth+1)
+                          }
+                      }
+                      appendChildren("",0)
+                  }
+                  if(rows.isEmpty()) { addTreeRow(if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."); return }
+                  rows.forEach { (entry,depth) ->
                       val prefix="   ".repeat(depth)
-                      val label=if(dir) (if(path in expanded) "▾ " else "▸ ")+prefix+"📁 "+path.substringAfterLast('/') else prefix+"📄 "+path.substringAfterLast('/')+"   "+humanSize(files[path]?.size ?: 0L)
+                      val label=if(entry.directory) {
+                          (if(entry.path in expanded) "▾ " else "▸ ")+prefix+"📁 "+entry.path.substringAfterLast('/')
+                      } else {
+                          prefix+(if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼 " else "📄 ")+entry.path.substringAfterLast('/')+"   "+humanSize(entry.size)
+                      }
                       addTreeRow(label) {
-                          if(dir && filter.isEmpty()) { if(!expanded.add(path)) expanded.remove(path); renderTree() }
-                          else if(!dir) previewFile(path, files[path]?.size ?: 0L)
+                          if(entry.directory && filter.isEmpty()) {
+                              if(!expanded.add(entry.path)) expanded.remove(entry.path)
+                              renderTree()
+                          } else if(!entry.directory) previewFile(entry.path,entry.size)
                       }
                   }
               }
+          
               private fun previewFile(path:String, fileSize:Long) {
                   val uri=selectedUri ?: return
                   val ext=path.substringAfterLast('.',"").lowercase(Locale.ROOT)

@@ -175,7 +175,7 @@ class PkgInspectorActivity : Activity() {
                     append("Signature : ").append(magic).append('\n')
                     append("Taille lue : ").append(header.size).append(" octets\n\n")
                     val exfatSignature = header.size >= 8 &&
-                        header.copyOfRange(3, 8).toString(Charsets.US_ASCII) == "EXFAT"
+                        header.copyOfRange(3, 11).toString(Charsets.US_ASCII) == "EXFAT   "
                     val pfsSignature = header.size >= 16 &&
                         ByteBuffer.wrap(header, 8, 8).order(ByteOrder.LITTLE_ENDIAN).long == 20130315L
                     val sourceLengthForProbe = inspection?.sourceBytes ?: 0L
@@ -281,7 +281,13 @@ class PkgInspectorActivity : Activity() {
                             fun ufsU32(p: Int) = ByteBuffer.wrap(sb, p, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
                             fun ufsU64(p: Int) = ByteBuffer.wrap(sb, p, 8).order(ByteOrder.LITTLE_ENDIAN).long.toULong()
                             append("Magic UFS2 : 0x").append(ufsU32(1372).toString(16).uppercase()).append('\n')
-                            append("Taille filesystem : ").append(ufsU64(1080)).append(" blocs\n")
+                            append("Nom du volume : ").append(sb.copyOfRange(0x2A8, 0x2C8).toString(Charsets.US_ASCII).trimEnd('\u0000')).append('\n')
+                            append("Point de montage : ").append(sb.copyOfRange(0xD4, 0xD4 + 468).toString(Charsets.US_ASCII).trimEnd('\u0000')).append('\n')
+                            append("Taille filesystem : ").append(ufsU64(1080)).append(" fragments\n")
+                            append("Fragments de données : ").append(ufsU64(0x440)).append('\n')
+                            append("Taille inode : 256 octets (UFS2)\n")
+                            append("Taille fournisseur : ").append(ufsU64(0x368)).append(" octets\n")
+                            append("Flags filesystem : 0x").append(ufsU32(0x520).toString(16).uppercase()).append('\n')
                             append("Inode table start : ").append(ufsU32(16)).append('\n')
                             append("Nombre de groupes : ").append(ufsU32(44)).append('\n')
                             append("Taille bloc : ").append(ufsU32(48)).append(" octets\n")

@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.util.Base64
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -41,6 +42,7 @@ class PkgInspectorActivity : Activity() {
         root.addView(Button(this).apply { text="📂 Sélectionner un PKG"; setOnClickListener { choosePackage() } }, LinearLayout.LayoutParams(-1,dp(46)))
         metadata = TextView(this).apply { text="Sélectionne un package pour afficher ses informations."; textSize=12f; setTextColor(Color.LTGRAY); setPadding(dp(10),dp(10),dp(10),dp(10)); setBackgroundColor(Color.rgb(30,41,59)) }
         root.addView(metadata, LinearLayout.LayoutParams(-1,-2))
+        root.addView(Button(this).apply { text="🖼 Artwork / Jaquette"; setOnClickListener { showArtwork() } },LinearLayout.LayoutParams(-1,dp(42)))
         val search = EditText(this).apply { hint="Rechercher un fichier ou dossier…"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); addTextChangedListener(object: android.text.TextWatcher { override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}; override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){ filter=s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty(); renderTree() }; override fun afterTextChanged(s:android.text.Editable?){} }) }
         root.addView(search, LinearLayout.LayoutParams(-1,dp(48)))
         val scroll = ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
@@ -151,6 +153,19 @@ class PkgInspectorActivity : Activity() {
                 } else if(!entry.directory) previewFile(entry.path,entry.size)
             }
         }
+    }
+
+    private fun showArtwork() {
+        val data=inspection?.coverDataUrl.orEmpty()
+        val encoded=data.substringAfter(',',"")
+        if(encoded.isBlank()) { Toast.makeText(this,"Aucune jaquette disponible dans ce package.",Toast.LENGTH_SHORT).show(); return }
+        try {
+            val bytes=Base64.decode(encoded,Base64.DEFAULT)
+            val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+            if(bitmap==null) { Toast.makeText(this,"Image de jaquette illisible.",Toast.LENGTH_SHORT).show(); return }
+            val view=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(8),dp(8),dp(8),dp(8)) }
+            AlertDialog.Builder(this).setTitle("Artwork / Jaquette").setView(view).setPositiveButton("Fermer",null).show()
+        } catch (_:Exception) { Toast.makeText(this,"Impossible de lire la jaquette.",Toast.LENGTH_SHORT).show() }
     }
 
     private fun previewFile(path:String, fileSize:Long) {

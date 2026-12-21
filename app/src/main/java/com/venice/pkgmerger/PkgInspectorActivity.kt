@@ -58,6 +58,7 @@ class PkgInspectorActivity : Activity() {
         metadata = TextView(this).apply { text="Sélectionne un package pour afficher ses informations."; textSize=12f; setTextColor(Color.LTGRAY); setPadding(dp(10),dp(10),dp(10),dp(10)); setBackgroundColor(Color.rgb(30,41,59)) }
         root.addView(metadata, LinearLayout.LayoutParams(-1,-2))
         root.addView(Button(this).apply { text="🖼 Artwork / Jaquette"; setOnClickListener { showArtwork() } },LinearLayout.LayoutParams(-1,dp(42)))
+        root.addView(Button(this).apply { text="📋 PARAM.SFO / param.json"; setOnClickListener { showPackageParameters() } },LinearLayout.LayoutParams(-1,dp(42)))
         val categories=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         categories.addView(Button(this).apply { text="🏆 Trophées"; setOnClickListener { showTrophies() } },LinearLayout.LayoutParams(0,dp(42),1f))
         categories.addView(Button(this).apply { text="🎮 Activités"; setOnClickListener { showActivities() } },LinearLayout.LayoutParams(0,dp(42),1f))
@@ -984,7 +985,34 @@ class PkgInspectorActivity : Activity() {
             }.setPositiveButton("Fermer",null).show()
     }
 
-        private fun previewFile(path:String, fileSize:Long) {
+        private fun showPackageParameters() {
+        val files=inspection?.files.orEmpty()
+        val candidates=files.filter { file ->
+            val name=file.path.substringAfterLast('/').lowercase(Locale.ROOT)
+            name=="param.sfo" || name=="param.json"
+        }.sortedWith(compareBy<DumpForgeFile>(
+            { if(it.path.lowercase(Locale.ROOT).contains("sce_sys/")) 0 else 1 },
+            { if(it.path.endsWith("param.sfo",true)) 0 else 1 },
+            { it.path.count { ch -> ch=='/' } }
+        ))
+        if(candidates.isEmpty()) {
+            Toast.makeText(this,"Aucun PARAM.SFO ou param.json trouvé dans ce package.",Toast.LENGTH_LONG).show()
+            return
+        }
+        if(candidates.size==1) {
+            val file=candidates.first()
+            previewFile(file.path,file.size)
+            return
+        }
+        val labels=candidates.map { file -> file.path.substringAfterLast('/')+"  •  "+file.path }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Paramètres du jeu")
+            .setItems(labels) { _,which ->
+                val file=candidates[which]
+                previewFile(file.path,file.size)
+            }.setNegativeButton("Fermer",null).show()
+    }
+
+    private fun previewFile(path:String, fileSize:Long) {
         val uri=selectedUri ?: return
         val ext=path.substringAfterLast('.',"").lowercase(Locale.ROOT)
         val image=ext in setOf("png","jpg","jpeg","webp","bmp")

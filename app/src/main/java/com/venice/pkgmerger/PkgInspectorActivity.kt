@@ -274,7 +274,121 @@ class PkgInspectorActivity : Activity() {
                                 }
                             }
                         } else append("\n\nOffset CNT invalide : lecture refusée.")
-                    } else {
+                    } else if (magic == "\u007fCNT") {
+                        val ps4Header = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 0x1100)
+                        if (ps4Header == null || ps4Header.size < 0x1000) {
+                            append("FORMAT PS4 CNT\nLecture de l'en-tête étendu impossible ou incomplète.")
+                        } else {
+                            fun u16(p: Int) = ByteBuffer.wrap(ps4Header, p, 2).order(ByteOrder.BIG_ENDIAN).short.toInt() and 0xFFFF
+                            fun u32(p: Int) = ByteBuffer.wrap(ps4Header, p, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                            fun u64(p: Int) = ByteBuffer.wrap(ps4Header, p, 8).order(ByteOrder.BIG_ENDIAN).long.toULong()
+                            fun hex(p: Int, n: Int) = ps4Header.copyOfRange(p, p + n).joinToString("") { "%02X".format(it.toInt() and 255) }
+                            val count = u32(0x10)
+                            val tableOffset = u32(0x18)
+                            val fileCount = u32(0x0C)
+                            append("FORMAT PS4 PKG / CNT\n")
+                            append("Magic : ").append(ps4Header.copyOfRange(0, 4).toString(Charsets.US_ASCII)).append('\n')
+                            append("Type / Flags : 0x").append(u32(0x04).toString(16).uppercase()).append('\n')
+                            append("Finalisé : ").append(if ((u32(0x04) and 0x80000000L) != 0L) "Oui" else "Non").append('\n')
+                            append("Champ 0x08 : 0x").append(u32(0x08).toString(16).uppercase()).append('\n')
+                            append("Nombre de fichiers : ").append(fileCount).append('\n')
+                            append("Nombre d'entrées : ").append(count).append('\n')
+                            append("Entrées SC : ").append(u16(0x14)).append('\n')
+                            append("Second compteur : ").append(u16(0x16)).append('\n')
+                            append("Offset table : 0x").append(tableOffset.toString(16).uppercase()).append('\n')
+                            append("Taille données entrées : 0x").append(u32(0x1C).toString(16).uppercase()).append('\n')
+                            append("Body offset : 0x").append(u64(0x20).toString(16).uppercase()).append('\n')
+                            append("Body size : 0x").append(u64(0x28).toString(16).uppercase()).append('\n')
+                            append("Content offset : 0x").append(u64(0x30).toString(16).uppercase()).append('\n')
+                            append("Content size : 0x").append(u64(0x38).toString(16).uppercase()).append('\n')
+                            val contentId = ps4Header.copyOfRange(0x40, 0x40 + 36).toString(Charsets.US_ASCII).trimEnd('\u0000')
+                            append("Content ID : ").append(contentId.ifBlank { "—" }).append('\n')
+                            append("DRM type : 0x").append(u32(0x70).toString(16).uppercase())
+                                .append(if (u32(0x70) == 15L) " (PS4)" else " (inconnu)").append('\n')
+                            append("Content type : 0x").append(u32(0x74).toString(16).uppercase()).append('\n')
+                            append("Content flags : 0x").append(u32(0x78).toString(16).uppercase()).append('\n')
+                            append("Promote size : 0x").append(u32(0x7C).toString(16).uppercase()).append('\n')
+                            append("Version date : 0x").append(u32(0x80).toString(16).uppercase()).append('\n')
+                            append("Version hash : 0x").append(u32(0x84).toString(16).uppercase()).append('\n')
+                            append("IRO tag : 0x").append(u32(0x98).toString(16).uppercase()).append('\n')
+                            append("EKC version : 0x").append(u32(0x9C).toString(16).uppercase()).append('\n')
+                            append("PFS image count : ").append(u32(0x404)).append('\n')
+                            append("PFS flags : 0x").append(u64(0x408).toString(16).uppercase()).append('\n')
+                            append("PFS image offset : 0x").append(u64(0x410).toString(16).uppercase()).append('\n')
+                            append("PFS image size : 0x").append(u64(0x418).toString(16).uppercase()).append('\n')
+                            append("Mount image offset : 0x").append(u64(0x420).toString(16).uppercase()).append('\n')
+                            append("Mount image size : 0x").append(u64(0x428).toString(16).uppercase()).append('\n')
+                            append("Package size : 0x").append(u64(0x430).toString(16).uppercase()).append('\n')
+                            append("PFS signed size : 0x").append(u32(0x438).toString(16).uppercase()).append('\n')
+                            append("PFS cache size : 0x").append(u32(0x43C).toString(16).uppercase()).append('\n')
+                            append("PFS image digest : ").append(hex(0x440, 32)).append('\n')
+                            append("PFS signed digest : ").append(hex(0x460, 32)).append('\n')
+                            append("PFS split size #0 : 0x").append(u64(0x480).toString(16).uppercase()).append('\n')
+                            append("PFS split size #1 : 0x").append(u64(0x488).toString(16).uppercase()).append('\n')
+                            append("Digest table entries #1 : ").append(hex(0x100, 32)).append('\n')
+                            append("Digest table entries #2 : ").append(hex(0x120, 32)).append('\n')
+                            append("Digest table : ").append(hex(0x140, 32)).append('\n')
+                            append("Body digest : ").append(hex(0x160, 32)).append('\n')
+                            append("Package digest : ").append(hex(0xFE0, 32)).append('\n')
+                            val tableLength = count * 0x20L
+                            if (count >= 1L && count <= 0x10000L && tableOffset >= 0x5A0L &&
+                                tableLength <= 4L * 1024 * 1024 && tableOffset + tableLength <= Long.MAX_VALUE) {
+                                val table = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                    tableOffset, tableLength.toInt())
+                                if (table != null && table.size.toLong() == tableLength) {
+                                    data class Ps4EntryRow(val id: Long, val nameOffset: Long, val flags1: Long, val flags2: Long, val dataOffset: Long, val dataSize: Long)
+                                    val rows = ArrayList<Ps4EntryRow>(count.toInt())
+                                    for (index in 0 until count.toInt()) {
+                                        val p = index * 0x20
+                                        fun field(q: Int) = ByteBuffer.wrap(table, p + q, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                                        rows.add(Ps4EntryRow(field(0), field(4), field(8), field(12), field(16), field(20)))
+                                    }
+                                    val namesEntry = rows.firstOrNull { it.id == 0x200L }
+                                    val names = if (namesEntry != null && namesEntry.dataSize in 1..(4L * 1024 * 1024) &&
+                                        namesEntry.dataOffset <= Long.MAX_VALUE) {
+                                        DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                            namesEntry.dataOffset, namesEntry.dataSize.toInt())
+                                    } else null
+                                    val knownNames = mapOf(
+                                        0x400L to "license.dat", 0x401L to "license.info", 0x402L to "nptitle.dat",
+                                        0x403L to "npbind.dat", 0x404L to "selfinfo.dat", 0x406L to "imageinfo.dat",
+                                        0x409L to "psreserved.dat", 0x1000L to "param.sfo", 0x1001L to "playgo-chunk.dat",
+                                        0x1002L to "playgo-chunk.sha", 0x1003L to "playgo-manifest.xml",
+                                        0x1006L to "pic1.png", 0x1200L to "icon0.png", 0x1220L to "pic0.png",
+                                        0x1240L to "snd0.at9", 0x1260L to "changeinfo.xml", 0x1400L to "trophy00.trp"
+                                    )
+                                    append("\n\nTABLE DES ENTRÉES PS4 (").append(rows.size).append(")")
+                                    rows.forEach { row ->
+                                        val resolvedName = names?.let { bytes ->
+                                            if (row.nameOffset < bytes.size.toLong() && row.nameOffset <= Int.MAX_VALUE.toLong()) {
+                                                val begin = row.nameOffset.toInt()
+                                                val finish = (begin until bytes.size).firstOrNull { bytes[it].toInt() == 0 } ?: bytes.size
+                                                if (finish > begin) bytes.copyOfRange(begin, finish).toString(Charsets.US_ASCII) else ""
+                                            } else ""
+                                        }.orEmpty()
+                                        val name = resolvedName.ifBlank { knownNames[row.id] ?: "entry_0x%08X.bin".format(row.id) }
+                                        append("\n\n").append(name)
+                                        append("\n  ID : 0x").append(row.id.toString(16).uppercase())
+                                        append("\n  Name offset : 0x").append(row.nameOffset.toString(16).uppercase())
+                                        append("\n  Flags1 : 0x").append(row.flags1.toString(16).uppercase())
+                                        append("\n  Flags2 : 0x").append(row.flags2.toString(16).uppercase())
+                                        append("\n  Data offset : 0x").append(row.dataOffset.toString(16).uppercase())
+                                        append("\n  Data size : ").append(row.dataSize).append(" octets")
+                                        append("\n  Stockage chiffré : ").append(if ((row.flags1 and 0x80000000L) != 0L) "Oui" else "Non")
+                                        append("\n  Index de clé : ").append((row.flags2 ushr 12) and 0x0FL)
+                                    }
+                                } else append("\n\nTable d'entrées inaccessible ou incomplète.")
+                            } else append("\n\nTable d'entrées hors limites ou trop volumineuse : lecture refusée.")
+                            append("\n\nEn-tête PS4 brut (0x1100 octets) :")
+                            var rawPos = 0
+                            while (rawPos < ps4Header.size) {
+                                val limit = minOf(rawPos + 16, ps4Header.size)
+                                append("\n%04X".format(rawPos)).append("  ")
+                                for (j in rawPos until limit) append("%02X ".format(ps4Header[j].toInt() and 255))
+                                rawPos = limit
+                            }
+                        }
+
                         append("En-tête brut (premiers 128 octets)\n")
                         val limit = minOf(header.size, 128)
                         var offset = 0

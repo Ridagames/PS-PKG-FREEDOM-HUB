@@ -1,0 +1,87 @@
+package com.venice.pkgmerger
+
+import android.content.Context
+import android.net.Uri
+import android.system.Os
+import androidx.documentfile.provider.DocumentFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+/** Accès SAF strictement en lecture seule à un dossier Dump sélectionné. */
+internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val rootPath: String) {
+    private val app = context.applicationContext
+    private val resolver = app.contentResolver
+    private val root = DocumentFile.fromTreeUri(app, treeUri)
+        ?: throw IOException("Dossier SAF inaccessible")
+
+    private fun resolve(path: String): DocumentFile? {
+        val normalized = path.trimStart('/').trimEnd('/')
+        if (normalized == rootPath) return root
+        if (!normalized.startsWith("$rootPath/")) return null
+        val relative = normalized.removePrefix("$rootPath/")
+        if (relative.isBlank() || relative.split('/').any { it.isBlank() || it == "." || it == ".." }) return null
+        var current = root
+        for (part in relative.split('/')) current = current.findFile(part) ?: return null
+        return current
+    }
+
+    fun stat(path: String): String {
+        val file = resolve(path) ?: return JSONObject().put("exists", false).toString()
+        return JSONObject()
+            .put("exists", true)
+            .put("dir", file.isDirectory)
+            .put("size", if (file.isFile) file.length().coerceAtLeast(0L) else 0L)
+            .put("mtime", file.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
+            .put("link", false)
+            .toString()
+    }
+
+    fun list(path: String): String {
+        val dir = resolve(path)?.takeIf { it.isDirectory }
+            ?: throw IOException("Dossier Dump introuvable")
+        val result = JSONArray()
+        dir.listFiles().forEach { child ->
+            val name = child.name ?: return@forEach
+            if (name == "." || name == ".." || name.contains('/')) return@forEach
+            result.put(JSONObject()
+                .put("name", name)
+                .put("dir", child.isDirectory)
+                .put("size", if (child.isFile) child.length().coerceAtLeast(0L) else 0L)
+                .put("mtime", child.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
+                .put("link", false)
+                .put("special", false)
+                .put("bad_name", false))
+        }
+        return result.toString()
+    }
+
+    fun readAt(path: String, offset: Long, length: Int): ByteArray {
+        if (offset < 0L || length < 0 || length > MAX_READ_BYTES) throw IOException("Lecture SAF invalide")
+        val file = resolve(path)?.takeIf { it.isFile } ?: throw IOException("Fichier Dump introuvable")
+        val pfd = resolver.openFileDescriptor(file.uri, "r") ?: throw IOException("Ouverture SAF impossible")
+        return pfd.use {
+            val output = ByteArray(length)
+            var done = 0
+            while (done < length) {
+                val count = Os.pread(it.fileDescriptor, output, done, length - done, offset + done)
+                if (count <= 0) break
+                done += count
+            }
+            if (done == output.size) output else output.copyOf(done)
+        }
+    }
+
+    fun mkdir(path: String): Unit = throw IOException("Source en lecture seule")
+    fun create(path: String): Long = throw IOException("Source en lecture seule")
+    fun writeAt(id: Long, offset: Long, bytes: ByteArray): Unit = throw IOException("Source en lecture seule")
+    fun sync(id: Long): Unit = throw IOException("Source en lecture seule")
+    fun close(id: Long): Unit = Unit
+    fun reopen(id: Long): Unit = throw IOException("Source en lecture seule")
+    fun renameNoReplace(from: String, to: String): Unit = throw IOException("Source en lecture seule")
+    fun renameReplace(from: String, to: String): Unit = throw IOException("Source en lecture seule")
+    fun remove(path: String): Unit = throw IOException("Source en lecture seule")
+    fun freeSpace(path: String): Long = 0L
+
+    private companion object { const val MAX_READ_BYTES = 4 * 1024 * 1024 }
+}

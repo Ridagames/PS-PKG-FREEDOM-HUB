@@ -776,9 +776,18 @@ class PkgInspectorActivity : Activity() {
         tree.removeAllViews()
         val rows=ArrayList<Pair<TreeEntry,Int>>()
         if(filter.isNotEmpty()) {
-            val matchingDirs=treeEntries.filter { it.directory && it.path.lowercase(Locale.ROOT).contains(filter) }.map { it.path }
-            treeEntries.filter { !it.directory && (it.path.lowercase(Locale.ROOT).contains(filter) || matchingDirs.any { dir -> it.path.startsWith(dir+"/") }) }
-                .forEach { entry -> rows.add(entry to entry.path.count { it=='/' }.coerceAtMost(7)) }
+            val matchingDirs=treeEntries.filter { it.directory && it.path.contains(filter,ignoreCase=true) }
+            val matchingDirPaths=matchingDirs.map { it.path }
+            matchingDirs.forEach { entry ->
+                rows.add(entry to entry.path.count { it=='/' }.coerceAtMost(7))
+            }
+            treeEntries.filter { !it.directory && (
+                it.path.contains(filter,ignoreCase=true) ||
+                matchingDirPaths.any { dir -> it.path.startsWith("$dir/",ignoreCase=true) }
+            ) }.forEach { entry ->
+                rows.add(entry to entry.path.count { it=='/' }.coerceAtMost(7))
+            }
+            rows.sortWith(compareBy<Pair<TreeEntry,Int>>({ it.first.path.lowercase(Locale.ROOT) },{ !it.first.directory }))
         } else {
             fun appendChildren(parent:String,depth:Int) {
                 childrenByParent[parent].orEmpty().forEach { entry ->

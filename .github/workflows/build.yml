@@ -3496,6 +3496,8 @@ jobs:
               private var childrenByParent:Map<String,List<TreeEntry>> = emptyMap()
               private var pendingExport:TreeEntry? = null
               private val exportRequestCode=7413
+              private val reportRequestCode=7414
+              private var pendingReport:String?=null
               private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
           
               override fun onCreate(savedInstanceState: Bundle?) {
@@ -3507,6 +3509,7 @@ jobs:
                   root.addView(metadata, LinearLayout.LayoutParams(-1,-2))
                   root.addView(Button(this).apply { text="🖼 Artwork / Jaquette"; setOnClickListener { showArtwork() } },LinearLayout.LayoutParams(-1,dp(42)))
                   root.addView(Button(this).apply { text="📋 PARAM.SFO / param.json"; setOnClickListener { showPackageParameters() } },LinearLayout.LayoutParams(-1,dp(42)))
+                  root.addView(Button(this).apply { text="📄 Exporter le rapport"; setOnClickListener { requestMetadataReport() } },LinearLayout.LayoutParams(-1,dp(42)))
                   val categories=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
                   categories.addView(Button(this).apply { text="🏆 Trophées"; setOnClickListener { showTrophies() } },LinearLayout.LayoutParams(0,dp(42),1f))
                   categories.addView(Button(this).apply { text="🎮 Activités"; setOnClickListener { showActivities() } },LinearLayout.LayoutParams(0,dp(42),1f))
@@ -3528,6 +3531,15 @@ jobs:
               @Deprecated("Compatibilité avec la structure actuelle du projet")
               override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
                   super.onActivityResult(requestCode,resultCode,data)
+                  if(requestCode==reportRequestCode) {
+                      val report=pendingReport
+                      pendingReport=null
+                      if(resultCode==RESULT_OK && report!=null) {
+                          val destination=data?.data
+                          if(destination!=null) saveMetadataReport(destination,report)
+                      }
+                      return
+                  }
                   if(requestCode==exportRequestCode) {
                       val entry=pendingExport
                       pendingExport=null
@@ -4462,7 +4474,78 @@ jobs:
                       }.setPositiveButton("Fermer",null).show()
               }
           
-                  private fun showPackageParameters() {
+                  private fun requestMetadataReport() {
+                  val data=inspection
+                  if(data==null) {
+                      Toast.makeText(this,"Sélectionne d'abord un package.",Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  val report=buildString {
+                      append("PS PKG FREEDOM HUB — PKG INSPECTOR\n")
+                      append("RAPPORT D'INSPECTION\n")
+                      append("========================================\n\n")
+                      append("TYPE : ").append(data.kind).append('\n')
+                      append("PLATEFORME : ").append(data.platform).append('\n')
+                      append("JEU : ").append(data.title.ifBlank { "—" }).append('\n')
+                      append("TITLE ID : ").append(data.titleId.ifBlank { "—" }).append('\n')
+                      append("CONTENT ID : ").append(data.contentId.ifBlank { "—" }).append('\n')
+                      append("RÉGION : ").append(data.region).append('\n')
+                      append("VERSION : ").append(data.version.ifBlank { "—" }).append('\n')
+                      append("FIRMWARE : ").append(data.firmware.ifBlank { "—" }).append('\n')
+                      append("SDK : ").append(data.sdk.ifBlank { "—" }).append('\n')
+                      append("TAILLE DES DONNÉES : ").append(humanSize(data.totalBytes)).append('\n')
+                      if(data.sourceBytes>0) append("TAILLE DU CONTENEUR : ").append(humanSize(data.sourceBytes)).append('\n')
+                      if(data.ps4Kind.isNotBlank()) append("TYPE PS4 : ").append(data.ps4Kind).append('\n')
+                      if(data.entitlementKey.isNotBlank()) append("ENTITLEMENT KEY : ").append(data.entitlementKey).append('\n')
+                      if(data.applicationCategoryType.isNotBlank()) append("CATÉGORIE : ").append(data.applicationCategoryType).append('\n')
+                      if(data.masterVersion.isNotBlank()) append("MASTER VERSION : ").append(data.masterVersion).append('\n')
+                      if(data.conceptId.isNotBlank()) append("CONCEPT ID : ").append(data.conceptId).append('\n')
+                      if(data.applicationDrmType.isNotBlank()) append("DRM : ").append(data.applicationDrmType).append('\n')
+                      append("\nDÉTAILS\n----------------------------------------\n")
+                      if(data.details.isEmpty()) append("Aucun détail supplémentaire.\n")
+                      else data.details.forEach { append("• ").append(it).append('\n') }
+                      append("\nAVERTISSEMENTS\n----------------------------------------\n")
+                      if(data.findings.isEmpty()) append("Aucun avertissement signalé.\n")
+                      else data.findings.forEach { append("• ").append(it).append('\n') }
+                      append("\nARBORESCENCE DES FICHIERS (").append(data.files.size).append(")\n")
+                      append("----------------------------------------\n")
+                      data.files.sortedBy { it.path.lowercase(Locale.ROOT) }.forEach { file ->
+                          append(file.path).append("  |  ").append(file.size).append(" octets").append('\n')
+                      }
+                      append("\nRapport généré par Pkg Inspector.\n")
+                      append("Aucun fichier du package n'a été extrait pour créer ce rapport.\n")
+                  }
+                  pendingReport=report
+                  val safeId=data.titleId.ifBlank { data.contentId }.replace(Regex("[^A-Za-z0-9._-]"),"_").ifBlank { "package" }
+                  val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                      addCategory(Intent.CATEGORY_OPENABLE)
+                      type="text/plain"
+                      putExtra(Intent.EXTRA_TITLE,safeId+"_inspection.txt")
+                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                  }
+                  try { startActivityForResult(intent,reportRequestCode) }
+                  catch (_:Exception) {
+                      pendingReport=null
+                      Toast.makeText(this,"Impossible d'ouvrir le sélecteur d'enregistrement.",Toast.LENGTH_LONG).show()
+                  }
+              }
+          
+              private fun saveMetadataReport(destination:Uri,report:String) {
+                  worker.execute {
+                      val error=try {
+                          contentResolver.openOutputStream(destination,"w")?.use { it.write(report.toByteArray(Charsets.UTF_8)) }
+                              ?: throw java.io.IOException("Ouverture du fichier de destination impossible.")
+                          null
+                      } catch(e:Exception) { e.message ?: "Erreur d'écriture." }
+                      runOnUiThread {
+                          if(isFinishing || isDestroyed) return@runOnUiThread
+                          if(error==null) Toast.makeText(this,"Rapport exporté.",Toast.LENGTH_SHORT).show()
+                          else Toast.makeText(this,"Échec de l'export : $error",Toast.LENGTH_LONG).show()
+                      }
+                  }
+              }
+          
+              private fun showPackageParameters() {
                   val files=inspection?.files.orEmpty()
                   val candidates=files.filter { file ->
                       val name=file.path.substringAfterLast('/').lowercase(Locale.ROOT)

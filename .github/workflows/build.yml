@@ -4811,6 +4811,28 @@ jobs:
                   return npid to result
               }
           
+              private fun decodeTrophyIcon(icon:ByteArray):android.graphics.Bitmap? {
+                  if(icon.size !in 24..(1024*1024)) return null
+                  val signature=byteArrayOf(0x89.toByte(),0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A)
+                  if(!icon.copyOfRange(0,8).contentEquals(signature) ||
+                      icon.copyOfRange(12,16).toString(Charsets.US_ASCII)!="IHDR") return null
+                  val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                  if(BitmapFactory.decodeByteArray(icon,0,icon.size,bounds)==null &&
+                      (bounds.outWidth<=0 || bounds.outHeight<=0)) return null
+                  if(bounds.outWidth !in 1..1024 || bounds.outHeight !in 1..1024) return null
+                  val options=BitmapFactory.Options().apply {
+                      inSampleSize=when {
+                          bounds.outWidth>512 || bounds.outHeight>512 -> 4
+                          bounds.outWidth>256 || bounds.outHeight>256 -> 2
+                          else -> 1
+                      }
+                      inPreferredConfig=Bitmap.Config.RGB_565
+                  }
+                  return try { BitmapFactory.decodeByteArray(icon,0,icon.size,options) }
+                      catch (_:OutOfMemoryError) { null }
+                      catch (_:Exception) { null }
+              }
+          
               private fun inferUcpGrade(icon:ByteArray?,trophyId:String):String {
                   if(trophyId=="0" || trophyId=="0000") return "Platine"
                   if(icon==null) return "Inconnu"
@@ -5076,7 +5098,7 @@ jobs:
                                       textSize=14f; setTextColor(Color.WHITE); setPadding(dp(16),dp(12),dp(16),dp(12))
                                   }
                                   val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-                                  if(trophy.icon!=null) { val bmp=BitmapFactory.decodeByteArray(trophy.icon,0,trophy.icon.size); if(bmp!=null) panel.addView(ImageView(this@PkgInspectorActivity).apply { setImageBitmap(bmp); layoutParams=LinearLayout.LayoutParams(dp(80),dp(80)); setPadding(dp(8),dp(8),dp(8),dp(8)) }) }
+                                  if(trophy.icon!=null) { val bmp=decodeTrophyIcon(trophy.icon); if(bmp!=null) panel.addView(ImageView(this@PkgInspectorActivity).apply { setImageBitmap(bmp); layoutParams=LinearLayout.LayoutParams(dp(80),dp(80)); setPadding(dp(8),dp(8),dp(8),dp(8)) }) }
                                   panel.addView(content)
                                   AlertDialog.Builder(this).setTitle(trophy.name.ifBlank { "Trophée " + trophy.id }).setView(panel).setPositiveButton("Fermer",null).show()
                               }.setPositiveButton("Fermer",null).show()

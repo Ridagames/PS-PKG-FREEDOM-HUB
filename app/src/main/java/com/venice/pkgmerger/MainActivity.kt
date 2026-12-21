@@ -162,6 +162,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     private val pkgInfoCache = HashMap<String, PkgInfo>()
     private val pkgInfoLoading = HashSet<String>()
     private val pkgInfoWorker = Executors.newSingleThreadExecutor()
+    @Volatile private var selectionRequestId = 0
     private val pkgIconCache = HashMap<String, Bitmap>()
     private val pkgIconLoading = HashSet<String>()
     private val pkgIconTargets = HashMap<String, MutableList<WeakReference<ImageView>>>()
@@ -2031,19 +2032,38 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
 
         if (req == 1) {
-            uris.clear(); names.clear(); sizes.clear(); pkgInfoCache.clear()
+            val selectedUris = ArrayList<Uri>()
             val clip = data?.clipData
             if (clip != null) {
-                for (i in 0 until clip.itemCount) {
-                    val u = clip.getItemAt(i).uri
-                    if (isPkgFile(getFileName(u))) add(u)
-                }
+                for (i in 0 until clip.itemCount) selectedUris.add(clip.getItemAt(i).uri)
             } else {
-                data?.data?.let { u -> if (isPkgFile(getFileName(u))) add(u) }
+                data?.data?.let { selectedUris.add(it) }
             }
+            val requestId = ++selectionRequestId
+            uris.clear(); names.clear(); sizes.clear()
+            synchronized(pkgInfoCache) { pkgInfoCache.clear(); pkgInfoLoading.clear() }
             reversed = false
             rewardChestView?.visibility = View.GONE
-            refresh()
+            listContainer.removeAllViews()
+            checkView.text = "Lecture des fichiers sélectionnés…"
+            pkgInfoWorker.execute {
+                val selected = selectedUris.mapNotNull { uri ->
+                    val name = getFileName(uri)
+                    if (!isPkgFile(name)) null else {
+                        persist(uri)
+                        Triple(uri, name, getMetadataSize(uri))
+                    }
+                }
+                ui.post {
+                    if (requestId == selectionRequestId && !isFinishing) {
+                        uris.clear(); names.clear(); sizes.clear()
+                        selected.forEach { (uri, name, fileSize) ->
+                            uris.add(uri); names.add(name); sizes.add(fileSize)
+                        }
+                        refresh()
+                    }
+                }
+            }
         } else if (req == 2 || req == 4) {
             val u = data?.data ?: return
             persist(u, true)

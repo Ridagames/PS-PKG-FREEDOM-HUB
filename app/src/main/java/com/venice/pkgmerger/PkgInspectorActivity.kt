@@ -1,0 +1,110 @@
+package com.venice.pkgmerger
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/** Explorateur en lecture seule : l'index du package est parcouru sans extraction complète. */
+class PkgInspectorActivity : Activity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var metadata: TextView
+    private lateinit var tree: LinearLayout
+    private var inspection: DumpForgeInfo? = null
+    private val expanded = mutableSetOf<String>()
+    private var filter = ""
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14)); setBackgroundColor(Color.rgb(15,23,42)) }
+        root.addView(TextView(this).apply { text="🔍  PKG INSPECTOR"; textSize=20f; setTextColor(Color.WHITE); typeface=Typeface.DEFAULT_BOLD })
+        root.addView(Button(this).apply { text="📂 Sélectionner un PKG"; setOnClickListener { choosePackage() } }, LinearLayout.LayoutParams(-1,dp(46)))
+        metadata = TextView(this).apply { text="Sélectionne un package pour afficher ses informations."; textSize=12f; setTextColor(Color.LTGRAY); setPadding(dp(10),dp(10),dp(10),dp(10)); setBackgroundColor(Color.rgb(30,41,59)) }
+        root.addView(metadata, LinearLayout.LayoutParams(-1,-2))
+        val search = EditText(this).apply { hint="Rechercher un fichier ou dossier…"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); addTextChangedListener(object: android.text.TextWatcher { override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}; override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){ filter=s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty(); renderTree() }; override fun afterTextChanged(s:android.text.Editable?){} }) }
+        root.addView(search, LinearLayout.LayoutParams(-1,dp(48)))
+        val scroll = ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
+        tree = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        scroll.addView(tree); root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        root.addView(Button(this).apply { text="← Retour au menu"; setOnClickListener { finish() } },LinearLayout.LayoutParams(-1,dp(44)))
+        setContentView(root)
+    }
+
+    private fun choosePackage() {
+        val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*"; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
+        startActivityForResult(i,7412)
+    }
+    @Deprecated("Compatibilité avec la structure actuelle du projet")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode!=7412 || resultCode!=RESULT_OK) return
+        val uri=data?.data ?: return
+        try { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
+        val name=try { contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) ?: "package.pkg" else "package.pkg" } ?: "package.pkg" } catch (_:Exception) { "package.pkg" }
+        val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
+        if(ext!="pkg") { Toast.makeText(this,"Cette première version de Pkg Inspector ouvre les PKG.",Toast.LENGTH_LONG).show(); return }
+        metadata.text="Analyse du PKG…\nLecture des index internes, sans extraction."
+        tree.removeAllViews()
+        worker.execute {
+            val result=DumpForgeInspector.inspectFile(this,uri,ext)
+            runOnUiThread {
+                if(isFinishing || isDestroyed) return@runOnUiThread
+                if(result==null) { metadata.text="Inspection impossible : PKG chiffré, illisible ou non pris en charge."; return@runOnUiThread }
+                inspection=result; expanded.clear()
+                metadata.text=buildString {
+                    append("FICHIER : ").append(name)
+                    append("\nTYPE : ").append(result.kind)
+                    append("\nPLATEFORME : ").append(result.platform)
+                    append("\nJEU : ").append(result.title.ifBlank { "—" })
+                    append("\nTITLE ID : ").append(result.titleId.ifBlank { "—" })
+                    append("\nCONTENT ID : ").append(result.contentId.ifBlank { "—" })
+                    append("\nRÉGION : ").append(result.region)
+                    append("\nVERSION : ").append(result.version.ifBlank { "—" })
+                    append("\nFIRMWARE : ").append(result.firmware.ifBlank { "—" })
+                    append("\nSDK : ").append(result.sdk.ifBlank { "—" })
+                    append("\nFICHIERS : ").append(result.files.size)
+                    append("\nTAILLE DES FICHIERS : ").append(humanSize(result.totalBytes))
+                    result.details.forEach { append("\n• ").append(it) }
+                    result.findings.forEach { append("\n⚠ ").append(it) }
+                }
+                renderTree()
+            }
+        }
+    }
+
+    private fun renderTree() {
+        val data=inspection ?: return
+        tree.removeAllViews()
+        val files=data.files.associateBy { it.path }
+        val dirs=(data.files.flatMap { f -> val parts=f.path.split('/'); (1 until parts.size).map { parts.take(it).joinToString("/") } } + data.emptyDirs).toSet()
+        val paths=(dirs+files.keys).filter { filter.isEmpty() || it.lowercase(Locale.ROOT).contains(filter) }.sortedWith(compareBy<String>({ !dirs.contains(it) },{ it.lowercase(Locale.ROOT) }))
+        val visible=paths.filter { p -> if(filter.isNotEmpty()) true else { val parent=p.substringBeforeLast('/',""); parent.isEmpty() || parent in expanded } }
+        if(visible.isEmpty()) { addTreeRow(if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."); return }
+        visible.forEach { path ->
+            val dir=dirs.contains(path)
+            val depth=path.count { it=='/' }.coerceAtMost(7)
+            val prefix="   ".repeat(depth)
+            val label=if(dir) (if(path in expanded) "▾ " else "▸ ")+prefix+"📁 "+path.substringAfterLast('/') else prefix+"📄 "+path.substringAfterLast('/')+"   "+humanSize(files[path]?.size ?: 0L)
+            addTreeRow(label) {
+                if(dir && filter.isEmpty()) { if(!expanded.add(path)) expanded.remove(path); renderTree() }
+                else if(!dir) AlertDialog.Builder(this).setTitle(path.substringAfterLast('/')).setMessage("Chemin interne : $path\nTaille : ${humanSize(files[path]?.size ?: 0L)}\n\nL'index du package est lu directement. Aucun fichier du jeu n'a été extrait.").setPositiveButton("OK",null).show()
+            }
+        }
+    }
+    private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
+    private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
+    override fun onDestroy() { worker.shutdownNow(); super.onDestroy() }
+}

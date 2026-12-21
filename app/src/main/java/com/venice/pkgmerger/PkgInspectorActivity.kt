@@ -47,7 +47,7 @@ class PkgInspectorActivity : Activity() {
         root.addView(metadata, LinearLayout.LayoutParams(-1,-2))
         root.addView(Button(this).apply { text="🖼 Artwork / Jaquette"; setOnClickListener { showArtwork() } },LinearLayout.LayoutParams(-1,dp(42)))
         val categories=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        categories.addView(Button(this).apply { text="🏆 Trophées"; setOnClickListener { showCategoryFiles("Trophées",indexedTrophies) } },LinearLayout.LayoutParams(0,dp(42),1f))
+        categories.addView(Button(this).apply { text="🏆 Trophées"; setOnClickListener { showTrophies() } },LinearLayout.LayoutParams(0,dp(42),1f))
         categories.addView(Button(this).apply { text="🎮 Activités"; setOnClickListener { showCategoryFiles("Activités",indexedActivities) } },LinearLayout.LayoutParams(0,dp(42),1f))
         categories.addView(Button(this).apply { text="⚙ Exécutables"; setOnClickListener { showCategoryFiles("Exécutables",indexedExecutables) } },LinearLayout.LayoutParams(0,dp(42),1f))
         root.addView(categories,LinearLayout.LayoutParams(-1,dp(46)))
@@ -182,6 +182,75 @@ class PkgInspectorActivity : Activity() {
         return name=="eboot.bin" || name.endsWith(".self") || name.endsWith(".sprx") || name.endsWith(".prx") || name.endsWith(".elf")
     }
 
+    private data class TrophyEntry(val id:String,val name:String,val detail:String)
+
+    private fun readUcpTrophies(file:DumpForgeFile):Pair<String,List<TrophyEntry>>? {
+        val uri=selectedUri ?: return null
+        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,length)
+        fun u32(bytes:ByteArray,at:Int):Long {
+            if(at<0 || at+4>bytes.size) return -1L
+            return ((bytes[at].toLong() and 255) shl 24) or ((bytes[at+1].toLong() and 255) shl 16) or ((bytes[at+2].toLong() and 255) shl 8) or (bytes[at+3].toLong() and 255)
+        }
+        val header=read(0,0x80) ?: return null
+        if(header.size<0x80 || !header.copyOfRange(0,4).contentEquals(byteArrayOf(0xB2.toByte(),0x28,0xC6.toByte(),0x0A))) return null
+        val files=LinkedHashMap<String,Pair<Long,Long>>()
+        var cursor=0x40L
+        val tableLimit=minOf(file.size,0x40000L)
+        while(cursor+64<=tableLimit && files.size<4096) {
+            val row=read(cursor,64) ?: break
+            if(row.size<64) break
+            val name=row.copyOfRange(32,64).toString(Charsets.US_ASCII).substringBefore('\u0000').trim()
+            if(name.isBlank()) break
+            val offset=u32(row,4)
+            val size=u32(row,12)
+            if(offset>=0 && size>0 && offset+size<=file.size) files[name]=offset to size
+            cursor+=64
+        }
+        val metaNames=files.keys.filter { it.startsWith("tropmeta_") && it.endsWith(".json") }.sorted()
+        val metaName=metaNames.firstOrNull { it=="tropmeta_en-US.json" } ?: metaNames.firstOrNull { it=="tropmeta_en-GB.json" } ?: metaNames.firstOrNull() ?: return null
+        val (offset,size)=files[metaName] ?: return null
+        if(size<=0 || size>2L*1024L*1024L) return null
+        val jsonBytes=read(offset,size.toInt()) ?: return null
+        val json=try { JSONObject(jsonBytes.toString(Charsets.UTF_8)) } catch (_:Exception) { return null }
+        val npid=json.optString("trophyNpCommId").takeUnless { it=="null" }.orEmpty()
+        val metadata=json.optJSONObject("metadata") ?: JSONObject()
+        val entries=ArrayList<TrophyEntry>()
+        val trophies=metadata.optJSONArray("trophyMetadata") ?: return npid to emptyList()
+        for(i in 0 until trophies.length()) {
+            val item=trophies.optJSONObject(i) ?: continue
+            entries.add(TrophyEntry(item.opt("id")?.toString() ?: "?",item.optString("name"),item.optString("detail")))
+        }
+        return npid to entries
+    }
+
+    private fun showTrophies() {
+        val ucp=indexedTrophies.filter { it.path.endsWith(".ucp",true) }
+        if(ucp.isEmpty()) { showCategoryFiles("Trophées",indexedTrophies); return }
+        val loading=AlertDialog.Builder(this).setTitle("Trophées PS5").setMessage("Lecture des métadonnées…").create()
+        loading.show()
+        worker.execute {
+            val parsed=ucp.firstNotNullOfOrNull { file -> readUcpTrophies(file) }
+            runOnUiThread {
+                loading.dismiss()
+                if(isFinishing || isDestroyed) return@runOnUiThread
+                if(parsed==null) {
+                    Toast.makeText(this,"Les données de trophées UCP n\'ont pas pu être décodées.",Toast.LENGTH_LONG).show()
+                    showCategoryFiles("Trophées",indexedTrophies)
+                    return@runOnUiThread
+                }
+                val (npid,entries)=parsed
+                if(entries.isEmpty()) { Toast.makeText(this,"Aucune entrée de trophée lisible dans les métadonnées UCP.",Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                val labels=entries.map { "🏆 ${it.id}  •  ${it.name.ifBlank { "Sans nom" }}" }.toTypedArray()
+                AlertDialog.Builder(this).setTitle("Trophées • ${npid.ifBlank { entries.size.toString()+" trouvés" }}")
+                    .setItems(labels) { _,which ->
+                        val trophy=entries[which]
+                        AlertDialog.Builder(this).setTitle(trophy.name.ifBlank { "Trophée ${trophy.id}" })
+                            .setMessage(buildString { append("ID : ").append(trophy.id); if(trophy.detail.isNotBlank()) append("\n\n").append(trophy.detail) })
+                            .setPositiveButton("Fermer",null).show()
+                    }.setPositiveButton("Fermer",null).show()
+            }
+        }
+    }
     private fun showCategoryFiles(title:String, files:List<DumpForgeFile>) {
         if(files.isEmpty()) {
             Toast.makeText(this,"Aucun fichier $title détecté dans l’index du package.",Toast.LENGTH_LONG).show()

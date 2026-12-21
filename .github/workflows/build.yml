@@ -3677,7 +3677,7 @@ jobs:
                                               val tableAbsolute = if (tableOffset <= Long.MAX_VALUE - cntBase) cntBase + tableOffset else -1L
                                               val tableEnd = if (tableAbsolute >= 0L && tableLength <= Long.MAX_VALUE - tableAbsolute) tableAbsolute + tableLength else -1L
                                               if (count >= 1L && count <= 0x10000L && tableOffset >= 0x5A0L &&
-                                                  tableLength <= 4L * 1024 * 1024 && tableEnd >= tableAbsolute) {
+                                                  tableLength <= 4L * 1024 * 1024 && tableAbsolute >= 0L && tableEnd >= tableAbsolute) {
                                                   val table = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
                                                       tableAbsolute, tableLength.toInt())
                                                   if (table != null && table.size.toLong() == tableLength) {
@@ -3702,7 +3702,8 @@ jobs:
                                                           val name = names?.let { bytes ->
                                                               if (row.nameOffset < bytes.size.toLong() && row.nameOffset <= Int.MAX_VALUE.toLong()) {
                                                                   val begin = row.nameOffset.toInt()
-                                                                  val finish = (begin until bytes.size).firstOrNull { bytes[it].toInt() == 0 } ?: bytes.size
+                                                                  val scanEnd = minOf(bytes.size, begin + 2048)
+                                                                  val finish = (begin until scanEnd).firstOrNull { bytes[it].toInt() == 0 } ?: scanEnd
                                                                   if (finish > begin) bytes.copyOfRange(begin, finish).toString(Charsets.UTF_8) else ""
                                                               } else ""
                                                           }.orEmpty().ifBlank { "entry_0x%08X.bin".format(row.id) }

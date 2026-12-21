@@ -1126,79 +1126,43 @@ class PkgInspectorActivity : Activity() {
             }
         }
         if(trophies.isEmpty()) return null
-        val icons=readTrpIcons(file,uri,sourceExtension)
+        val icons=readTrpIcons(file,uri,sourceExtension,entries)
         val ordered=trophies.sortedWith(compareBy<TrophyEntry>({ it.id.toIntOrNull() ?: Int.MAX_VALUE },{ it.id }))
         val iconById=ordered.mapIndexedNotNull { index,t -> icons.getOrNull(index)?.let { t.id to it } }.toMap()
         return npid to trophies.map { it.copy(icon=iconById[it.id] ?: it.icon) }
     }
 
-        private fun readTrpIcons(file:DumpForgeFile,uri:Uri,sourceExtension:String):List<ByteArray> {
+        private fun readTrpIcons(file:DumpForgeFile,uri:Uri,sourceExtension:String,entries:List<Triple<String,Long,Long>>):List<ByteArray> {
         val signature=byteArrayOf(0x89.toByte(),0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A)
-        fun find(data:ByteArray,needle:ByteArray,start:Int):Int {
-            var i=start
-            while(i<=data.size-needle.size) {
-                var match=true
-                for(j in needle.indices) if(data[i+j]!=needle[j]) { match=false; break }
-                if(match) return i
-                i++
-            }
-            return -1
-        }
         fun be32(data:ByteArray,at:Int):Long {
-            if(at<0 || at+4>data.size) return -1L
+            if(at<0 || at.toLong()+4L>data.size.toLong()) return -1L
             return ((data[at].toLong() and 255) shl 24) or ((data[at+1].toLong() and 255) shl 16) or ((data[at+2].toLong() and 255) shl 8) or (data[at+3].toLong() and 255)
         }
-        fun readPng(offset:Long):ByteArray? {
-            val head=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,offset,24) ?: return null
-            if(head.size<24 || !head.copyOfRange(0,8).contentEquals(signature) || head.copyOfRange(12,16).toString(Charsets.US_ASCII)!="IHDR") return null
-            if(be32(head,16)!=240L || be32(head,20)!=240L) return null
-            val out=ByteArrayOutputStream()
-            var cursor=offset
-            var end=-1
-            while(out.size()<10*1024*1024 && cursor<file.size) {
-                val part=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,cursor,minOf(256L*1024L,file.size-cursor).toInt()) ?: return null
-                if(part.isEmpty()) return null
-                out.write(part)
-                val bytes=out.toByteArray()
-                var p=8
-                while(p+12<=bytes.size) {
-                    val length=be32(bytes,p)
-                    if(length<0 || length>10L*1024L*1024L) return null
-                    val next=p.toLong()+12L+length
-                    if(next>bytes.size) break
-                    val type=bytes.copyOfRange(p+4,p+8).toString(Charsets.US_ASCII)
-                    if(type=="IEND") { end=next.toInt(); break }
-                    p=next.toInt()
-                }
-                if(end>0) break
-                cursor+=part.size
-            }
-            return if(end>0) out.toByteArray().copyOfRange(0,end) else null
-        }
         val icons=ArrayList<Pair<Long,ByteArray>>()
-        var position=0L
-        var carry=ByteArray(0)
-        var last=-1L
-        while(position<file.size && icons.size<500) {
-            val part=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,position,minOf(1024L*1024L,file.size-position).toInt()) ?: break
-            if(part.isEmpty()) break
-            val combined=carry+part
-            val base=position-carry.size
-            var searchAt=0
-            while(true) {
-                val at=find(combined,signature,searchAt)
-                if(at<0) break
-                val absolute=base+at
-                if(absolute>last && absolute>=0) {
-                    val png=readPng(absolute)
-                    if(png!=null) icons.add(absolute to png)
-                    last=absolute
+        var totalBytes=0L
+        entries.asSequence()
+            .filter { it.first.substringAfterLast('/').endsWith(".png",true) && it.third in 33L..(4L*1024L*1024L) }
+            .sortedBy { it.second }
+            .take(500)
+            .forEach { entry ->
+                if(totalBytes+entry.third>32L*1024L*1024L) return@forEach
+                val bytes=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,entry.second,entry.third.toInt()) ?: return@forEach
+                if(bytes.size!=entry.third.toInt() || bytes.size<33 || !bytes.copyOfRange(0,8).contentEquals(signature)) return@forEach
+                if(bytes.copyOfRange(12,16).toString(Charsets.US_ASCII)!="IHDR" || be32(bytes,16)!=240L || be32(bytes,20)!=240L) return@forEach
+                var position=8
+                var valid=false
+                while(position.toLong()+12L<=bytes.size.toLong()) {
+                    val chunkLength=be32(bytes,position)
+                    if(chunkLength<0L || chunkLength>bytes.size.toLong()-position.toLong()-12L) break
+                    val chunkType=bytes.copyOfRange(position+4,position+8).toString(Charsets.US_ASCII)
+                    position+=(12L+chunkLength).toInt()
+                    if(chunkType=="IEND") { valid=position==bytes.size || bytes.size-position<8; break }
                 }
-                searchAt=at+signature.size
+                if(valid) {
+                    icons.add(entry.second to bytes)
+                    totalBytes+=bytes.size
+                }
             }
-            carry=combined.copyOfRange(maxOf(0,combined.size-7),combined.size)
-            position+=part.size
-        }
         return icons.sortedBy { it.first }.map { it.second }
     }
 

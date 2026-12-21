@@ -1624,22 +1624,31 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showCategoryFiles(title:String, files:List<DumpForgeFile>) {
-        if(files.isEmpty()) {
+        val sourceUri=selectedUri ?: return
+        val sourceExtension=selectedExtension
+        val generation=inspectionGeneration
+        val snapshot=files.toList()
+        if(snapshot.isEmpty()) {
             Toast.makeText(this,"Aucun fichier $title détecté dans l’index du package.",Toast.LENGTH_LONG).show()
             return
         }
-        val ordered=files.sortedBy { it.path.lowercase(Locale.ROOT) }
+        val ordered=snapshot.sortedBy { it.path.lowercase(Locale.ROOT) }
         val labels=ordered.map { it.path.substringAfterLast('/')+"  •  "+humanSize(it.size) }.toTypedArray()
         AlertDialog.Builder(this).setTitle("$title • ${ordered.size} fichier(s)")
-            .setItems(labels) { _, which -> previewFile(ordered[which].path,ordered[which].size) }
+            .setItems(labels) { _, which ->
+                if(generation==inspectionGeneration) previewFile(ordered[which].path,ordered[which].size,sourceUri,sourceExtension,generation)
+            }
             .setPositiveButton("Fermer",null).show()
     }
 
     private fun showArtwork() {
+        val sourceUri=selectedUri ?: return
+        val sourceExtension=selectedExtension
+        val generation=inspectionGeneration
         val data=inspection?.coverDataUrl.orEmpty()
         val hasCover=data.substringAfter(',',"").isNotBlank()
         val artworkNames=setOf("icon0.png","pic0.png","pic1.png","pic2.png")
-        val artworkFiles=inspection?.files.orEmpty().filter {
+        val artworkFiles=inspection?.files.orEmpty().toList().filter {
             it.path.substringAfterLast('/').lowercase(Locale.ROOT) in artworkNames && it.size in 1L..(16L*1024L*1024L)
         }.sortedBy { it.path.substringAfterLast('/').lowercase(Locale.ROOT) }
         val choices=ArrayList<Pair<String,DumpForgeFile?>>()
@@ -1651,8 +1660,9 @@ class PkgInspectorActivity : Activity() {
         }
         AlertDialog.Builder(this).setTitle("Artwork • ${choices.size} image(s)")
             .setItems(choices.map { it.first }.toTypedArray()) { _,which ->
+                if(generation!=inspectionGeneration) return@setItems
                 val selected=choices[which].second
-                if(selected!=null) previewFile(selected.path,selected.size)
+                if(selected!=null) previewFile(selected.path,selected.size,sourceUri,sourceExtension,generation)
                 else {
                     try {
                         val encoded=data.substringAfter(',',"")
@@ -1740,7 +1750,10 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showPackageParameters() {
-        val files=inspection?.files.orEmpty()
+        val sourceUri=selectedUri ?: return
+        val sourceExtension=selectedExtension
+        val generation=inspectionGeneration
+        val files=inspection?.files.orEmpty().toList()
         val candidates=files.filter { file ->
             val name=file.path.substringAfterLast('/').lowercase(Locale.ROOT)
             name=="param.sfo" || name=="param.json"
@@ -1755,21 +1768,19 @@ class PkgInspectorActivity : Activity() {
         }
         if(candidates.size==1) {
             val file=candidates.first()
-            previewFile(file.path,file.size)
+            previewFile(file.path,file.size,sourceUri,sourceExtension,generation)
             return
         }
         val labels=candidates.map { file -> file.path.substringAfterLast('/')+"  •  "+file.path }.toTypedArray()
         AlertDialog.Builder(this).setTitle("Paramètres du jeu")
             .setItems(labels) { _,which ->
                 val file=candidates[which]
-                previewFile(file.path,file.size)
+                if(generation==inspectionGeneration) previewFile(file.path,file.size,sourceUri,sourceExtension,generation)
             }.setNegativeButton("Fermer",null).show()
     }
 
-    private fun previewFile(path:String, fileSize:Long) {
-        val uri=selectedUri ?: return
-        val sourceExtension=selectedExtension
-        val generation=inspectionGeneration
+    private fun previewFile(path:String,fileSize:Long,sourceUri:Uri?=selectedUri,sourceExtension:String=selectedExtension,generation:Int=inspectionGeneration) {
+        val uri=sourceUri ?: return
         val ext=path.substringAfterLast('.',"").lowercase(Locale.ROOT)
         val image=ext in setOf("png","jpg","jpeg","webp","bmp")
         val isJson=ext=="json"

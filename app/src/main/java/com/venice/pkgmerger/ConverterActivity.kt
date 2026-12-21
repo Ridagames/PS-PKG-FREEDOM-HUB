@@ -1150,6 +1150,10 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
             sourceInfoLabel.text = info.display()
             return
         }
+        if (sourceInspectionUri == selected && sourceInspectionLoadingUri != selected) {
+            sourceInfoLabel.text = "► MÉTADONNÉES INDISPONIBLES\n• " + sourceName
+            return
+        }
         val supported = sourceIsDirectory ||
             sourceName.substringAfterLast('.', "").lowercase(Locale.ROOT) in
             setOf("pkg", "exfat", "ffpkg", "ffpfs", "ffpfsc")

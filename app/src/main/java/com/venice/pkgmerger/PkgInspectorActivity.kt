@@ -21,6 +21,13 @@ import java.util.Locale
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.json.JSONObject
+import android.util.Xml
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import org.xmlpull.v1.XmlPullParser
 import java.util.concurrent.Executors
 
 /** Explorateur en lecture seule : l'index du package est parcouru sans extraction complète. */
@@ -185,7 +192,150 @@ class PkgInspectorActivity : Activity() {
         return name=="eboot.bin" || name.endsWith(".self") || name.endsWith(".sprx") || name.endsWith(".prx") || name.endsWith(".elf")
     }
 
-    private data class TrophyEntry(val id:String,val name:String,val detail:String,val grade:String,val hidden:Boolean,val icon:ByteArray?)
+    private data class TrophyEntry(val id:String,val name:String,val detail:String,val grade:String,val hidden:Boolean,val icon:ByteArray?,val type:String="")
+
+
+    private fun readTrpTrophies(file:DumpForgeFile):Pair<String,List<TrophyEntry>>? {
+        val uri=selectedUri ?: return null
+        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,length)
+        fun be32(b:ByteArray,p:Int):Long {
+            if(p<0 || p+4>b.size) return -1L
+            return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
+        }
+        fun be64(b:ByteArray,p:Int):Long {
+            if(p<0 || p+8>b.size) return -1L
+            var v=0L
+            for(i in 0 until 8) { if(v>(Long.MAX_VALUE ushr 8)) return -1L; v=(v shl 8) or (b[p+i].toLong() and 255) }
+            return v
+        }
+        val header=read(0,0x38) ?: return null
+        if(header.size<0x38 || !header.copyOfRange(0,4).contentEquals(byteArrayOf(0xDC.toByte(),0xA2.toByte(),0x4D,0x00))) return null
+        val count=be32(header,4)
+        val declared=be64(header,8)
+        val entrySize=be32(header,0x14)
+        if(count !in 1L..10000L || declared!=file.size || entrySize!=0x40L) return null
+        val tableLength=count*entrySize
+        if(tableLength>4L*1024L*1024L || 0x38L+tableLength>file.size) return null
+        val table=read(0x38L,tableLength.toInt()) ?: return null
+        val entries=ArrayList<Triple<String,Long,Long>>()
+        for(i in 0 until count.toInt()) {
+            val at=i*0x40
+            val offset=be64(table,at+8)
+            val size=be64(table,at+16)
+            val name=table.copyOfRange(at+40,at+64).toString(Charsets.US_ASCII).substringBefore('\u0000')
+            if(name.isBlank() || offset<0 || size<0 || offset>file.size || size>file.size-offset) return null
+            entries.add(Triple(name,offset,size))
+        }
+        val candidates=entries.filter {
+            val n=it.first.uppercase(Locale.ROOT)
+            n.startsWith("TROP") && n.endsWith(".ESFM") && it.third in 32L..(32L*1024L*1024L)
+        }.sortedBy {
+            when(it.first.uppercase(Locale.ROOT)) { "TROP.ESFM"->2; "TROPCONF.ESFM"->3; else->0 }
+        }.take(3)
+        var npid=""
+        var trophies:List<TrophyEntry> = emptyList()
+        for(entry in candidates) {
+            val blob=read(entry.second,entry.third.toInt()) ?: continue
+            val decoded=decryptTrophyEsfm(blob) ?: continue
+            val parsed=parseTrophyXml(decoded.second)
+            if(parsed.isNotEmpty()) {
+                npid=decoded.first
+                trophies=parsed
+                if(parsed.any { it.name.isNotBlank() }) break
+            }
+        }
+        if(trophies.isEmpty()) return null
+        return npid to trophies
+    }
+
+    private fun decryptTrophyEsfm(blob:ByteArray):Pair<String,ByteArray>? {
+        if(blob.size<32 || blob.size%16!=0) return null
+        val trophyKey=byteArrayOf(0x21,0xF4.toByte(),0x1A,0x6B,0xAD.toByte(),0x8A.toByte(),0x1D,0x3E,0xCA.toByte(),0x7A,0xD5.toByte(),0x86.toByte(),0xC1.toByte(),0x01,0xB7.toByte(),0xA9.toByte())
+        val keyCipher=Cipher.getInstance("AES/ECB/NoPadding")
+        keyCipher.init(Cipher.ENCRYPT_MODE,SecretKeySpec(trophyKey,"AES"))
+        val quickCipher=Cipher.getInstance("AES/ECB/NoPadding")
+        val iv=blob.copyOfRange(0,16)
+        val firstBlock=blob.copyOfRange(16,32)
+        var found:String?=null
+        var contentKey:ByteArray?=null
+        for(number in 0 until 100000) {
+            val candidate=String.format(Locale.ROOT,"NPWR%05d_00",number)
+            val padded=ByteArray(16)
+            candidate.toByteArray(Charsets.US_ASCII).copyInto(padded)
+            val derived=keyCipher.doFinal(padded)
+            quickCipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(derived,"AES"))
+            val decrypted=quickCipher.doFinal(firstBlock)
+            if(((decrypted[0].toInt() xor iv[0].toInt()) and 255)==0x3C) {
+                found=candidate
+                contentKey=derived
+                break
+            }
+        }
+        val npid=found ?: return null
+        val key=contentKey ?: return null
+        val cipher=Cipher.getInstance("AES/CBC/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(key,"AES"),IvParameterSpec(iv))
+        val plain=cipher.doFinal(blob.copyOfRange(16,blob.size))
+        if(plain.isEmpty()) return null
+        val padding=plain.last().toInt() and 255
+        if(padding !in 1..16 || padding>plain.size) return null
+        for(i in plain.size-padding until plain.size) if((plain[i].toInt() and 255)!=padding) return null
+        val xml=plain.copyOfRange(0,plain.size-padding)
+        val head=xml.copyOfRange(0,minOf(200,xml.size)).toString(Charsets.UTF_8).lowercase(Locale.ROOT)
+        if(!head.contains("trophy")) return null
+        val printable=xml.count { val c=it.toInt() and 255; c in 32..126 || c==9 || c==10 || c==13 }
+        if(printable<xml.size*0.7) return null
+        return npid to xml
+    }
+
+    private fun parseTrophyXml(xml:ByteArray):List<TrophyEntry> {
+        val result=ArrayList<TrophyEntry>()
+        try {
+            val parser=Xml.newPullParser()
+            parser.setInput(ByteArrayInputStream(xml),"UTF-8")
+            var event=parser.eventType
+            var id:String?=null
+            var type=""
+            var hidden=false
+            var name=""
+            var detail=""
+            var capture=""
+            val value=StringBuilder()
+            while(event!=XmlPullParser.END_DOCUMENT) {
+                when(event) {
+                    XmlPullParser.START_TAG -> {
+                        val tag=parser.name
+                        if(tag=="trophy") {
+                            id=parser.getAttributeValue(null,"id") ?: "?"
+                            type=(parser.getAttributeValue(null,"ttype") ?: "?").uppercase(Locale.ROOT)
+                            hidden=(parser.getAttributeValue(null,"hidden") ?: "").equals("yes",true)
+                            name=""
+                            detail=""
+                        } else if(id!=null && (tag=="name" || tag=="detail")) {
+                            capture=tag
+                            value.setLength(0)
+                        }
+                    }
+                    XmlPullParser.TEXT -> if(capture.isNotEmpty()) value.append(parser.text)
+                    XmlPullParser.END_TAG -> {
+                        val tag=parser.name
+                        if(tag==capture) {
+                            if(capture=="name") name=value.toString().trim()
+                            if(capture=="detail") detail=value.toString().trim()
+                            capture=""
+                        }
+                        if(tag=="trophy" && id!=null) {
+                            val grade=when(type) { "P"->"Platine"; "G"->"Or"; "S"->"Argent"; "B"->"Bronze"; else->type }
+                            result.add(TrophyEntry(id,name,detail,grade,hidden,null,type))
+                            id=null
+                        }
+                    }
+                }
+                event=parser.next()
+            }
+        } catch (_:Exception) {}
+        return result
+    }
 
     private fun readUcpTrophies(file:DumpForgeFile):Pair<String,List<TrophyEntry>>? {
         val uri=selectedUri ?: return null
@@ -370,34 +520,38 @@ class PkgInspectorActivity : Activity() {
         }
     }
     private fun showTrophies() {
-        val ucp=indexedTrophies.filter { it.path.endsWith(".ucp",true) }
-        if(ucp.isEmpty()) { showCategoryFiles("Trophées",indexedTrophies); return }
-        val loading=AlertDialog.Builder(this).setTitle("Trophées PS5").setMessage("Lecture des données UCP…").create()
+        val packs=indexedTrophies.filter { it.path.endsWith(".ucp",true) || it.path.endsWith(".trp",true) }
+        if(packs.isEmpty()) { showCategoryFiles("Trophées",indexedTrophies); return }
+        val loading=AlertDialog.Builder(this).setTitle("Trophées").setMessage("Lecture et décryptage des trophées…").create()
         loading.show()
         worker.execute {
-            val parsed=ucp.firstNotNullOfOrNull { file -> readUcpTrophies(file) }
+            val parsed=packs.firstNotNullOfOrNull { file ->
+                if(file.path.endsWith(".ucp",true)) readUcpTrophies(file) else readTrpTrophies(file)
+            }
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed) return@runOnUiThread
-                if(parsed==null) { Toast.makeText(this,"Les métadonnées UCP n\'ont pas pu être décodées.",Toast.LENGTH_LONG).show(); showCategoryFiles("Trophées",indexedTrophies); return@runOnUiThread }
+                if(parsed==null) { Toast.makeText(this,"Aucun pack de trophées décodable dans ce package.",Toast.LENGTH_LONG).show(); showCategoryFiles("Trophées",indexedTrophies); return@runOnUiThread }
                 val (npid,entries)=parsed
                 if(entries.isEmpty()) { Toast.makeText(this,"Aucun trophée défini dans ce package.",Toast.LENGTH_LONG).show(); return@runOnUiThread }
-                val labels=entries.map { "🏆 ${it.id} • ${it.name.ifBlank { "Sans nom" }} • ${it.grade}" + if(it.hidden) " • Caché" else "" }.toTypedArray()
-                AlertDialog.Builder(this).setTitle("Trophées • ${npid.ifBlank { entries.size.toString()+" trouvés" }}")
+                val labels=entries.map { "🏆 " + it.id + " • " + it.name.ifBlank { "Sans nom" } + " • " + it.grade + if(it.hidden) " • Caché" else "" }.toTypedArray()
+                val title="Trophées • " + npid.ifBlank { entries.size.toString() + " trouvés" }
+                AlertDialog.Builder(this).setTitle(title)
                     .setItems(labels) { _,which ->
                         val trophy=entries[which]
                         val content=TextView(this).apply {
-                            text=buildString { append("ID : ").append(trophy.id).append("\nGrade : ").append(trophy.grade); if(trophy.hidden) append("\nTrophée caché"); if(trophy.detail.isNotBlank()) append("\n\n").append(trophy.detail) }
+                            text=buildString { append("ID : ").append(trophy.id).append("\nGrade : ").append(trophy.grade); if(trophy.type.isNotBlank()) append("\nType : ").append(trophy.type); if(trophy.hidden) append("\nTrophée caché"); if(trophy.detail.isNotBlank()) append("\n\n").append(trophy.detail) }
                             textSize=14f; setTextColor(Color.WHITE); setPadding(dp(16),dp(12),dp(16),dp(12))
                         }
                         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                         if(trophy.icon!=null) { val bmp=BitmapFactory.decodeByteArray(trophy.icon,0,trophy.icon.size); if(bmp!=null) panel.addView(ImageView(this@PkgInspectorActivity).apply { setImageBitmap(bmp); layoutParams=LinearLayout.LayoutParams(dp(80),dp(80)); setPadding(dp(8),dp(8),dp(8),dp(8)) }) }
                         panel.addView(content)
-                        AlertDialog.Builder(this).setTitle(trophy.name.ifBlank { "Trophée ${trophy.id}" }).setView(panel).setPositiveButton("Fermer",null).show()
+                        AlertDialog.Builder(this).setTitle(trophy.name.ifBlank { "Trophée " + trophy.id }).setView(panel).setPositiveButton("Fermer",null).show()
                     }.setPositiveButton("Fermer",null).show()
             }
         }
     }
+
     private fun showCategoryFiles(title:String, files:List<DumpForgeFile>) {
         if(files.isEmpty()) {
             Toast.makeText(this,"Aucun fichier $title détecté dans l’index du package.",Toast.LENGTH_LONG).show()

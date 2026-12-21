@@ -3632,7 +3632,7 @@ jobs:
                               val sourceLengthForProbe = inspection?.sourceBytes ?: 0L
                               val pfsScanLimit = minOf(if (sourceLengthForProbe > 0L) sourceLengthForProbe else 4L * 1024 * 1024, 64L * 1024 * 1024)
                               var pfsSuperblockOffset = if (pfsSignature) 0L else -1L
-                              if (!exfatSignature && !ufs2Signature && magic != "\\u007fFIH" && magic != "\\u007fCNT" && pfsSuperblockOffset < 0L && pfsScanLimit >= 0x10000L) {
+                              if (!exfatSignature && !ufs2Signature && magic != "\u007fFIH" && magic != "\u007fCNT" && pfsSuperblockOffset < 0L && pfsScanLimit >= 0x10000L) {
                                   var scanOffset = 0L
                                   while (scanOffset < pfsScanLimit && pfsSuperblockOffset < 0L) {
                                       val chunkLength = minOf(4L * 1024 * 1024, pfsScanLimit - scanOffset).toInt()

@@ -3670,7 +3670,13 @@ jobs:
                                               append("\nBody size : 0x").append(beU64(0x28).toString(16).uppercase())
                                               append("\nContent ID : ").append(cnt.copyOfRange(0x40, 0x64).toString(Charsets.US_ASCII).trimEnd('\u0000').ifBlank { "—" })
                                               append("\nDRM type : 0x").append(beU32(0x70).toString(16).uppercase())
-                                              append("\nContent type : 0x").append(beU32(0x74).toString(16).uppercase())
+                                              val ps5ContentType = beU32(0x74)
+                                              append("\nContent type : 0x").append(ps5ContentType.toString(16).uppercase())
+                                              append(" • ").append(when (ps5ContentType) {
+                                                  0x20L -> "Jeu/application PS5 (confirmé)"
+                                                  0x21L -> "Contenu additionnel / DLC (classification provisoire)"
+                                                  else -> "Type non vérifié"
+                                              })
                                               append("\nContent flags : 0x").append(beU32(0x78).toString(16).uppercase())
                                               val tableLength = count * 0x20L
                                               val cntBase = cntOffset.toLong()
@@ -3697,6 +3703,15 @@ jobs:
                                                           DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
                                                               namesAbsolute, namesEntry.dataSize.toInt())
                                                       } else null
+                                                      val knownPs5Names = mapOf(
+                                                          0x1L to "digests", 0x10L to "entry-keys", 0x20L to "image-key",
+                                                          0x80L to "general-digests", 0x100L to "metas", 0x200L to "entry-names",
+                                                          0x40AL to "imagedigs.dat", 0x1001L to "playgo-chunk.dat",
+                                                          0x1200L to "icon0.png", 0x1220L to "pic0.png", 0x1240L to "snd0.at9",
+                                                          0x1280L to "icon0.dds", 0x12A0L to "pic0.dds", 0x12C0L to "pic1.dds",
+                                                          0x2000L to "param.json", 0x2010L to "playgo-hash-table.dat",
+                                                          0x2011L to "playgo-ficm.dat", 0x2060L to "pic2.dds"
+                                                      )
                                                       append("\n\nTABLE DES ENTRÉES CNT (").append(rows.size).append(")")
                                                       rows.forEach { row ->
                                                           val name = names?.let { bytes ->
@@ -3706,7 +3721,7 @@ jobs:
                                                                   val finish = (begin until scanEnd).firstOrNull { bytes[it].toInt() == 0 } ?: scanEnd
                                                                   if (finish > begin) bytes.copyOfRange(begin, finish).toString(Charsets.UTF_8) else ""
                                                               } else ""
-                                                          }.orEmpty().ifBlank { "entry_0x%08X.bin".format(row.id) }
+                                                          }.orEmpty().ifBlank { knownPs5Names[row.id] ?: "entry_0x%08X.bin".format(row.id) }
                                                           append("\n\n").append(name)
                                                           append("\n  ID : 0x").append(row.id.toString(16).uppercase())
                                                           append("\n  Name offset : 0x").append(row.nameOffset.toString(16).uppercase())

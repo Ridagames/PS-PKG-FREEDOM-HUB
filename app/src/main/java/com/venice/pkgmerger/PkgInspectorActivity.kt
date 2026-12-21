@@ -39,7 +39,7 @@ class PkgInspectorActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14)); setBackgroundColor(Color.rgb(15,23,42)) }
         root.addView(TextView(this).apply { text="🔍  PKG INSPECTOR"; textSize=20f; setTextColor(Color.WHITE); typeface=Typeface.DEFAULT_BOLD })
-        root.addView(Button(this).apply { text="📂 Sélectionner un PKG"; setOnClickListener { choosePackage() } }, LinearLayout.LayoutParams(-1,dp(46)))
+        root.addView(Button(this).apply { text="📂 Sélectionner un package"; setOnClickListener { choosePackage() } }, LinearLayout.LayoutParams(-1,dp(46)))
         metadata = TextView(this).apply { text="Sélectionne un package pour afficher ses informations."; textSize=12f; setTextColor(Color.LTGRAY); setPadding(dp(10),dp(10),dp(10),dp(10)); setBackgroundColor(Color.rgb(30,41,59)) }
         root.addView(metadata, LinearLayout.LayoutParams(-1,-2))
         root.addView(Button(this).apply { text="🖼 Artwork / Jaquette"; setOnClickListener { showArtwork() } },LinearLayout.LayoutParams(-1,dp(42)))
@@ -70,14 +70,14 @@ class PkgInspectorActivity : Activity() {
             Toast.makeText(this,"Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG, FFPFS et FFPFSC.",Toast.LENGTH_LONG).show()
             return
         }
-        metadata.text="Analyse du PKG…\nLecture des index internes, sans extraction."
+        metadata.text="Analyse du package…\nLecture des index internes, sans extraction."
         tree.removeAllViews()
         worker.execute {
             val result=DumpForgeInspector.inspectFile(this,uri,ext)
             val index=result?.let { buildTreeIndex(it) }
             runOnUiThread {
                 if(isFinishing || isDestroyed) return@runOnUiThread
-                if(result==null) { metadata.text="Inspection impossible : PKG chiffré, illisible ou non pris en charge."; return@runOnUiThread }
+                if(result==null) { metadata.text="Inspection impossible : package chiffré, illisible ou non pris en charge."; return@runOnUiThread }
                 inspection=result
                 treeEntries=index?.first.orEmpty()
                 childrenByParent=index?.second.orEmpty()

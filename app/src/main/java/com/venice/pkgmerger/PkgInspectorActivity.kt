@@ -178,6 +178,29 @@ class PkgInspectorActivity : Activity() {
                         header.copyOfRange(3, 8).toString(Charsets.US_ASCII) == "EXFAT"
                     val pfsSignature = header.size >= 16 &&
                         ByteBuffer.wrap(header, 8, 8).order(ByteOrder.LITTLE_ENDIAN).long == 20130315L
+                    val sourceLengthForProbe = inspection?.sourceBytes ?: 0L
+                    val pfsScanLimit = minOf(if (sourceLengthForProbe > 0L) sourceLengthForProbe else 4L * 1024 * 1024, 64L * 1024 * 1024)
+                    var pfsSuperblockOffset = if (pfsSignature) 0L else -1L
+                    if (pfsSuperblockOffset < 0L && pfsScanLimit >= 0x10000L) {
+                        var scanOffset = 0L
+                        while (scanOffset < pfsScanLimit && pfsSuperblockOffset < 0L) {
+                            val chunkLength = minOf(4L * 1024 * 1024, pfsScanLimit - scanOffset).toInt()
+                            val chunk = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, scanOffset, chunkLength)
+                            if (chunk == null || chunk.isEmpty()) break
+                            var candidate = ((scanOffset + 0xFFFFL) / 0x10000L) * 0x10000L
+                            while (candidate + 16L <= scanOffset + chunk.size && candidate + 16L <= pfsScanLimit) {
+                                val local = (candidate - scanOffset).toInt()
+                                if (local >= 0 && local + 16 <= chunk.size &&
+                                    ByteBuffer.wrap(chunk, local + 8, 8).order(ByteOrder.LITTLE_ENDIAN).long == 20130315L) {
+                                    pfsSuperblockOffset = candidate
+                                    break
+                                }
+                                candidate += 0x10000L
+                            }
+                            scanOffset += chunk.size
+                            if (chunk.size < chunkLength) break
+                        }
+                    }
                     val ufsMagicBytes = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0x10_55CL, 4)
                     val ufs2Signature = ufsMagicBytes?.size == 4 &&
                         (ByteBuffer.wrap(ufsMagicBytes).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL) == 0x19540119L
@@ -212,34 +235,40 @@ class PkgInspectorActivity : Activity() {
                             append("Révision : 0x").append(exU16(104).toString(16).uppercase()).append('\n')
                             append("Flags volume : 0x").append(exU16(106).toString(16).uppercase()).append('\n')
                             append("FATs : ").append(boot[110].toInt() and 255).append('\n')
+                            val bootSignatureValid = exU16(510) == 0xAA55
+                            val fatEnd = fatOffset + fatLength
+                            val fatCapacityBytes = fatLength * sectorSize
+                            val requiredFatBytes = (clusterCount + 2L) * 4L
+                            val volumeBytes = volumeLength * sectorSize
+                            append("Signature boot 0xAA55 : ").append(if (bootSignatureValid) "valide" else "absente").append('\\n')
                             append("Contrôle géométrie : ").append(when {
                                 sectorSize == 0L || clusterSize == 0L -> "shifts invalides"
+                                !bootSignatureValid -> "signature de démarrage invalide"
                                 clusterCount < 2L || rootCluster < 2L || rootCluster >= clusterCount + 2L -> "compteurs/cluster racine invalides"
+                                fatEnd < fatOffset || fatEnd > volumeLength -> "FAT hors volume"
+                                fatCapacityBytes < requiredFatBytes -> "FAT trop petite pour les clusters déclarés"
+                                heapOffset >= volumeLength -> "cluster heap hors volume"
+                                volumeBytes > 0L && sourceLengthForProbe > 0L && volumeBytes > sourceLengthForProbe -> "volume déclaré plus grand que le fichier source"
                                 else -> "champs de base cohérents"
                             })
                             append("\nNote : si le volume commence dans une partition, son secteur de démarrage peut être décalé ; l'indexeur natif reste la référence pour l'arborescence.")
                         }
-                    } else if (pfsSignature) {
-                        val pfs = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 0x48)
+                    } else if (pfsSuperblockOffset >= 0L) {
+                        val pfs = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, pfsSuperblockOffset, 0x5A0)
                         append("FORMAT PFS PS5\n")
-                        if (pfs == null || pfs.size < 0x48) append("Superblock incomplet.")
+                        append("Superblock trouvé au bloc : ").append(pfsSuperblockOffset / 0x10000L).append('\n')
+                        append("Offset absolu : 0x").append(pfsSuperblockOffset.toString(16).uppercase()).append('\n')
+                        if (pfs == null || pfs.size < 0x5A0) append("Superblock incomplet.")
                         else {
-                            fun pfsU16(p: Int) = ByteBuffer.wrap(pfs, p, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
-                            fun pfsU32(p: Int) = ByteBuffer.wrap(pfs, p, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
                             fun pfsU64(p: Int) = ByteBuffer.wrap(pfs, p, 8).order(ByteOrder.LITTLE_ENDIAN).long.toULong()
-                            val version = pfsU64(0)
-                            val blockSize = pfsU32(0x20)
-                            val inodeCount = pfsU64(0x30)
-                            val inodeBlocks = pfsU64(0x40)
-                            append("Version : ").append(version).append('\n')
-                            append("Magic : ").append(pfsU64(8)).append(" (20130315 attendu)\n")
-                            append("Mode : 0x").append(pfsU16(0x1C).toString(16).uppercase()).append('\n')
-                            append("Taille bloc : ").append(blockSize).append(" octets\n")
-                            append("Nombre d'inodes : ").append(inodeCount).append('\n')
-                            append("Blocs table inodes : ").append(inodeBlocks).append('\n')
-                            append("Contrôle PFS : ").append(if (version in 1uL..2uL && blockSize in 0x1000L..0x400000L && (blockSize and (blockSize - 1L)) == 0L && inodeCount > 0uL) "structure de base plausible" else "champs invalides ou format non pris en charge")
-                            val mode = pfsU16(0x1C)
-                            if ((mode and 0x1) != 0 || (mode and 0x2) != 0 || (mode and 0x4) != 0) append("\nAttention : signature/encryption ou inodes 64 bits ; ce lecteur PFS simple peut refuser l'image.")
+                            append("Version : ").append(pfsU64(0)).append('\n')
+                            append("Magic : ").append(pfsU64(8)).append(" (20130315)\n")
+                            val seed = pfs.copyOfRange(0x370, 0x380)
+                            val seedText = seed.toString(Charsets.US_ASCII)
+                            append("Seed PFS : ").append(seed.joinToString("") { "%02X".format(it) }).append('\n')
+                            append("Mode : ").append(if (seedText == "PPRPLAIN-NOAUTH!") "Plain / sans authentification" else "Seed présente (décryptage XTS potentiellement requis)").append('\n')
+                            append("ICV SHA3-256 présent : ").append(if (pfs.copyOfRange(0x380, 0x3A0).any { it.toInt() != 0 }) "Oui" else "Non / nul").append('\n')
+                            append("Scan : ").append(pfsScanLimit).append(" octets maximum")
                         }
                     } else if (ufs2Signature) {
                         val sb = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0x10000L, 0x560)

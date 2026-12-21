@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 
 /**
  * Menu et sélecteur d'univers communs aux écrans Fusionneur/Splitter et Convertisseur.
@@ -19,6 +20,7 @@ internal object HubSharedMenu {
         val title: String,
         val mode: String,
         val converter: String,
+        val inspector: String,
         val universe: String,
         val language: String,
         val updates: String,
@@ -35,6 +37,7 @@ internal object HubSharedMenu {
         includeUniverse: Boolean,
         onMode: () -> Unit,
         onConverter: () -> Unit,
+        onInspector: () -> Unit,
         onUniverse: () -> Unit,
         onLanguage: () -> Unit,
         onUpdates: () -> Unit,
@@ -58,8 +61,15 @@ internal object HubSharedMenu {
             setPadding(0, 0, 0, dp(activity, 12))
         })
         val dialog = AlertDialog.Builder(activity).setView(panel).create()
+        val scroll = ScrollView(activity).apply {
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            layoutParams = LinearLayout.LayoutParams(-1, dp(activity, 280))
+        }
+        val items = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(items)
+        panel.addView(scroll)
         fun item(label: String, action: () -> Unit) {
-            panel.addView(Button(activity).apply {
+            items.addView(Button(activity).apply {
                 text = label
                 setTextColor(Color.WHITE)
                 textSize = 12f
@@ -70,6 +80,7 @@ internal object HubSharedMenu {
         }
         item(labels.mode, onMode)
         item(labels.converter, onConverter)
+        item(labels.inspector, onInspector)
         if (includeUniverse) item(labels.universe, onUniverse)
         item(labels.language, onLanguage)
         item(labels.updates, onUpdates)

@@ -5564,50 +5564,62 @@ jobs:
           
               private fun parseSfo(bytes:ByteArray):String? {
                   fun u16(at:Int):Int {
-                      if(at<0 || at+2>bytes.size) return -1
+                      if(at<0 || at.toLong()+2L>bytes.size.toLong()) return -1
                       return (bytes[at].toInt() and 255) or ((bytes[at+1].toInt() and 255) shl 8)
                   }
                   fun u32(at:Int):Long {
-                      if(at<0 || at+4>bytes.size) return -1L
-                      return (bytes[at].toLong() and 255) or ((bytes[at+1].toLong() and 255) shl 8) or ((bytes[at+2].toLong() and 255) shl 16) or ((bytes[at+3].toLong() and 255) shl 24)
+                      if(at<0 || at.toLong()+4L>bytes.size.toLong()) return -1L
+                      return (bytes[at].toLong() and 255) or ((bytes[at+1].toLong() and 255) shl 8) or
+                          ((bytes[at+2].toLong() and 255) shl 16) or ((bytes[at+3].toLong() and 255) shl 24)
                   }
-                  if(bytes.size<20 || bytes[0]!=0.toByte() || bytes[1]!='P'.code.toByte() || bytes[2]!='S'.code.toByte() || bytes[3]!='F'.code.toByte()) return null
-                  val keyStart=u32(8).toInt(); val dataStart=u32(12).toInt(); val count=u32(16).toInt()
-                  if(keyStart !in 20..bytes.size || dataStart !in keyStart..bytes.size || count !in 1..512 || 20L+count.toLong()*16L>bytes.size) return null
+                  if(bytes.size<20 || bytes[0]!=0.toByte() || bytes[1]!='P'.code.toByte() ||
+                      bytes[2]!='S'.code.toByte() || bytes[3]!='F'.code.toByte()) return null
+                  val keyStart=u32(8)
+                  val dataStart=u32(12)
+                  val count=u32(16)
+                  if(keyStart !in 20L..bytes.size.toLong() || dataStart !in keyStart..bytes.size.toLong() ||
+                      count !in 1L..512L || 20L+count*16L>bytes.size.toLong()) return null
                   val out=StringBuilder("PARAM.SFO\n\n")
-                  repeat(count) { i ->
-                      val at=20+i*16; val keyOffset=u16(at); val format=u16(at+2); val length=u32(at+4).toInt(); val valueOffset=u32(at+12).toInt()
-                      val keyAt=keyStart+keyOffset; val valueAt=dataStart+valueOffset
-                      if(keyOffset<0 || keyAt !in 0 until bytes.size || length<0 || valueOffset<0 || valueAt<0 || valueAt.toLong()+length>bytes.size) return@repeat
-                      var keyEnd=keyAt; while(keyEnd<bytes.size && bytes[keyEnd].toInt()!=0) keyEnd++
-                      val key=bytes.copyOfRange(keyAt,keyEnd).toString(Charsets.UTF_8)
-                      val valueBytes=bytes.copyOfRange(valueAt,valueAt+length)
+                  repeat(count.toInt()) { i ->
+                      val at=20+i*16
+                      val keyOffset=u16(at)
+                      val format=u16(at+2)
+                      val length=u32(at+4)
+                      val valueOffset=u32(at+12)
+                      if(keyOffset<0 || length<0L || valueOffset<0L) return@repeat
+                      val keyAt=keyStart+keyOffset.toLong()
+                      val valueAt=dataStart+valueOffset
+                      if(keyAt<keyStart || keyAt>=dataStart || valueAt<dataStart ||
+                          valueAt>bytes.size.toLong() || length>bytes.size.toLong()-valueAt ||
+                          keyAt>=bytes.size.toLong()) return@repeat
+                      val keyBegin=keyAt.toInt()
+                      val keyLimit=dataStart.toInt()
+                      var keyEnd=keyBegin
+                      while(keyEnd<keyLimit && bytes[keyEnd].toInt()!=0) keyEnd++
+                      if(keyEnd>=keyLimit) return@repeat
+                      val key=bytes.copyOfRange(keyBegin,keyEnd).toString(Charsets.UTF_8)
+                      val valueBytes=bytes.copyOfRange(valueAt.toInt(),(valueAt+length).toInt())
                       val value=when(format) {
                           0x0204 -> valueBytes.toString(Charsets.UTF_8).trimEnd('\u0000')
-                          0x0404 -> if(valueBytes.size>=4) ((valueBytes[0].toLong() and 255) or ((valueBytes[1].toLong() and 255) shl 8) or ((valueBytes[2].toLong() and 255) shl 16) or ((valueBytes[3].toLong() and 255) shl 24)).toString() else valueBytes.joinToString(" ") { "%02X".format(it.toInt() and 255) }
+                          0x0404 -> if(valueBytes.size>=4) {
+                              ((valueBytes[0].toLong() and 255) or ((valueBytes[1].toLong() and 255) shl 8) or
+                                  ((valueBytes[2].toLong() and 255) shl 16) or ((valueBytes[3].toLong() and 255) shl 24)).toString()
+                          } else valueBytes.joinToString(" ") { "%02X".format(it.toInt() and 255) }
                           else -> valueBytes.joinToString(" ") { "%02X".format(it.toInt() and 255) }
                       }
                       if(key.isNotBlank()) out.append(key).append(" = ").append(value).append('\n')
                       if(key.equals("PUBTOOLINFO",true) && value.isNotBlank()) {
                           out.append("\nINFORMATIONS DE BUILD\n")
                           val fields=value.split(',').mapNotNull { token ->
-                              val separator=token.indexOf('=')
-                              if(separator<=0) null else token.substring(0,separator).trim().lowercase(Locale.ROOT) to token.substring(separator+1).trim()
+                              val pair=token.trim().split('=',limit=2)
+                              if(pair.size==2 && pair[0].isNotBlank()) pair[0].trim() to pair[1].trim() else null
                           }
-                          fields.forEach { (field,fieldValue) ->
-                              val label=when(field) {
-                                  "c_date" -> "Date de création"
-                                  "c_time" -> "Heure de création"
-                                  "sdk_ver" -> "Version SDK PS4"
-                                  "st_type" -> "Type de stockage"
-                                  else -> field
-                              }
-                              if(fieldValue.isNotBlank()) out.append(label).append(" : ").append(fieldValue).append('\n')
-                          }
+                          fields.forEach { (name,fieldValue) -> out.append(name).append(" : ").append(fieldValue).append('\n') }
                       }
                   }
                   return out.toString().takeIf { it.lines().size>2 }
               }
+          
               private fun showTextPreview(path:String, content:String) {
                   val view=TextView(this).apply { text=content; textSize=11f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setPadding(dp(14),dp(12),dp(14),dp(12)) }
                   val scroll=ScrollView(this).apply { addView(view) }

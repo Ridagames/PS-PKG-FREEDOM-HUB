@@ -511,6 +511,58 @@ class PkgInspectorActivity : Activity() {
         return npid to result
     }
 
+    private fun inferUcpGrade(icon:ByteArray?,trophyId:String):String {
+        if(trophyId=="0" || trophyId=="0000") return "Platine"
+        if(icon==null) return "Inconnu"
+        val bitmap=try { BitmapFactory.decodeByteArray(icon,0,icon.size) } catch (_:Exception) { null } ?: return "Inconnu"
+        try {
+            if(bitmap.width<64 || bitmap.height<64) return "Inconnu"
+            fun median(values:List<Float>):Float {
+                if(values.isEmpty()) return 0f
+                val sorted=values.sorted()
+                val middle=sorted.size/2
+                return if(sorted.size%2==0) (sorted[middle-1]+sorted[middle])/2f else sorted[middle]
+            }
+            var bestSaturation=0f
+            var bestHue=0f
+            var bestGray=0f
+            var radius=0.30
+            while(radius<=0.485) {
+                val saturations=ArrayList<Float>()
+                val hues=ArrayList<Float>()
+                val values=ArrayList<Float>()
+                var angle=0
+                while(angle<360) {
+                    val radians=Math.toRadians(angle.toDouble())
+                    val x=(bitmap.width/2.0+radius*bitmap.width*kotlin.math.cos(radians)).toInt()
+                    val y=(bitmap.height/2.0+radius*bitmap.width*kotlin.math.sin(radians)).toInt()
+                    if(x in 0 until bitmap.width && y in 0 until bitmap.height) {
+                        val hsv=FloatArray(3)
+                        Color.colorToHSV(bitmap.getPixel(x,y),hsv)
+                        hues.add(hsv[0])
+                        saturations.add(hsv[1])
+                        values.add(hsv[2])
+                    }
+                    angle+=15
+                }
+                if(saturations.isNotEmpty()) {
+                    val sat=median(saturations)
+                    val hue=median(hues)
+                    val value=median(values)
+                    if(sat>bestSaturation) { bestSaturation=sat; bestHue=hue }
+                    if(sat<0.25f && value>bestGray) bestGray=value
+                }
+                radius+=0.02
+            }
+            return when {
+                bestSaturation>0.30f && bestHue in 32f..55f -> "Or"
+                bestGray>0.45f -> "Argent"
+                bestSaturation>0.30f && (bestHue<=25f || bestHue>=340f) -> "Bronze"
+                else -> "Inconnu"
+            }
+        } finally { bitmap.recycle() }
+    }
+
     private fun readUcpTrophiesLoopayeh(file:DumpForgeFile):Pair<String,List<TrophyEntry>>? {
         val uri=selectedUri ?: return null
         fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,length)
@@ -552,7 +604,7 @@ class PkgInspectorActivity : Activity() {
             val id=item.opt("id")?.toString() ?: continue
             val iconRange=entries["trop"+id+".png"]
             val icon=if(iconRange!=null && iconRange.second in 1L..(1024L*1024L)) read(iconRange.first,iconRange.second.toInt()) else null
-            result.add(TrophyEntry(id,item.optString("name"),item.optString("detail"),"Inconnu",false,icon))
+            result.add(TrophyEntry(id,item.optString("name"),item.optString("detail"),inferUcpGrade(icon,id),false,icon))
         }
         return if(result.isEmpty()) null else npid to result
     }

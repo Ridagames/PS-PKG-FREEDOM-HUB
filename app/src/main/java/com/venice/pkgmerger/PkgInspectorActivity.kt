@@ -50,6 +50,7 @@ class PkgInspectorActivity : Activity() {
     private var pendingExport:TreeEntry? = null
     private var pendingExportSource:Uri? = null
     private var pendingExportExtension: String? = null
+    private var pendingExportGeneration: Int? = null
     private val exportRequestCode=7413
     private val reportRequestCode=7414
     private var pendingReport:String?=null
@@ -100,12 +101,14 @@ class PkgInspectorActivity : Activity() {
             val entry=pendingExport
             val source=pendingExportSource
             val extension=pendingExportExtension
+            val generation=pendingExportGeneration
             pendingExport=null
             pendingExportSource=null
             pendingExportExtension=null
-            if(resultCode==RESULT_OK && entry!=null && source!=null && extension!=null) {
+            pendingExportGeneration=null
+            if(resultCode==RESULT_OK && entry!=null && source!=null && extension!=null && generation!=null) {
                 val destination=data?.data
-                if(destination!=null) exportSingleFile(destination,entry,source,extension)
+                if(destination!=null) exportSingleFile(destination,entry,source,extension,generation)
             }
             return
         }
@@ -196,6 +199,7 @@ class PkgInspectorActivity : Activity() {
         }
         val ext = selectedExtension
         val generation = inspectionGeneration
+        val inspectedSourceLength = inspection?.sourceBytes ?: 0L
         worker.execute {
             val header = DumpForgeInspector.readSourceRange(this, uri, ext, 0L, 0x100)
             val report = if (header == null || header.size < 8) {
@@ -266,7 +270,7 @@ class PkgInspectorActivity : Activity() {
                     val ufsMagicBytes = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0x10_55CL, 4)
                     val ufs2Signature = ufsMagicBytes?.size == 4 &&
                         (ByteBuffer.wrap(ufsMagicBytes).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL) == 0x19540119L
-                    val sourceLengthForProbe = inspection?.sourceBytes ?: 0L
+                    val sourceLengthForProbe = inspectedSourceLength
                     val pfsScanLimit = minOf(if (sourceLengthForProbe > 0L) sourceLengthForProbe else 4L * 1024 * 1024, 64L * 1024 * 1024)
                     var pfsSuperblockOffset = if (pfsSignature) 0L else -1L
                     if (!exfatSignature && !ufs2Signature && magic != "\u007fFIH" && magic != "\u007fCNT" && pfsSuperblockOffset < 0L && pfsScanLimit >= 0x10000L) {
@@ -401,7 +405,7 @@ class PkgInspectorActivity : Activity() {
                         val pfsOffset = u64(0x10)
                         val pfsSize = u64(0x18)
                         val superblockOffset = u64(0x20)
-                        val sourceLength = inspection?.sourceBytes ?: 0L
+                        val sourceLength = inspectedSourceLength
                         val pfsEnd = if (pfsOffset <= Long.MAX_VALUE.toULong() && pfsSize <= Long.MAX_VALUE.toULong() &&
                             pfsOffset + pfsSize >= pfsOffset && pfsOffset + pfsSize <= Long.MAX_VALUE.toULong()) pfsOffset + pfsSize else ULong.MAX_VALUE
                         append("PFS image offset : 0x").append(pfsOffset.toString(16).uppercase()).append('\n')
@@ -513,7 +517,7 @@ class PkgInspectorActivity : Activity() {
                                                 0x2000L to "param.json", 0x2010L to "playgo-hash-table.dat",
                                                 0x2011L to "playgo-ficm.dat"
                                             )
-                                            val packageSourceLength = inspection?.sourceBytes ?: 0L
+                                            val packageSourceLength = inspectedSourceLength
                                             append("\n\nTABLE DES ENTRÉES CNT (").append(rows.size).append(")")
                                             rows.forEach { row ->
                                                 val name = names?.let { bytes ->
@@ -724,7 +728,7 @@ class PkgInspectorActivity : Activity() {
                                         val storedSize = if (encrypted) (row.dataSize + 15L) and -16L else row.dataSize
                                         append("\n  Data size logique : ").append(row.dataSize).append(" octets")
                                         append("\n  Data size stockée : ").append(storedSize).append(" octets")
-                                        val sourceLength = inspection?.sourceBytes ?: 0L
+                                        val sourceLength = inspectedSourceLength
                                         val entryEnd = if (row.dataOffset <= Long.MAX_VALUE - storedSize) row.dataOffset + storedSize else Long.MAX_VALUE
                                         val inBounds = sourceLength > 0L && row.dataOffset >= 0L && entryEnd <= sourceLength
                                         append("\n  Contrôle des limites : ").append(when {
@@ -940,6 +944,7 @@ class PkgInspectorActivity : Activity() {
         pendingExport=entry
         pendingExportSource=selectedUri
         pendingExportExtension=selectedExtension
+        pendingExportGeneration=inspectionGeneration
         val safeName=entry.path.substringAfterLast('/').replace('/', '_').replace('\\','_').replace(':','_').ifBlank { "fichier.bin" }
         val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -950,12 +955,14 @@ class PkgInspectorActivity : Activity() {
         try { startActivityForResult(intent,exportRequestCode) }
         catch (_:Exception) {
             pendingExport=null
+            pendingExportSource=null
+            pendingExportExtension=null
+            pendingExportGeneration=null
             Toast.makeText(this,"Impossible d'ouvrir le sélecteur d'enregistrement.",Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun exportSingleFile(destination:Uri,entry:TreeEntry,source:Uri,extension:String) {
-        val generation=inspectionGeneration
+    private fun exportSingleFile(destination:Uri,entry:TreeEntry,source:Uri,extension:String,generation:Int) {
         metadata.text="Extraction du fichier : "+entry.path.substringAfterLast('/')+"\n"+humanSize(entry.size)+"\nLe reste du package n'est pas extrait."
         worker.execute {
             var written=0L

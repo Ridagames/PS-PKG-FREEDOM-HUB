@@ -289,7 +289,8 @@ class PkgInspectorActivity : Activity() {
                                     val tableAbsolute = if (tableOffset <= Long.MAX_VALUE - cntBase) cntBase + tableOffset else -1L
                                     val tableEnd = if (tableAbsolute >= 0L && tableLength <= Long.MAX_VALUE - tableAbsolute) tableAbsolute + tableLength else -1L
                                     if (count >= 1L && count <= 0x10000L && tableOffset >= 0x5A0L &&
-                                        tableLength <= 4L * 1024 * 1024 && tableAbsolute >= 0L && tableEnd >= tableAbsolute) {
+                                        tableLength <= 4L * 1024 * 1024 && tableAbsolute >= 0L && tableEnd >= tableAbsolute &&
+                                        sourceLength > 0L && tableEnd <= sourceLength) {
                                         val table = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
                                             tableAbsolute, tableLength.toInt())
                                         if (table != null && table.size.toLong() == tableLength) {
@@ -304,8 +305,11 @@ class PkgInspectorActivity : Activity() {
                                             val namesAbsolute = namesEntry?.let {
                                                 if (it.dataOffset <= Long.MAX_VALUE - cntBase) cntBase + it.dataOffset else -1L
                                             } ?: -1L
+                                            val namesEnd = if (namesAbsolute >= 0L && namesEntry != null &&
+                                                namesEntry.dataSize <= Long.MAX_VALUE - namesAbsolute) namesAbsolute + namesEntry.dataSize else -1L
                                             val names = if (namesEntry != null && namesEntry.dataSize >= 1L &&
-                                                namesEntry.dataSize <= 4L * 1024 * 1024 && namesAbsolute >= 0L) {
+                                                namesEntry.dataSize <= 4L * 1024 * 1024 && namesAbsolute >= 0L &&
+                                                namesEnd >= namesAbsolute && namesEnd <= sourceLength) {
                                                 DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
                                                     namesAbsolute, namesEntry.dataSize.toInt())
                                             } else null
@@ -345,7 +349,7 @@ class PkgInspectorActivity : Activity() {
                                                 append("\n  Data size stockée : ").append(storedSize).append(" octets")
                                                 append("\n  Contrôle des limites : ").append(when {
                                                     sourceLength <= 0L -> "Non disponible"
-                                                    absoluteData < 0L || dataEnd > sourceLength -> "Hors fichier"
+                                                    absoluteData < 0L || dataEnd < absoluteData || dataEnd > sourceLength -> "Hors fichier"
                                                     else -> "OK"
                                                 })
                                                 append("\n  Chiffrée : ").append(if (encrypted) "Oui" else "Non")

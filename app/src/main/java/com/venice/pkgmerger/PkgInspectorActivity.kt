@@ -1520,7 +1520,7 @@ class PkgInspectorActivity : Activity() {
         if(eboot==null) { showCategoryFiles("Exécutables",executableFiles); return }
         val loading=AlertDialog.Builder(this).setTitle("Exécutable PS5").setMessage("Analyse de eboot.bin…").create(); loading.show()
         worker.execute {
-            val content=readExecutableSummary(eboot,uri,sourceExtension,executableFiles)
+            val content=try { readExecutableSummary(eboot,uri,sourceExtension,executableFiles) } catch (_:Exception) { "Analyse de l'exécutable impossible : structure invalide ou lecture interrompue." }
             runOnUiThread { loading.dismiss(); if(!isFinishing && !isDestroyed && generation==inspectionGeneration) showTextPreview("Exécutable PS5",content) }
         }
     }
@@ -1586,7 +1586,7 @@ class PkgInspectorActivity : Activity() {
         if(uds==null) { showCategoryFiles("Activités",activityFiles); return }
         val loading=AlertDialog.Builder(this).setTitle("Activités PS5").setMessage("Lecture des données UDS…").create(); loading.show()
         worker.execute {
-            val content=readUdsSummary(uds,uri,sourceExtension)
+            val content=try { readUdsSummary(uds,uri,sourceExtension) } catch (_:Exception) { null }
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
@@ -1606,9 +1606,11 @@ class PkgInspectorActivity : Activity() {
         val loading=AlertDialog.Builder(this).setTitle("Trophées").setMessage("Lecture et décryptage des trophées…").create()
         loading.show()
         worker.execute {
-            val parsed=packs.firstNotNullOfOrNull { file ->
-                if(file.path.endsWith(".ucp",true)) readUcpTrophies(file,uri,sourceExtension) ?: readUcpTrophiesLoopayeh(file,uri,sourceExtension) else readTrpTrophies(file,uri,sourceExtension,sourceFiles)
-            }
+            val parsed=try {
+                packs.firstNotNullOfOrNull { file ->
+                    if(file.path.endsWith(".ucp",true)) readUcpTrophies(file,uri,sourceExtension) ?: readUcpTrophiesLoopayeh(file,uri,sourceExtension) else readTrpTrophies(file,uri,sourceExtension,sourceFiles)
+                }
+            } catch (_:Exception) { null }
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread

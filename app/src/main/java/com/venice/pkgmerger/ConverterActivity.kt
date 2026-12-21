@@ -727,6 +727,7 @@ open class ConverterActivity : Activity() {
                 title = tr("menu_title"),
                 mode = if (mode == "MERGE") tr("switch_split") else tr("switch_merge"),
                 converter = tr("menu_converter"),
+                inspector = "🔍 Pkg Inspector",
                 universe = tr("menu_universe"),
                 language = tr("menu_language"),
                 updates = tr("menu_updates"),
@@ -740,6 +741,7 @@ open class ConverterActivity : Activity() {
                 hideConverterScreen()
             },
             onConverter = { toast(tr("already_converter")) },
+            onInspector = { startActivity(Intent(this, PkgInspectorActivity::class.java)) },
             onUniverse = { showConverterUniversePicker() },
             onLanguage = { showConverterLanguagePicker() },
             onUpdates = { onConverterCheckUpdates() },

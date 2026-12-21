@@ -2008,6 +2008,7 @@ jobs:
                           title = tr("menu_options"),
                           mode = if (appMode == "MERGE") tr("mode_split") else tr("mode_merge"),
                           converter = tr("menu_converter"),
+                          inspector = "🔍 PKG Inspector",
                           universe = tr("menu_universe"),
                           language = tr("menu_lang"),
                           updates = tr("menu_update"),
@@ -2035,6 +2036,7 @@ jobs:
                           stopMainMediaForConverter()
                           showConverterScreen()
                       },
+                      onInspector = { startActivity(Intent(this, PkgInspectorActivity::class.java)) },
                       onUniverse = { showThemeDialog() },
                       onLanguage = { showLanguageDialog() },
                       onUpdates = { checkForUpdates() },
@@ -3422,6 +3424,7 @@ jobs:
           import android.view.View
           import android.widget.Button
           import android.widget.LinearLayout
+          import android.widget.ScrollView
           
           /**
            * Menu et sélecteur d'univers communs aux écrans Fusionneur/Splitter et Convertisseur.
@@ -3432,6 +3435,7 @@ jobs:
                   val title: String,
                   val mode: String,
                   val converter: String,
+                  val inspector: String,
                   val universe: String,
                   val language: String,
                   val updates: String,
@@ -3448,6 +3452,7 @@ jobs:
                   includeUniverse: Boolean,
                   onMode: () -> Unit,
                   onConverter: () -> Unit,
+                  onInspector: () -> Unit,
                   onUniverse: () -> Unit,
                   onLanguage: () -> Unit,
                   onUpdates: () -> Unit,
@@ -3471,8 +3476,15 @@ jobs:
                       setPadding(0, 0, 0, dp(activity, 12))
                   })
                   val dialog = AlertDialog.Builder(activity).setView(panel).create()
+                  val scroll = ScrollView(activity).apply {
+                      overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                      layoutParams = LinearLayout.LayoutParams(-1, dp(activity, 280))
+                  }
+                  val items = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+                  scroll.addView(items)
+                  panel.addView(scroll)
                   fun item(label: String, action: () -> Unit) {
-                      panel.addView(Button(activity).apply {
+                      items.addView(Button(activity).apply {
                           text = label
                           setTextColor(Color.WHITE)
                           textSize = 12f
@@ -3483,6 +3495,7 @@ jobs:
                   }
                   item(labels.mode, onMode)
                   item(labels.converter, onConverter)
+                  item(labels.inspector, onInspector)
                   if (includeUniverse) item(labels.universe, onUniverse)
                   item(labels.language, onLanguage)
                   item(labels.updates, onUpdates)

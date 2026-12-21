@@ -44,6 +44,13 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
         dir.listFiles().forEach { child ->
             val name = child.name ?: return@forEach
             if (name == "." || name == ".." || name.contains('/')) return@forEach
+            // Un dossier Dump peut contenir des APK, jaquettes et images sans rapport
+            // avec le système de fichiers du jeu. Ne jamais les présenter à Dump Forge
+            // comme candidats de source : cela évite qu'un ancien APK soit inspecté
+            // à la place d'un fichier EXFAT/FFPKG/FFPFS présent dans le même dossier.
+            if (child.isFile && name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in IGNORED_NON_DUMP_EXTENSIONS) {
+                return@forEach
+            }
             result.put(JSONObject()
                 .put("name", name)
                 .put("dir", child.isDirectory)
@@ -83,5 +90,10 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
     fun remove(path: String): Unit = throw IOException("Source en lecture seule")
     fun freeSpace(path: String): Long = 0L
 
-    private companion object { const val MAX_READ_BYTES = 4 * 1024 * 1024 }
+    private companion object {
+        const val MAX_READ_BYTES = 4 * 1024 * 1024
+        val IGNORED_NON_DUMP_EXTENSIONS = setOf(
+            "apk", "png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "avif"
+        )
+    }
 }

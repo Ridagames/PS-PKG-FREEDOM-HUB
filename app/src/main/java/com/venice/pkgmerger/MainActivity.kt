@@ -166,7 +166,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     private val pkgIconCache = HashMap<String, Bitmap>()
     private val pkgIconLoading = HashSet<String>()
     private val pkgIconTargets = HashMap<String, MutableList<WeakReference<ImageView>>>()
-    private val pkgIconWorker = Executors.newSingleThreadExecutor()
+    // Un seul worker partagé : inspection PKG puis jaquette, jamais en parallèle.
+    private val pkgIconWorker = pkgInfoWorker
     private var bugScreenshotUri: Uri? = null
     private var bugScreenshotLabel: TextView? = null
 

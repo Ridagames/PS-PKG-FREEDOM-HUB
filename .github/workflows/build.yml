@@ -3651,11 +3651,11 @@ jobs:
                   styleTree()
               }
           
-              private data class HubPalette(val first:Int,val second:Int,val third:Int,val fourth:Int,val card:Int,val border:String,val primary:String,val secondary:String)
+              private data class HubPalette(val first:Int,val second:Int,val third:Int,val fourth:Int,val card:Int,val border:String,val primary:String,val secondary:String,val press:String)
               private fun themeColors():HubPalette = when(currentTheme) {
-                  "FORTNITE" -> HubPalette(Color.rgb(12,8,38),Color.rgb(0,217,255),Color.rgb(255,230,0),Color.rgb(157,178,245),Color.rgb(35,34,83),"#00D9FF","#1E2D6E","#4B1E6E")
-                  "GOW" -> HubPalette(Color.rgb(18,10,10),Color.rgb(255,69,0),Color.rgb(255,215,0),Color.rgb(184,134,11),Color.rgb(55,25,22),"#FF4500","#3D1414","#4A3B12")
-                  else -> HubPalette(Color.rgb(15,23,42),Color.rgb(56,189,248),Color.WHITE,Color.rgb(148,163,184),Color.rgb(30,41,59),"#334155","#0369A1","#334155")
+                  "FORTNITE" -> HubPalette(Color.rgb(12,8,38),Color.rgb(0,217,255),Color.rgb(255,230,0),Color.rgb(157,178,245),Color.rgb(35,34,83),"#00D9FF","#1E2D6E","#4B1E6E","#123C68")
+                  "GOW" -> HubPalette(Color.rgb(18,10,10),Color.rgb(255,69,0),Color.rgb(255,215,0),Color.rgb(184,134,11),Color.rgb(55,25,22),"#FF4500","#3D1414","#4A3B12","#6B2417")
+                  else -> HubPalette(Color.rgb(15,23,42),Color.rgb(56,189,248),Color.WHITE,Color.rgb(148,163,184),Color.rgb(30,41,59),"#334155","#0369A1","#334155","#0F4C75")
               }
               private fun tr(key:String):String {
                   val lang=currentLang
@@ -3683,24 +3683,55 @@ jobs:
                   elevation=dp(2).toFloat()
               }
               private fun cardLp()=LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(2) }
+              // Même construction visuelle que ConverterActivity.customButton(), adaptée au ruban horizontal.
               private fun hubButton(label:String,kind:String,compact:Boolean,onClick:()->Unit):View {
                   val p=themeColors()
-                  val edge:String=if(kind=="primary") "#38BDF8" else p.border
-                  val fill:String=if(kind=="primary") p.primary else p.secondary
-                  val normal=GradientDrawable().apply { setColor(Color.parseColor(fill)); cornerRadius=dp(6).toFloat(); setStroke(dp(1),Color.parseColor(edge)) }
-                  val pressed=GradientDrawable().apply { setColor(p.second); cornerRadius=dp(6).toFloat(); setStroke(dp(2),Color.WHITE) }
-                  val tv=TextView(this).apply { text=label; textSize=if(compact) 10.5f else 11f; typeface=Typeface.DEFAULT_BOLD; gravity=Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(if(compact)10 else 8),dp(7),dp(if(compact)10 else 8),dp(7)); background=normal; minWidth=dp(86) }
-                  tv.setOnClickListener {
-                      val vibrator=getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator
-                      if(android.os.Build.VERSION.SDK_INT>=26) vibrator?.vibrate(android.os.VibrationEffect.createOneShot(35,android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                  val bgHex=if(kind=="primary") p.primary else p.secondary
+                  val borderHex=p.border
+                  val container=LinearLayout(this).apply {
+                      orientation=LinearLayout.HORIZONTAL
+                      gravity=Gravity.CENTER_VERTICAL
+                      setPadding(0,dp(2),0,dp(2))
+                  }
+                  val content=LinearLayout(this).apply {
+                      orientation=LinearLayout.HORIZONTAL
+                      gravity=Gravity.CENTER
+                      setPadding(dp(11),dp(8),dp(11),dp(8))
+                  }
+                  val normalBg=GradientDrawable().apply {
+                      setColor(Color.parseColor(bgHex)); cornerRadius=dp(6).toFloat()
+                      setStroke(dp(2),Color.parseColor(borderHex))
+                  }
+                  val pressedBg=GradientDrawable().apply {
+                      setColor(Color.parseColor(p.press)); cornerRadius=dp(6).toFloat()
+                      setStroke(dp(3),Color.WHITE)
+                  }
+                  content.background=normalBg
+                  content.addView(TextView(this).apply {
+                      text=label; setTextColor(Color.WHITE); textSize=10.5f
+                      setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
+                      maxLines=1
+                  },LinearLayout.LayoutParams(-2,-2))
+                  container.addView(content,LinearLayout.LayoutParams(-2,dp(36)))
+                  content.setOnClickListener {
+                      runCatching {
+                          if(android.os.Build.VERSION.SDK_INT>=26) {
+                              (getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator)?.vibrate(
+                                  android.os.VibrationEffect.createOneShot(120,android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                          }
+                      }
                       onClick()
                   }
-                  tv.setOnTouchListener { v,event -> when(event.action) {
-                      MotionEvent.ACTION_DOWN -> { v.animate().scaleX(.96f).scaleY(.96f).setDuration(65).start(); v.background=pressed }
-                      MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> { v.animate().scaleX(1f).scaleY(1f).setDuration(90).start(); v.background=normal }
-                  }; false }
-                  return tv
+                  content.setOnTouchListener { view,event ->
+                      when(event.action) {
+                          MotionEvent.ACTION_DOWN -> { view.animate().scaleX(.96f).scaleY(.96f).setDuration(60).start(); view.background=pressedBg }
+                          MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> { view.animate().scaleX(1f).scaleY(1f).setDuration(80).start(); view.background=normalBg }
+                      }
+                      false
+                  }
+                  return container
               }
+          
               private fun rebuildActionStrip() {
                   actionStrip.removeAllViews()
                   val actions=listOf(

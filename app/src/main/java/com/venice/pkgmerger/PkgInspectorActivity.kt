@@ -62,6 +62,7 @@ class PkgInspectorActivity : Activity() {
         root.addView(Button(this).apply { text="🖼 Artwork / Jaquette"; setOnClickListener { showArtwork() } },LinearLayout.LayoutParams(-1,dp(42)))
         root.addView(Button(this).apply { text="📋 PARAM.SFO / param.json"; setOnClickListener { showPackageParameters() } },LinearLayout.LayoutParams(-1,dp(42)))
         root.addView(Button(this).apply { text="📄 Exporter le rapport"; setOnClickListener { requestMetadataReport() } },LinearLayout.LayoutParams(-1,dp(42)))
+        root.addView(Button(this).apply { text="📦 En-tête / Internes"; setOnClickListener { showPackageInternals() } },LinearLayout.LayoutParams(-1,dp(42)))
         val categories=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         categories.addView(Button(this).apply { text="🏆 Trophées"; setOnClickListener { showTrophies() } },LinearLayout.LayoutParams(0,dp(42),1f))
         categories.addView(Button(this).apply { text="🎮 Activités"; setOnClickListener { showActivities() } },LinearLayout.LayoutParams(0,dp(42),1f))
@@ -153,6 +154,61 @@ class PkgInspectorActivity : Activity() {
                     result.findings.forEach { append("\n⚠ ").append(it) }
                 }
                 renderTree()
+            }
+        }
+    }
+
+    private fun showPackageInternals() {
+        val uri = selectedUri ?: run {
+            Toast.makeText(this, "Sélectionne d'abord un package.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val ext = selectedExtension
+        worker.execute {
+            val header = DumpForgeInspector.readSourceRange(this, uri, ext, 0L, 0x100)
+            val report = if (header == null || header.size < 8) {
+                "Impossible de lire l'en-tête du conteneur."
+            } else {
+                val magic = header.copyOfRange(0, 4).toString(Charsets.US_ASCII)
+                buildString {
+                    append("EN-TÊTE DU CONTENEUR\n")
+                    append("Signature : ").append(magic).append('\n')
+                    append("Taille lue : ").append(header.size).append(" octets\n\n")
+                    if (magic == "\u007fFIH" && header.size >= 0x60) {
+                        fun u64(offset: Int): ULong = ByteBuffer.wrap(header, offset, 8)
+                            .order(ByteOrder.LITTLE_ENDIAN).long.toULong()
+                        append("FORMAT PS5 FIH\n")
+                        append("Signed byte : 0x").append("%02X".format(header[0x05].toInt() and 255)).append('\n')
+                        append("Type : ").append(when (header[0x05].toInt() and 255) {
+                            0x00 -> "Finalized Debug"
+                            0x80 -> "Finalized Retail"
+                            else -> "Inconnu"
+                        }).append('\n')
+                        append("Format version : ").append(
+                            ByteBuffer.wrap(header, 0x06, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+                        ).append('\n')
+                        append("PFS image offset : 0x").append(u64(0x10).toString(16).uppercase()).append('\n')
+                        append("PFS image size : 0x").append(u64(0x18).toString(16).uppercase()).append('\n')
+                        append("PFS superblock offset : 0x").append(u64(0x20).toString(16).uppercase()).append('\n')
+                        append("Embedded CNT offset : 0x").append(u64(0x58).toString(16).uppercase()).append('\n')
+                        append("\nLes offsets sont lus directement dans l'en-tête FIH, sans extraction.")
+                    } else {
+                        append("En-tête brut (premiers 128 octets)\n")
+                        val limit = minOf(header.size, 128)
+                        var offset = 0
+                        while (offset < limit) {
+                            val end = minOf(offset + 16, limit)
+                            append("%08X".format(offset)).append("  ")
+                            for (i in offset until end) append("%02X ".format(header[i].toInt() and 255))
+                            append('\n')
+                            offset = end
+                        }
+                        append("\nAucune interprétation de champs non vérifiés n'est appliquée à ce format.")
+                    }
+                }
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) showTextPreview("En-tête / Internes", report)
             }
         }
     }

@@ -226,7 +226,7 @@ class PkgInspectorActivity : Activity() {
 
     private fun readTrpTrophies(file:DumpForgeFile):Pair<String,List<TrophyEntry>>? {
         val uri=selectedUri ?: return null
-        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,offset,length)
+        fun read(path:String,offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,selectedExtension,path,offset,length)
         fun be32(b:ByteArray,p:Int):Long {
             if(p<0 || p+4>b.size) return -1L
             return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
@@ -237,40 +237,102 @@ class PkgInspectorActivity : Activity() {
             for(i in 0 until 8) { if(v>(Long.MAX_VALUE ushr 8)) return -1L; v=(v shl 8) or (b[p+i].toLong() and 255) }
             return v
         }
-        val header=read(0,0x38) ?: return null
+        val header=read(file.path,0L,0x60) ?: return null
         if(header.size<0x38 || !header.copyOfRange(0,4).contentEquals(byteArrayOf(0xDC.toByte(),0xA2.toByte(),0x4D,0x00))) return null
-        val count=be32(header,4)
-        val declared=be64(header,8)
-        val entrySize=be32(header,0x14)
-        if(count !in 1L..10000L || declared!=file.size || entrySize!=0x40L) return null
-        val tableLength=count*entrySize
-        if(tableLength>4L*1024L*1024L || 0x38L+tableLength>file.size) return null
-        val table=read(0x38L,tableLength.toInt()) ?: return null
         val entries=ArrayList<Triple<String,Long,Long>>()
-        for(i in 0 until count.toInt()) {
-            val at=i*0x40
-            val offset=be64(table,at+8)
-            val size=be64(table,at+16)
-            val name=table.copyOfRange(at+40,at+64).toString(Charsets.US_ASCII).substringBefore('\u0000')
-            if(name.isBlank() || offset<0 || size<0 || offset>file.size || size>file.size-offset) return null
+        fun addEntry(name:String,offset:Long,size:Long):Boolean {
+            if(name.isBlank() || offset<0 || size<0 || offset>file.size || size>file.size-offset) return false
             entries.add(Triple(name,offset,size))
+            return true
         }
-        val candidates=entries.filter {
-            val n=it.first.uppercase(Locale.ROOT)
-            n.startsWith("TROP") && n.endsWith(".ESFM") && it.third in 32L..(32L*1024L*1024L)
-        }.sortedBy {
-            when(it.first.uppercase(Locale.ROOT)) { "TROP.ESFM"->2; "TROPCONF.ESFM"->3; else->0 }
-        }.take(3)
-        var npid=""
+
+        // Loopayeh retail TRP layout: 0x38-byte header and 24-byte entry names.
+        run {
+            val count=be32(header,4)
+            val declared=be64(header,8)
+            val entrySize=be32(header,0x14)
+            if(count in 1L..10000L && declared==file.size && entrySize==0x40L) {
+                val tableLength=count*entrySize
+                if(tableLength<=4L*1024L*1024L && 0x38L+tableLength<=file.size) {
+                    val table=read(file.path,0x38L,tableLength.toInt())
+                    if(table!=null && table.size==tableLength.toInt()) {
+                        val candidate=ArrayList<Triple<String,Long,Long>>()
+                        var valid=true
+                        for(i in 0 until count.toInt()) {
+                            val at=i*0x40
+                            val offset=be64(table,at+8)
+                            val size=be64(table,at+16)
+                            val name=table.copyOfRange(at+40,at+64).toString(Charsets.US_ASCII).substringBefore('\u0000')
+                            if(name.isBlank() || offset<0 || size<0 || offset>file.size || size>file.size-offset) { valid=false; break }
+                            candidate.add(Triple(name,offset,size))
+                        }
+                        if(valid) entries.addAll(candidate)
+                    }
+                }
+            }
+        }
+
+        // PkgViewer / PS4PKGTool TRP layout: versions 1-2 use 0x40 header,
+        // version 3 uses 0x60; entry name[36], offset u32@36, size u64@40.
+        if(entries.isEmpty()) {
+            val version=be32(header,4)
+            val declared=be64(header,8)
+            val count=be32(header,16)
+            val entrySize=be32(header,20)
+            val headerSize=if(version==3L) 0x60L else 0x40L
+            if(version in 1L..3L && declared==file.size && count in 1L..10000L &&
+                entrySize in 0x40L..4096L && headerSize+count*entrySize<=file.size &&
+                count*entrySize<=4L*1024L*1024L) {
+                val table=read(file.path,headerSize,(count*entrySize).toInt())
+                if(table!=null && table.size==(count*entrySize).toInt()) {
+                    val candidate=ArrayList<Triple<String,Long,Long>>()
+                    var valid=true
+                    for(i in 0 until count.toInt()) {
+                        val at=i*entrySize.toInt()
+                        val name=table.copyOfRange(at,at+36).toString(Charsets.UTF_8).substringBefore('\u0000')
+                        val offset=be32(table,at+36)
+                        val size=be64(table,at+40)
+                        if(name.isBlank() || offset<0 || size<0 || offset>file.size || size>file.size-offset) { valid=false; break }
+                        candidate.add(Triple(name,offset,size))
+                    }
+                    if(valid) entries.addAll(candidate)
+                }
+            }
+        }
+        if(entries.isEmpty()) return null
+
+        val npidPaths=inspection?.files.orEmpty().filter {
+            val n=it.path.substringAfterLast('/').lowercase(Locale.ROOT)
+            n=="npbind.dat" || n=="nptitle.dat"
+        }
+        var knownNpid:String?=null
+        for(npFile in npidPaths) {
+            val bytes=read(npFile.path,0L,minOf(npFile.size,1024L*1024L).toInt()) ?: continue
+            val match=Regex("NPWR\\d{5}_\\d{2}").find(bytes.toString(Charsets.ISO_8859_1))
+            if(match!=null) { knownNpid=match.value; break }
+        }
+
+        val orderedNames=listOf("TROP.ESFM","TROP.SFM","TROPCONF.ESFM","TROPCONF.SFM")
+        val metadata=orderedNames.mapNotNull { wanted -> entries.firstOrNull { it.first.equals(wanted,true) } } +
+            entries.filter { e -> e.first.uppercase(Locale.ROOT).startsWith("TROP") &&
+                (e.first.endsWith(".ESFM",true) || e.first.endsWith(".SFM",true)) }
+                .filter { e -> orderedNames.none { it.equals(e.first,true) } }
+        var npid=knownNpid.orEmpty()
         var trophies:List<TrophyEntry> = emptyList()
-        for(entry in candidates) {
-            val blob=read(entry.second,entry.third.toInt()) ?: continue
-            val decoded=decryptTrophyEsfm(blob) ?: continue
-            val parsed=parseTrophyXml(decoded.second)
-            if(parsed.isNotEmpty()) {
-                npid=decoded.first
-                trophies=parsed
-                if(parsed.any { it.name.isNotBlank() }) break
+        for(entry in metadata.distinctBy { it.first }.take(12)) {
+            if(entry.third !in 1L..(32L*1024L*1024L)) continue
+            val blob=read(file.path,entry.second,entry.third.toInt()) ?: continue
+            val plainHead=blob.copyOfRange(0,minOf(200,blob.size)).toString(Charsets.UTF_8).trimStart()
+            val xml=if(plainHead.startsWith("<?xml") || plainHead.startsWith("<trophy") || plainHead.startsWith("<!--")) {
+                blob to knownNpid.orEmpty()
+            } else decryptTrophyEsfm(blob,knownNpid)
+            if(xml!=null) {
+                val parsed=parseTrophyXml(xml.second)
+                if(parsed.isNotEmpty()) {
+                    npid=xml.first.ifBlank { npid }
+                    trophies=parsed
+                    if(parsed.any { it.name.isNotBlank() }) break
+                }
             }
         }
         if(trophies.isEmpty()) return null
@@ -280,7 +342,7 @@ class PkgInspectorActivity : Activity() {
         return npid to trophies.map { it.copy(icon=iconById[it.id] ?: it.icon) }
     }
 
-    private fun readTrpIcons(file:DumpForgeFile):List<ByteArray> {
+        private fun readTrpIcons(file:DumpForgeFile):List<ByteArray> {
         val uri=selectedUri ?: return emptyList()
         val signature=byteArrayOf(0x89.toByte(),0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A)
         fun find(data:ByteArray,needle:ByteArray,start:Int):Int {
@@ -351,7 +413,7 @@ class PkgInspectorActivity : Activity() {
         return icons.sortedBy { it.first }.map { it.second }
     }
 
-    private fun decryptTrophyEsfm(blob:ByteArray):Pair<String,ByteArray>? {
+    private fun decryptTrophyEsfm(blob:ByteArray,knownNpid:String?=null):Pair<String,ByteArray>? {
         if(blob.size<32 || blob.size%16!=0) return null
         val trophyKey=byteArrayOf(0x21,0xF4.toByte(),0x1A,0x6B,0xAD.toByte(),0x8A.toByte(),0x1D,0x3E,0xCA.toByte(),0x7A,0xD5.toByte(),0x86.toByte(),0xC1.toByte(),0x01,0xB7.toByte(),0xA9.toByte())
         val keyCipher=Cipher.getInstance("AES/ECB/NoPadding")
@@ -359,39 +421,35 @@ class PkgInspectorActivity : Activity() {
         val quickCipher=Cipher.getInstance("AES/ECB/NoPadding")
         val iv=blob.copyOfRange(0,16)
         val firstBlock=blob.copyOfRange(16,32)
-        var found:String?=null
-        var contentKey:ByteArray?=null
-        for(number in 0 until 100000) {
-            val candidate=String.format(Locale.ROOT,"NPWR%05d_00",number)
+        val candidates=if(knownNpid!=null && Regex("^NPWR\\d{5}_\\d{2}$").matches(knownNpid)) sequenceOf(knownNpid)
+            else (0 until 100000).asSequence().map { String.format(Locale.ROOT,"NPWR%05d_00",it) }
+        for(candidate in candidates) {
             val padded=ByteArray(16)
             candidate.toByteArray(Charsets.US_ASCII).copyInto(padded)
             val derived=keyCipher.doFinal(padded)
             quickCipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(derived,"AES"))
             val decrypted=quickCipher.doFinal(firstBlock)
-            if(((decrypted[0].toInt() xor iv[0].toInt()) and 255)==0x3C) {
-                found=candidate
-                contentKey=derived
-                break
-            }
+            if(((decrypted[0].toInt() xor iv[0].toInt()) and 255)!=0x3C) continue
+            val cipher=Cipher.getInstance("AES/CBC/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(derived,"AES"),IvParameterSpec(iv))
+            val plain=cipher.doFinal(blob.copyOfRange(16,blob.size))
+            if(plain.isEmpty()) continue
+            val padding=plain.last().toInt() and 255
+            if(padding !in 1..16 || padding>plain.size) continue
+            var validPadding=true
+            for(i in plain.size-padding until plain.size) if((plain[i].toInt() and 255)!=padding) { validPadding=false; break }
+            if(!validPadding) continue
+            val xml=plain.copyOfRange(0,plain.size-padding)
+            val head=xml.copyOfRange(0,minOf(200,xml.size)).toString(Charsets.UTF_8).lowercase(Locale.ROOT)
+            if(!head.contains("trophy")) continue
+            val printable=xml.count { val c=it.toInt() and 255; c in 32..126 || c==9 || c==10 || c==13 }
+            if(printable<xml.size*0.7) continue
+            return candidate to xml
         }
-        val npid=found ?: return null
-        val key=contentKey ?: return null
-        val cipher=Cipher.getInstance("AES/CBC/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(key,"AES"),IvParameterSpec(iv))
-        val plain=cipher.doFinal(blob.copyOfRange(16,blob.size))
-        if(plain.isEmpty()) return null
-        val padding=plain.last().toInt() and 255
-        if(padding !in 1..16 || padding>plain.size) return null
-        for(i in plain.size-padding until plain.size) if((plain[i].toInt() and 255)!=padding) return null
-        val xml=plain.copyOfRange(0,plain.size-padding)
-        val head=xml.copyOfRange(0,minOf(200,xml.size)).toString(Charsets.UTF_8).lowercase(Locale.ROOT)
-        if(!head.contains("trophy")) return null
-        val printable=xml.count { val c=it.toInt() and 255; c in 32..126 || c==9 || c==10 || c==13 }
-        if(printable<xml.size*0.7) return null
-        return npid to xml
+        return null
     }
 
-    private fun parseTrophyXml(xml:ByteArray):List<TrophyEntry> {
+        private fun parseTrophyXml(xml:ByteArray):List<TrophyEntry> {
         val result=ArrayList<TrophyEntry>()
         try {
             val parser=Xml.newPullParser()

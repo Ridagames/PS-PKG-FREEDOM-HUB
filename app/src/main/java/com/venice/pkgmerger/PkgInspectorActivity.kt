@@ -1149,7 +1149,7 @@ class PkgInspectorActivity : Activity() {
             var cursor=offset
             var end=-1
             while(out.size()<10*1024*1024 && cursor<file.size) {
-                val part=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,cursor,minOf(256L*1024L,file.size-cursor).toInt()) ?: return null
+                val part=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,cursor,minOf(256L*1024L,file.size-cursor).toInt()) ?: return null
                 if(part.isEmpty()) return null
                 out.write(part)
                 val bytes=out.toByteArray()
@@ -1173,7 +1173,7 @@ class PkgInspectorActivity : Activity() {
         var carry=ByteArray(0)
         var last=-1L
         while(position<file.size && icons.size<500) {
-            val part=DumpForgeInspector.readRange(this,uri,selectedExtension,file.path,position,minOf(1024L*1024L,file.size-position).toInt()) ?: break
+            val part=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,position,minOf(1024L*1024L,file.size-position).toInt()) ?: break
             if(part.isEmpty()) break
             val combined=carry+part
             val base=position-carry.size

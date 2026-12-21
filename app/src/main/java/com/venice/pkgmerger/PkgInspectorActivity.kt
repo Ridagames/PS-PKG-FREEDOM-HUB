@@ -18,6 +18,8 @@ import android.view.View
 import android.view.Gravity
 import android.view.MotionEvent
 import android.graphics.drawable.GradientDrawable
+import android.widget.FrameLayout
+import android.media.MediaPlayer
 import android.util.Base64
 import android.widget.Button
 import android.widget.EditText
@@ -56,6 +58,9 @@ class PkgInspectorActivity : Activity() {
     private var currentTheme = "CLASSIC"
     private var currentLang = "fr"
     private lateinit var rootPanel: LinearLayout
+    private lateinit var rootFrame: FrameLayout
+    private var universeVideo: AspectRatioVideoView? = null
+    private var universeMusicPlayer: MediaPlayer? = null
     private lateinit var actionStrip: LinearLayout
     private lateinit var searchField: EditText
     private lateinit var titleView: TextView
@@ -85,7 +90,8 @@ class PkgInspectorActivity : Activity() {
         rootPanel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(14),dp(10),dp(14),dp(10))
-            setBackgroundColor(cfg.first)
+            setBackgroundColor(if(currentTheme=="CLASSIC") cfg.first else Color.TRANSPARENT)
+            elevation=dp(1).toFloat()
         }
         val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(4),0,dp(10)) }
         val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
@@ -144,11 +150,51 @@ class PkgInspectorActivity : Activity() {
         content.addView(column)
         rootPanel.addView(content,LinearLayout.LayoutParams(-1,0,1f))
         rootPanel.addView(hubButton("←  "+tr("back"),"secondary",false) { finish() },LinearLayout.LayoutParams(-1,dp(40)))
-        setContentView(rootPanel)
+        rootFrame=FrameLayout(this)
+        rootFrame.addView(rootPanel,FrameLayout.LayoutParams(-1,-1))
+        setContentView(rootFrame)
+        setupInspectorUniverseBackground()
         styleTree()
     }
 
     private data class HubPalette(val first:Int,val second:Int,val third:Int,val fourth:Int,val card:Int,val border:String,val primary:String,val secondary:String,val press:String)
+    private fun setupInspectorUniverseBackground() {
+        val videoName=when(currentTheme) { "FORTNITE" -> "fn_bg"; "GOW" -> "gow_bg"; else -> null }
+        if(videoName!=null) {
+            val videoId=resources.getIdentifier(videoName,"raw",packageName)
+            if(videoId!=0) {
+                val video=AspectRatioVideoView(this).apply {
+                    setVideoURI(Uri.parse("android.resource://"+packageName+"/"+videoId))
+                    setOnPreparedListener { player ->
+                        player.isLooping=true
+                        player.setVolume(0f,0f)
+                        setVideoSize(player.videoWidth,player.videoHeight)
+                        start()
+                    }
+                }
+                universeVideo=video
+                rootFrame.addView(video,0,FrameLayout.LayoutParams(-1,-1))
+            }
+        }
+        val musicName=when(currentTheme) { "FORTNITE" -> "fn_music"; "GOW" -> "gow_music"; else -> null }
+        if(musicName!=null) {
+            val musicId=resources.getIdentifier(musicName,"raw",packageName)
+            if(musicId!=0) universeMusicPlayer=MediaPlayer.create(this,musicId)?.apply { isLooping=true; start() }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        runCatching { universeVideo?.start() }
+        runCatching { if(universeMusicPlayer?.isPlaying==false) universeMusicPlayer?.start() }
+    }
+
+    override fun onPause() {
+        runCatching { universeVideo?.pause() }
+        runCatching { universeMusicPlayer?.pause() }
+        super.onPause()
+    }
+
     private fun themeColors():HubPalette = when(currentTheme) {
         "FORTNITE" -> HubPalette(Color.rgb(12,8,38),Color.rgb(0,217,255),Color.rgb(255,230,0),Color.rgb(157,178,245),Color.rgb(35,34,83),"#00D9FF","#1E2D6E","#4B1E6E","#123C68")
         "GOW" -> HubPalette(Color.rgb(18,10,10),Color.rgb(255,69,0),Color.rgb(255,215,0),Color.rgb(184,134,11),Color.rgb(55,25,22),"#FF4500","#3D1414","#4A3B12","#6B2417")
@@ -2517,5 +2563,5 @@ class PkgInspectorActivity : Activity() {
 
     private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
     private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
-    override fun onDestroy() { coverGlowAnimator?.cancel(); inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { coverGlowAnimator?.cancel(); runCatching { universeVideo?.stopPlayback() }; universeVideo=null; runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }; universeMusicPlayer=null; inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
 }

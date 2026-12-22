@@ -235,9 +235,9 @@ impl Ufs2Dirent{
    let reclen=u16::from_le_bytes(bytes[offset+4..offset+6].try_into().unwrap());
    if ino==0&&reclen==0&&bytes[offset..].iter().all(|b|*b==0){break}
    let kind=bytes[offset+6];let namelen=bytes[offset+7] as usize;
-   if namelen==0{return Err(Ufs2DirError::InvalidName)}
    if reclen<8||reclen%4!=0||reclen as usize>bytes.len()-offset||8+namelen+1>reclen as usize{return Err(Ufs2DirError::InvalidRecord)}
    if ino==0{offset+=reclen as usize;continue}
+   if namelen==0{return Err(Ufs2DirError::InvalidName)}
    if ino as u64>=inode_limit{return Err(Ufs2DirError::InodeOutOfRange)}
    let raw=&bytes[offset+8..offset+8+namelen];
    if bytes[offset+8+namelen]!=0||raw.contains(&0){return Err(Ufs2DirError::InvalidName)}
@@ -263,6 +263,14 @@ mod inode_mapping_tests {
         let segments=sb.map_direct_file_range(&inode,0,4096).unwrap();
         assert_eq!(segments.len(),1);assert_eq!(segments[0].source_offset,16*4096);assert_eq!(segments[0].length,4096);
     }
+    #[test]
+    fn skips_unused_ufs2_directory_records() {
+        let mut bytes=vec![0u8;12];
+        bytes[4..6].copy_from_slice(&12u16.to_le_bytes());
+        bytes[7]=0;
+        assert!(Ufs2Dirent::parse_all(&bytes,10).unwrap().is_empty());
+    }
+
     #[test]
     fn rejects_empty_ufs2_directory_name() {
         let mut bytes=vec![0u8;12];

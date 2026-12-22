@@ -162,7 +162,6 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         val rootClusters=volume.fileClusters(rootCluster,rootDirectory.size.toLong(),false).toHashSet()
         var directory=rootDirectory
         // Load and validate the active allocation bitmap before any destructive edit.
-        // This is a consistency check only; clusters are not yet reclaimed by deletePath.
         val bitmapInfoText=NativeEngine.parseExfatAllocationBitmap(directory,clusterCount.toInt())
         if(!bitmapInfoText.startsWith("OK:")) {
             throw IOException(bitmapInfoText.removePrefix("ERROR: ").ifBlank { bitmapInfoText })
@@ -223,6 +222,11 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             }
             if(targetClusters.any { it in protectedMetadataClusters || it in parentClusters }) {
                 throw IOException("Suppression refusée : les clusters du fichier chevauchent des métadonnées exFAT")
+            }
+            if(targetClusters.isNotEmpty()) {
+                assertNoOtherClusterReferences(
+                    rootDirectory,internalPath.replace('\\','/').trim('/'),targetClusters.toHashSet(),volume
+                )
             }
             val reclaimPatches=ArrayList<SourceRangePatch>()
             // Clear allocation bits, grouping all released clusters that share one bitmap byte.
@@ -298,6 +302,50 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             return DeleteResult(internalPath,setLength,true)
         }
         throw IOException("Chemin exFAT non résolu")
+    }
+
+    /**
+     * Refuse de libérer un cluster encore référencé par un autre fichier ou dossier.
+     * exFAT ne possède pas de liens physiques : toute référence concurrente indique
+     * une corruption ou un chevauchement de chaînes, donc l'édition doit s'arrêter.
+     */
+    private fun assertNoOtherClusterReferences(
+        rootDirectory:ByteArray,
+        targetPath:String,
+        targetClusters:Set<Long>,
+        volume:Volume
+    ) {
+        val visitedDirectories=HashSet<Long>()
+        var inspectedEntries=0
+        fun scan(directoryBytes:ByteArray,parentPath:String,depth:Int) {
+            if(depth>128) throw IOException("Arborescence exFAT trop profonde pour une suppression sûre")
+            val parsed=NativeEngine.parseExfatDirectory(directoryBytes)
+            if(!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
+            val entries=JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
+            for(index in 0 until entries.length()) {
+                inspectedEntries++
+                if(inspectedEntries>200_000) throw IOException("Arborescence exFAT trop volumineuse pour vérifier les références")
+                val item=entries.getJSONObject(index)
+                val name=item.optString("name")
+                if(name.isBlank() || name=="." || name=="..") throw IOException("Nom d'entrée exFAT invalide pendant le contrôle des références")
+                val path=if(parentPath.isEmpty()) name else "$parentPath/$name"
+                if(path.equals(targetPath,ignoreCase=true)) continue
+                val first=item.getLong("firstCluster")
+                val length=item.getLong("dataLength")
+                if(length<=0L) continue
+                val isDirectory=(item.optInt("attributes") and 0x10)!=0
+                val noFatChain=item.optBoolean("noFatChain")
+                val clusters=volume.fileClusters(first,length,noFatChain)
+                if(clusters.any { it in targetClusters }) {
+                    throw IOException("Suppression refusée : un autre élément exFAT référence les mêmes clusters")
+                }
+                if(isDirectory) {
+                    if(!visitedDirectories.add(first)) throw IOException("Référence de dossier exFAT cyclique ou partagée")
+                    scan(volume.readDirectory(first,length,noFatChain),path,depth+1)
+                }
+            }
+        }
+        scan(rootDirectory,"",0)
     }
 
     private fun findEntry(bytes: ByteArray, name: String): JSONObject? {

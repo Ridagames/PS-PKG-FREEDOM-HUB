@@ -17,6 +17,8 @@ pub enum ExfatError {
     InvalidSecondaryType { index: usize, kind: u8 },
     ChecksumMismatch { expected: u16, actual: u16 },
     InvalidUtf16Name,
+    InvalidDataLength { valid: u64, data: u64 },
+    InvalidStreamFlags(u8),
 }
 
 impl fmt::Display for ExfatError {
@@ -30,6 +32,8 @@ impl fmt::Display for ExfatError {
             Self::ChecksumMismatch { expected, actual } =>
                 write!(f, "exFAT entry-set checksum mismatch ({expected:#06x} != {actual:#06x})"),
             Self::InvalidUtf16Name => write!(f, "Invalid UTF-16 filename in exFAT entry set"),
+            Self::InvalidDataLength { valid, data } => write!(f, "Invalid exFAT stream lengths: valid data length {valid} exceeds data length {data}"),
+            Self::InvalidStreamFlags(flags) => write!(f, "Unsupported or invalid exFAT stream flags: {flags:#04x}"),
         }
     }
 }
@@ -85,6 +89,16 @@ impl ExfatFileEntry {
         let stream = &set[ENTRY_SIZE..ENTRY_SIZE * 2];
         if stream[0] != STREAM_ENTRY {
             return Err(ExfatError::InvalidSecondaryType { index: 0, kind: stream[0] });
+        }
+        let stream_flags = stream[1];
+        // Bits 2..7 are reserved. A non-empty stream must declare an allocation.
+        if stream_flags & !0x03 != 0 || (le_u64(stream, 24) > 0 && stream_flags & 0x01 == 0) {
+            return Err(ExfatError::InvalidStreamFlags(stream_flags));
+        }
+        let valid_data_length = le_u64(stream, 8);
+        let data_length = le_u64(stream, 24);
+        if valid_data_length > data_length {
+            return Err(ExfatError::InvalidDataLength { valid: valid_data_length, data: data_length });
         }
         // NameLength is authoritative: a valid entry set may also contain benign
         // secondary extension records between filename records. Do not mistake
@@ -198,6 +212,44 @@ mod tests {
         assert!(matches!(
             ExfatFileEntry::parse(&set),
             Err(ExfatError::InvalidSecondaryType { kind: 0xC2, .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_valid_data_length_larger_than_data_length() {
+        let mut set = vec![0u8; 3 * ENTRY_SIZE];
+        set[0] = FILE_ENTRY;
+        set[1] = 2;
+        set[ENTRY_SIZE] = STREAM_ENTRY;
+        set[ENTRY_SIZE + 1] = 0x01;
+        set[ENTRY_SIZE + 3] = 1;
+        set[ENTRY_SIZE + 8..ENTRY_SIZE + 16].copy_from_slice(&5u64.to_le_bytes());
+        set[ENTRY_SIZE + 24..ENTRY_SIZE + 32].copy_from_slice(&4u64.to_le_bytes());
+        set[2 * ENTRY_SIZE] = NAME_ENTRY;
+        set[2 * ENTRY_SIZE + 2..2 * ENTRY_SIZE + 4]
+            .copy_from_slice(&(b'X' as u16).to_le_bytes());
+        ExfatFileEntry::refresh_checksum(&mut set).unwrap();
+        assert!(matches!(
+            ExfatFileEntry::parse(&set),
+            Err(ExfatError::InvalidDataLength { valid: 5, data: 4 })
+        ));
+    }
+
+    #[test]
+    fn rejects_nonempty_stream_without_allocation_flag() {
+        let mut set = vec![0u8; 3 * ENTRY_SIZE];
+        set[0] = FILE_ENTRY;
+        set[1] = 2;
+        set[ENTRY_SIZE] = STREAM_ENTRY;
+        set[ENTRY_SIZE + 3] = 1;
+        set[ENTRY_SIZE + 24..ENTRY_SIZE + 32].copy_from_slice(&4u64.to_le_bytes());
+        set[2 * ENTRY_SIZE] = NAME_ENTRY;
+        set[2 * ENTRY_SIZE + 2..2 * ENTRY_SIZE + 4]
+            .copy_from_slice(&(b'X' as u16).to_le_bytes());
+        ExfatFileEntry::refresh_checksum(&mut set).unwrap();
+        assert!(matches!(
+            ExfatFileEntry::parse(&set),
+            Err(ExfatError::InvalidStreamFlags(0))
         ));
     }
 

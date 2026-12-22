@@ -167,10 +167,8 @@ internal class ExfatPathEditor(
     private data class DirtyVolumeState(
         val mainOffset:Long,
         val backupOffset:Long,
-        val mainDirtyFlags:ByteArray,
-        val backupDirtyFlags:ByteArray,
-        val mainPercent:ByteArray,
-        val backupPercent:ByteArray
+        val mainDirtyBoot:ByteArray,
+        val backupDirtyBoot:ByteArray
     )
 
     /** Set VolumeDirty in both exFAT boot regions before changing allocation metadata. */
@@ -199,30 +197,38 @@ internal class ExfatPathEditor(
         val mainDirty=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((mainFlags or 0x0002).toShort()).array()
         val backupDirty=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((backupFlags or 0x0002).toShort()).array()
         val mainOffset=partitionOffset
+        val mainDirtyBoot=verifiedMain.copyOf().apply { mainDirty.copyInto(this,106) }
+        val backupDirtyBoot=backupBoot.copyOf().apply { backupDirty.copyInto(this,106) }
         source.writeSourceSegments(listOf(
-            SourceRangePatch(Math.addExact(mainOffset,106L),verifiedMain.copyOfRange(106,108),mainDirty),
-            SourceRangePatch(Math.addExact(backupOffset,106L),backupBoot.copyOfRange(106,108),backupDirty)
+            SourceRangePatch(mainOffset,verifiedMain.copyOfRange(0,106),verifiedMain.copyOfRange(0,106)),
+            SourceRangePatch(mainOffset+106L,verifiedMain.copyOfRange(106,108),mainDirty),
+            SourceRangePatch(mainOffset+108L,verifiedMain.copyOfRange(108,512),verifiedMain.copyOfRange(108,512)),
+            SourceRangePatch(backupOffset,backupBoot.copyOfRange(0,106),backupBoot.copyOfRange(0,106)),
+            SourceRangePatch(backupOffset+106L,backupBoot.copyOfRange(106,108),backupDirty),
+            SourceRangePatch(backupOffset+108L,backupBoot.copyOfRange(108,512),backupBoot.copyOfRange(108,512))
         ))
-        return DirtyVolumeState(
-            mainOffset,backupOffset,mainDirty,backupDirty,
-            byteArrayOf(verifiedMain[112]),byteArrayOf(backupBoot[112])
-        )
+        return DirtyVolumeState(mainOffset,backupOffset,mainDirtyBoot,backupDirtyBoot)
     }
 
     /** Clear backup first and main last, so a crash leaves the main VolumeDirty bit set. */
     private fun clearVolumeDirty(state:DirtyVolumeState,newPercentInUse:Int?) {
-        fun clearAt(offset:Long,dirtyFlags:ByteArray,oldPercent:ByteArray) {
-            val flags=u16(dirtyFlags,0) and 0xFFFD
-            val cleanFlags=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(flags.toShort()).array()
-            val patches=ArrayList<SourceRangePatch>(2)
-            patches+=SourceRangePatch(Math.addExact(offset,106L),dirtyFlags,cleanFlags)
-            if(newPercentInUse!=null) {
-                patches+=SourceRangePatch(Math.addExact(offset,112L),oldPercent,byteArrayOf(newPercentInUse.coerceIn(0,100).toByte()))
-            }
-            source.writeSourceSegments(patches)
+        fun clearAt(offset:Long,dirtyBoot:ByteArray) {
+            val dirtyFlags=dirtyBoot.copyOfRange(106,108)
+            val cleanFlags=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN)
+                .putShort((u16(dirtyFlags,0) and 0xFFFD).toShort()).array()
+            val oldPercent=byteArrayOf(dirtyBoot[112])
+            val percent=byteArrayOf((newPercentInUse ?: (oldPercent[0].toInt() and 0xff)).toByte())
+            source.writeSourceSegments(listOf(
+                SourceRangePatch(offset,dirtyBoot.copyOfRange(0,106),dirtyBoot.copyOfRange(0,106)),
+                SourceRangePatch(offset+106L,dirtyFlags,cleanFlags),
+                SourceRangePatch(offset+108L,dirtyBoot.copyOfRange(108,112),dirtyBoot.copyOfRange(108,112)),
+                SourceRangePatch(offset+112L,oldPercent,percent),
+                SourceRangePatch(offset+113L,dirtyBoot.copyOfRange(113,512),dirtyBoot.copyOfRange(113,512))
+            ))
         }
-        clearAt(state.backupOffset,state.backupDirtyFlags,state.backupPercent)
-        clearAt(state.mainOffset,state.mainDirtyFlags,state.mainPercent)
+        // Clear backup first and main last, so a crash leaves the main VolumeDirty bit set.
+        clearAt(state.backupOffset,state.backupDirtyBoot)
+        clearAt(state.mainOffset,state.mainDirtyBoot)
     }
 
     fun deletePath(internalPath:String):DeleteResult {

@@ -1,7 +1,7 @@
 //! UFS2 superblock, inode and directory parsing for .ffpkg filesystem images.
-//! Direct replacement is limited to validated same-size ranges in non-overlapping
-//! direct data blocks. Native structural add/delete and indirect-block edits remain disabled;
-//! the Android layer can unlink a regular-file directory record without freeing its inode.
+//! The native range planner maps validated direct data blocks only. The Android SAF editor
+//! additionally resolves single-, double- and triple-indirect pointers for same-size data edits.
+//! Allocation, structural add, inode reclamation and data-block reclamation remain disabled.
 
 use std::fmt;
 

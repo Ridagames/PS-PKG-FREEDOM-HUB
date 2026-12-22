@@ -91,6 +91,9 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         }
         val (parent, name) = parentAndName(normalized, createParents = false)
         val target = parent.findFile(name) ?: throw IOException("Entrée introuvable dans le dump")
+        if (target.isDirectory && target.listFiles().isNotEmpty()) {
+            throw IOException("Suppression d'un dossier non vide refusée : supprime d'abord son contenu explicitement")
+        }
         if (!target.delete()) throw IOException("Le fournisseur SAF refuse la suppression directe")
     }
 

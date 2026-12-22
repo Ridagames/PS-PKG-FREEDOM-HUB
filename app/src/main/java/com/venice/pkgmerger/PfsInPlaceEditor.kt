@@ -120,13 +120,15 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val parsed = NativeEngine.parsePfsDirectory(bytes, g.inodeCount)
         if (!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
         val entries = JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
+        var match:Long?=null
         for (i in 0 until entries.length()) {
             val entry = entries.getJSONObject(i)
             if (if (g.caseInsensitive) entry.optString("name").equals(name, ignoreCase = true) else entry.optString("name") == name) {
-                return entry.getLong("inode")
+                if(match!=null) throw IOException("Chemin PFS ambigu : plusieurs entrées correspondent à '$name'")
+                match=entry.getLong("inode")
             }
         }
-        throw IOException("Entrée PFS introuvable : $name")
+        return match ?: throw IOException("Entrée PFS introuvable : $name")
     }
 
     private fun replaceInode(g: Geometry, inode: Inode, replacementUri: Uri): ReplaceResult {

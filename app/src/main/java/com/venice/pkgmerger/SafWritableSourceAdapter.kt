@@ -25,7 +25,7 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
     }
 
     fun readSourceRange(offset: Long, length: Int): ByteArray {
-        if (offset < 0L || length < 0 || length > MAX_WRITE_BYTES) {
+        if (offset < 0L || length < 0 || length > MAX_READ_BYTES) {
             throw IOException("Plage de lecture invalide")
         }
         val descriptor = resolver.openFileDescriptor(source.uri, "rw")
@@ -128,5 +128,5 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
         }
     }
 
-    private companion object { const val MAX_WRITE_BYTES = 4 * 1024 * 1024; const val MAX_TRANSACTION_BYTES = 4L * 1024 * 1024 }
+    private companion object { const val MAX_WRITE_BYTES = 4 * 1024 * 1024; const val MAX_READ_BYTES = 64 * 1024 * 1024; const val MAX_TRANSACTION_BYTES = 4L * 1024 * 1024 }
 }

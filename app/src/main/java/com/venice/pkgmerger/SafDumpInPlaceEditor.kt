@@ -36,15 +36,23 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
 
     fun addFile(relativePath: String, replacementUri: Uri, mimeType: String? = null) {
         validateDump()
-        val (parent, name) = parentAndName(relativePath, createParents = true)
-        if (parent.findFile(name) != null) throw IOException("Un fichier existe déjà à cet emplacement")
-        val type = mimeType?.takeIf { it.isNotBlank() } ?: mimeFromName(name)
-        val created = parent.createFile(type, name)
-            ?: throw IOException("Le fournisseur SAF refuse la création du fichier dans le dump")
+        val createdParents = ArrayList<DocumentFile>()
+        val (parent, name) = parentAndName(relativePath, createParents = true, createdParents = createdParents)
         try {
-            copyIntoExisting(created.uri, replacementUri)
+            if (parent.findFile(name) != null) throw IOException("Un fichier existe déjà à cet emplacement")
+            val type = mimeType?.takeIf { it.isNotBlank() } ?: mimeFromName(name)
+            val created = parent.createFile(type, name)
+                ?: throw IOException("Le fournisseur SAF refuse la création du fichier dans le dump")
+            try {
+                copyIntoExisting(created.uri, replacementUri)
+            } catch (failure: Exception) {
+                created.delete()
+                throw failure
+            }
         } catch (failure: Exception) {
-            created.delete()
+            createdParents.asReversed().forEach { directory ->
+                try { if (directory.listFiles().isEmpty()) directory.delete() } catch (_: Exception) { }
+            }
             throw failure
         }
     }
@@ -106,13 +114,16 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         }
     }
 
-    private fun parentAndName(path: String, createParents: Boolean): Pair<DocumentFile, String> {
+    private fun parentAndName(path: String, createParents: Boolean, createdParents: MutableList<DocumentFile>? = null): Pair<DocumentFile, String> {
         val normalized = normalize(path)
         val parts = normalized.split('/')
         var current = root
         for (part in parts.dropLast(1)) {
             var next = current.findFile(part)
-            if (next == null && createParents) next = current.createDirectory(part)
+            if (next == null && createParents) {
+                next = current.createDirectory(part)
+                if (next != null) createdParents?.add(next)
+            }
             if (next?.isDirectory != true) throw IOException("Dossier parent absent ou inaccessible : $part")
             current = next
         }

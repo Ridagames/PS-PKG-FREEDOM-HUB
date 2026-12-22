@@ -598,6 +598,7 @@ class PkgInspectorActivity : Activity() {
             options.add("SUPPRIMER UN FICHIER UFS2")
         }
         if(ext=="exfat") {
+            options.add("AJOUTER UN FICHIER exFAT")
             options.add("REMPLACER UN FICHIER exFAT")
             options.add("SUPPRIMER UN FICHIER exFAT")
         }
@@ -609,6 +610,7 @@ class PkgInspectorActivity : Activity() {
         options.add("CAPACITÉS ET LIMITES")
         showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
             when(options[choice]) {
+                "AJOUTER UN FICHIER exFAT" -> promptDirectPath("CHEMIN DE DESTINATION exFAT") { path -> pickDirectReplacement("exfat_add",path) }
                 "REMPLACER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg",path) }
                 "SUPPRIMER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG À SUPPRIMER") { path ->
                     showStyledChoices("PKG : SUPPRESSION DIRECTE DANS LA TABLE",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
@@ -1145,6 +1147,12 @@ class PkgInspectorActivity : Activity() {
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPKG") {
                     val result=FfpkgInPlaceEditor(this,source).replaceFileByPath(path,replacement)
                     "Fichier "+path+" modifié directement dans la source. Inode "+result.inodeNumber+" ; "+result.segmentCount+" segments. Les éventuels hashes ou manifestes externes ne sont pas recalculés."
+                }
+            }
+            else if(mode=="exfat_add") showStyledChoices("AJOUT exFAT : ALLOCATION CONTIGUË NoFatChain — VOLUME MODIFIÉ SUR PLACE",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
+                if(selected==1) runDirectEditorTask("AJOUT exFAT") {
+                    val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).addPath(path,replacement)
+                    "Fichier "+path+" ajouté directement dans le volume exFAT. "+result.bytes+" octets ; "+result.clusters+" clusters alloués. Bitmap, checksum de répertoire et PercentInUse actualisés."
                 }
             }
             else if(mode=="exfat") showStyledChoices("ÉCRITURE DIRECTE DANS LE VOLUME exFAT",listOf("ANNULER","CONFIRMER L'ÉCRITURE")) { selected ->

@@ -18,6 +18,30 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
 
     data class ReplaceResult(val length: Int, val segmentCount: Int)
 
+    fun replaceFileInDirectory(
+        directoryBytes: ByteArray,
+        entryName: String,
+        partitionOffset: Long,
+        replacementUri: Uri
+    ): ReplaceResult {
+        val parsed = NativeEngine.parseExfatDirectory(directoryBytes)
+        if (!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
+        val entries = JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
+        var selected: JSONObject? = null
+        for (i in 0 until entries.length()) {
+            val item = entries.getJSONObject(i)
+            if (item.optString("name") == entryName) { selected = item; break }
+        }
+        val item = selected ?: throw IOException("Fichier absent du répertoire exFAT sélectionné")
+        val offset = item.getLong("recordOffset").toInt()
+        val secondaryCount = directoryBytes[offset + 1].toInt() and 0xFF
+        val setLength = (secondaryCount + 1) * ENTRY_SIZE
+        if (offset < 0 || offset > directoryBytes.size - setLength) {
+            throw IOException("Entry-set exFAT hors limites")
+        }
+        return replaceFile(directoryBytes.copyOfRange(offset, offset + setLength), partitionOffset, replacementUri)
+    }
+
     fun replaceFile(
         entrySet: ByteArray,
         partitionOffset: Long,
@@ -100,6 +124,7 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
     }
 
     private companion object {
+        const val ENTRY_SIZE = 32
         const val BOOT_SECTOR_SIZE = 512
         const val MAX_EDIT_BYTES = 4 * 1024 * 1024
         const val MAX_FAT_BYTES = 64 * 1024 * 1024

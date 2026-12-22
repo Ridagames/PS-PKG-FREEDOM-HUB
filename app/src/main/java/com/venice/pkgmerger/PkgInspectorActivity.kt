@@ -2095,7 +2095,7 @@ class PkgInspectorActivity : Activity() {
                 val warning=when(mode) {
                     "pkg" -> "La table du PKG sera modifiée sur place. Les données deviennent orphelines ; signature et empreintes invalidées."
                     "ffpkg" -> "Le dirent UFS2 sera retiré. L'inode et ses blocs ne seront pas récupérés."
-                    "exfat" -> "L'entrée sera désactivée dans le répertoire. Les clusters restent alloués : l'espace n'est pas récupéré."
+                    "exfat" -> "L'entrée sera désactivée et les clusters du fichier libérés dans la FAT et le bitmap. Le volume est marqué VolumeDirty pendant l'opération ; les boot regions et PercentInUse sont mis à jour."
                     "ffpfs" -> "Le record PFS sera compacté. L'inode et ses blocs ne seront pas récupérés ; CRC/manifestes non recalculés."
                     else -> "Cette opération modifie directement la source sélectionnée."
                 }
@@ -2117,7 +2117,7 @@ class PkgInspectorActivity : Activity() {
                                     }
                                     "exfat" -> {
                                         val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(entry.rawPath)
-                                        "Entrée "+entry.rawPath+" désactivée directement. "+result.entrySetBytes+" octets d'entry-set traités ; clusters réellement récupérés : "+result.clustersReclaimed+". Les clusters restent alloués si la récupération n'est pas prise en charge."
+                                        "Entrée "+entry.rawPath+" supprimée directement. "+result.entrySetBytes+" octets d’entry-set traités ; clusters libérés : "+result.clustersReclaimed+". Le bitmap, la FAT et PercentInUse ont été actualisés."
                                     }
                                     "ffpfs" -> {
                                         val result=PfsInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)

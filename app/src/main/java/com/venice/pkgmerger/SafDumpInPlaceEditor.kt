@@ -273,7 +273,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
     }
 
     private fun findUniqueChild(parent: DocumentFile, name: String): DocumentFile? {
-        val matches = parent.listFiles().filter { it.name.equals(name,ignoreCase=true) }
+        val matches = parent.listFiles().filter { it.name?.equals(name,ignoreCase=true)==true }
         if (matches.size > 1) {
             throw IOException("Chemin ambigu dans le dump : plusieurs entrées portent le nom '$name'")
         }

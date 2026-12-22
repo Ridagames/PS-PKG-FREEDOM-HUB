@@ -34,7 +34,7 @@ internal object EditorFormatSupport {
             )
             "ffpfs" -> listOf(
                 Capability(Operation.INSPECT, true, "Image PFS brute à l'offset 0 ; superbloc, inodes 32 bits et entrées de répertoire"),
-                Capability(Operation.REPLACE, true, "PFS simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs, taille identique, 4 Mio maximum ; flags read-only signalés mais non bloquants ; autres variantes refusées"),
+                Capability(Operation.REPLACE, true, "PFS simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs, taille identique, 4 Mio maximum ; écritures refusées si filesystem/fichier en lecture seule ou blocs dupliqués ; autres variantes refusées"),
                 Capability(Operation.ADD, false, "Allocation des inodes et blocs PFS non implémentée"),
                 Capability(Operation.DELETE, false, "Allocation des inodes et blocs PFS non implémentée")
             )

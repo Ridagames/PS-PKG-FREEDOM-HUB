@@ -251,9 +251,11 @@ internal class ExfatPathEditor(
             parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
             throw IOException("Chemin interne exFAT invalide")
         }
+        if(parts.any { part -> part.any { it.code<32 || it in "\"*/:<>?\\|" } }) {
+            throw IOException("Le chemin contient un caractère interdit par exFAT")
+        }
         val name=parts.last()
-        if(name=="." || name==".." || name.endsWith(' ') || name.endsWith('.') ||
-            name.any { it.code<32 || it in "\"*/:<>?\\|" }) {
+        if(name=="." || name==".." || name.endsWith(' ') || name.endsWith('.')) {
             throw IOException("Nom de fichier interdit par les règles de nommage exFAT prises en charge")
         }
         val nameUnits=name.toCharArray()
@@ -349,7 +351,7 @@ internal class ExfatPathEditor(
         var directoryNoFatChain=false
         var directory=rootDirectory
         for(index in 0 until parts.lastIndex) {
-            val item=findEntry(directory,parts[index]) ?: throw IOException("Dossier parent exFAT introuvable : "+parts[index])
+            val item=findEntryWithUpcase(directory,parts[index],upcase) ?: throw IOException("Dossier parent exFAT introuvable : "+parts[index])
             if((item.optInt("attributes") and 0x10)==0) throw IOException("Un composant du chemin n'est pas un dossier")
             directoryFirst=item.getLong("firstCluster")
             val length=item.getLong("dataLength")
@@ -415,7 +417,8 @@ internal class ExfatPathEditor(
         for(slot in 0 until totalSlots) {
             val kind=directory[slot*ENTRY_SIZE].toInt() and 0xff
             if(kind==0) {
-                if(totalSlots-slot>=neededSlots) { slotStart=slot; break }
+                // Keep one following end-marker slot so the directory remains terminated.
+                if(totalSlots-slot>neededSlots) { slotStart=slot; break }
                 inactiveRun=0
             } else if((kind and 0x80)==0) {
                 inactiveRun++
@@ -430,7 +433,6 @@ internal class ExfatPathEditor(
         entrySet[0]=0x85.toByte()
         entrySet[1]=secondaryCount.toByte()
         ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(4,0x20.toShort())
-        for(at in listOf(8,12,16)) ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(at,0x21.toShort())
         val streamAt=ENTRY_SIZE
         entrySet[streamAt]=0xC0.toByte()
         entrySet[streamAt+1]=0x03
@@ -549,6 +551,23 @@ internal class ExfatPathEditor(
             if(output.size()==0) throw IOException("Le fichier à ajouter est vide")
             return output.toByteArray()
         }
+    }
+
+    private fun findEntryWithUpcase(bytes:ByteArray,name:String,upcase:IntArray):JSONObject? {
+        val result=NativeEngine.parseExfatDirectory(bytes)
+        if(!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
+        val entries=JSONObject(result.removePrefix("OK:")).getJSONArray("entries")
+        val key=exfatNameKey(name,upcase)
+        var match:JSONObject?=null
+        for(index in 0 until entries.length()) {
+            val entry=entries.getJSONObject(index)
+            val candidate=entry.optString("name")
+            if(candidate.isNotBlank() && exfatNameKey(candidate,upcase)==key) {
+                if(match!=null) throw IOException("Chemin exFAT ambigu selon la table up-case")
+                match=entry
+            }
+        }
+        return match
     }
 
     private fun decodeUpcaseTable(bytes:ByteArray,expectedChecksum:Long):IntArray {

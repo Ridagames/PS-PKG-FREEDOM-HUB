@@ -636,7 +636,8 @@ class PkgInspectorActivity : Activity() {
                     showStyledChoices("exFAT : SUPPRIMER ET LIBÉRER LES CLUSTERS",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION exFAT") {
                             val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(path)
-                            "Entrée "+path+" supprimée directement dans le volume. "+result.entrySetBytes+" octets d'entry-set traités ; "+(if(result.clustersReclaimed) "clusters de données et entrées FAT/bitmap libérés dans la même transaction." else "aucun cluster de données n'était alloué.")
+                            val reclamationMessage = if (result.clustersReclaimed) { "Clusters de données et entrées FAT/bitmap libérés dans la même transaction." } else { "Aucun cluster de données n'était alloué." }
+                            "Entrée " + path + " supprimée directement dans le volume. " + result.entrySetBytes + " octets d'entry-set traités ; " + reclamationMessage
                         }
                     }
                 }

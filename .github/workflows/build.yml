@@ -4181,7 +4181,7 @@ jobs:
                           "SUPPRIMER UN FICHIER exFAT" -> promptDirectPath("CHEMIN INTERNE exFAT À SUPPRIMER") { path ->
                               showStyledChoices("exFAT : SUPPRIMER ET LIBÉRER LES CLUSTERS",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
                                   if(selected==1) runDirectEditorTask("SUPPRESSION exFAT") {
-                                      val result=ExfatPathEditor(this,source).deletePath(path)
+                                      val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset).deletePath(path)
                                       "Entrée "+path+" supprimée directement dans le volume. "+result.entrySetBytes+" octets d'entry-set traités ; clusters de données et entrées FAT/bitmap libérés dans la même transaction."
                                   }
                               }
@@ -4644,7 +4644,7 @@ jobs:
                       }
                       else if(mode=="exfat") showStyledChoices("ÉCRITURE DIRECTE DANS LE VOLUME exFAT",listOf("ANNULER","CONFIRMER L'ÉCRITURE")) { selected ->
                           if(selected==1) runDirectEditorTask("REMPLACEMENT exFAT") {
-                              val result=ExfatPathEditor(this,source).replacePath(path,replacement)
+                              val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset).replacePath(path,replacement)
                               "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
                           }
                       }

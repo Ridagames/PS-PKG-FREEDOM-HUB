@@ -111,37 +111,41 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
 
     private fun validateParamSfo(uri: Uri) {
         val bytes = readUriBounded(uri, 1024 * 1024)
-        if (bytes.size < 20 || !bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x00, 0x50, 0x53, 0x46))) {
-            throw IOException("Dump PS4 refusé : en-tête param.sfo invalide")
+        val magic = byteArrayOf(0x00, 0x50, 0x53, 0x46)
+        val sfoStart = when {
+            bytes.size >= 20 && bytes.copyOfRange(0, 4).contentEquals(magic) -> 0
+            bytes.size >= 0x800 + 20 && bytes.copyOfRange(0x800, 0x804).contentEquals(magic) -> 0x800
+            else -> throw IOException("Dump PS4 refusé : signature PSF absente de param.sfo")
         }
+        val sfoSize = bytes.size - sfoStart
         val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        val keyTable = data.getInt(8).toLong() and 0xffffffffL
-        val dataTable = data.getInt(12).toLong() and 0xffffffffL
-        val count = data.getInt(16).toLong() and 0xffffffffL
+        val keyTable = data.getInt(sfoStart + 8).toLong() and 0xffffffffL
+        val dataTable = data.getInt(sfoStart + 12).toLong() and 0xffffffffL
+        val count = data.getInt(sfoStart + 16).toLong() and 0xffffffffL
         val entriesEnd = try { Math.addExact(20L, Math.multiplyExact(count, 16L)) }
             catch (_: ArithmeticException) { throw IOException("Dump PS4 refusé : table param.sfo débordante") }
         if (count == 0L || count > 4096L || entriesEnd > keyTable ||
-            keyTable >= dataTable || dataTable > bytes.size.toLong()) {
+            keyTable >= dataTable || dataTable > sfoSize.toLong()) {
             throw IOException("Dump PS4 refusé : offsets ou nombre d'entrées param.sfo invalides")
         }
         val keyTableLength = dataTable - keyTable
         for (index in 0 until count.toInt()) {
-            val entry = 20 + index * 16
+            val entry = sfoStart + 20 + index * 16
             val keyOffset = data.getShort(entry).toInt() and 0xffff
             val valueLength = data.getInt(entry + 4).toLong() and 0xffffffffL
             val valueMaxLength = data.getInt(entry + 8).toLong() and 0xffffffffL
             val valueOffset = data.getInt(entry + 12).toLong() and 0xffffffffL
-            val absoluteValueOffset = try { Math.addExact(dataTable, valueOffset) }
+            val relativeValueStart = try { Math.addExact(dataTable, valueOffset) }
                 catch (_: ArithmeticException) { throw IOException("Dump PS4 refusé : offset de valeur param.sfo débordant") }
             if (keyOffset.toLong() >= keyTableLength ||
-                absoluteValueOffset > bytes.size.toLong() ||
+                relativeValueStart > sfoSize.toLong() ||
                 valueLength > valueMaxLength ||
-                valueMaxLength > bytes.size.toLong() - absoluteValueOffset) {
+                valueMaxLength > sfoSize.toLong() - relativeValueStart) {
                 throw IOException("Dump PS4 refusé : entrée param.sfo hors limites")
             }
-            val keyStart = keyTable.toInt() + keyOffset
+            val keyStart = sfoStart + keyTable.toInt() + keyOffset
             var terminator = keyStart
-            val keyEnd = dataTable.toInt()
+            val keyEnd = sfoStart + dataTable.toInt()
             while (terminator < keyEnd && bytes[terminator] != 0.toByte()) terminator++
             if (terminator == keyStart || terminator == keyEnd) {
                 throw IOException("Dump PS4 refusé : clé param.sfo invalide")

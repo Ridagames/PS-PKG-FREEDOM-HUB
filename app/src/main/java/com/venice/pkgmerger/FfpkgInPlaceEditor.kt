@@ -76,7 +76,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if (mode != 0x4000) throw IOException("Un composant du chemin UFS2 n'est pas un dossier")
         val length = ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(16)
         if (length <= 0L || length > MAX_DIRECTORY_BYTES) throw IOException("Répertoire UFS2 trop volumineux ou vide")
-        val segments=mapInodeRange(sb,inode,sbOffset,0L,length)
+        val segments=mapInodeRange(sb,inode,sbOffset,0L,length).segments
         val output=ByteArray(length.toInt())
         var covered=0L
         for(segment in segments) {
@@ -94,6 +94,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
 
 
     private data class Ufs2MappedSegment(val sourceOffset:Long,val length:Int,val logicalOffset:Long)
+    private data class Ufs2MappedRange(val segments:List<Ufs2MappedSegment>,val pointerGuards:List<SourceRangePatch>)
 
     /**
      * Maps direct, single-, double- and triple-indirect UFS2 blocks without modifying
@@ -105,7 +106,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         sbOffset:Long,
         logicalOffset:Long,
         rangeLength:Long
-    ):List<Ufs2MappedSegment> {
+    ):Ufs2MappedRange {
         val parsed=NativeEngine.parseUfs2Superblock(sb,0L,sbOffset)
         if(!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
         val geometry=JSONObject(parsed.removePrefix("OK:"))
@@ -257,7 +258,11 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(dataRanges.any { data -> pointerRanges.any { pointer -> data.first<pointer.second && data.second>pointer.first } }) {
             throw IOException("Les données UFS2 chevauchent un bloc de pointeurs indirects")
         }
-        return result
+        val pointerGuards=pointerBlocks.map { (fragment,bytes) ->
+            val offset=Math.multiplyExact(fragment,fragmentSize)
+            SourceRangePatch(offset,bytes,bytes.copyOf())
+        }
+        return Ufs2MappedRange(result,pointerGuards)
     }
 
     data class DeleteResult(val parentInode:Long,val targetInode:Long,val recordOffset:Long,val directoryBytesPatched:Int,val inodeAndDataReclaimed:Boolean)
@@ -306,7 +311,8 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(recordOffset<0L || recordLength<8 || recordOffset>directoryBytes.size.toLong()-recordLength.toLong()) {
             throw IOException("Offset ou taille d'entrée de répertoire UFS2 hors limites")
         }
-        val fullSegments=mapInodeRange(sb,parentBytes,sbOffset,recordOffset,recordLength.toLong())
+        val parentMap=mapInodeRange(sb,parentBytes,sbOffset,0L,directoryBytes.size.toLong())
+        val fullSegments=mapInodeRange(sb,parentBytes,sbOffset,recordOffset,recordLength.toLong()).segments
         val currentRecord=ByteArray(recordLength)
         val recordGuardPatches=ArrayList<SourceRangePatch>()
         var recordCovered=0L
@@ -332,8 +338,8 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             !currentRecord.contentEquals(directoryBytes.copyOfRange(recordOffset.toInt(),recordOffset.toInt()+recordLength))) {
             throw IOException("Le répertoire UFS2 a changé depuis son inspection")
         }
-        val segments=mapInodeRange(sb,parentBytes,sbOffset,recordOffset,4L)
-        val patches=ArrayList<SourceRangePatch>(segments.size+recordGuardPatches.size+6)
+        val segments=mapInodeRange(sb,parentBytes,sbOffset,recordOffset,4L).segments
+        val patches=ArrayList<SourceRangePatch>(segments.size+recordGuardPatches.size+parentMap.pointerGuards.size+6)
         val currentEntryBytes=ByteArray(4)
         var covered=0L
         for(segment in segments) {
@@ -367,6 +373,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             ?: throw IOException("Offset de l'inode parent UFS2 invalide")
         // Guard all metadata used to resolve the path, except the exact fields being changed.
         patches+=recordGuardPatches
+        patches+=parentMap.pointerGuards
         patches+=SourceRangePatch(sbOffset,sb,sb.copyOf())
         patches+=SourceRangePatch(parentInodeOffset,parentBytes,parentBytes.copyOf())
         patches+=SourceRangePatch(inodeOffset,targetBytes.copyOfRange(0,2),targetBytes.copyOfRange(0,2))
@@ -407,8 +414,9 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val inodeSize=ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(16)
         if(mode!=0x8000 || linkCount<=0) throw IOException("Remplacement UFS2 limité aux fichiers réguliers actifs")
         if(inodeSize!=replacement.size.toLong()) throw IOException("Le remplacement UFS2 doit conserver exactement la taille du fichier")
-        val segments=mapInodeRange(sb,inode,superblockOffset,0L,inodeSize)
-        val patches=ArrayList<SourceRangePatch>(segments.size+2)
+        val mapped=mapInodeRange(sb,inode,superblockOffset,0L,inodeSize)
+        val segments=mapped.segments
+        val patches=ArrayList<SourceRangePatch>(segments.size+mapped.pointerGuards.size+2)
         var covered=0L
         for(segment in segments) {
             if(segment.length<=0 || segment.logicalOffset!=covered ||
@@ -422,8 +430,9 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             covered+=segment.length.toLong()
         }
         if(covered!=replacement.size.toLong()) throw IOException("Cartographie UFS2 incomplète")
-        val dataSegmentCount=patches.size
-        // Keep the parsed superblock and inode pointers stable until the data transaction commits.
+        val dataSegmentCount=segments.size
+        // Keep all indirect pointer blocks, the parsed superblock and inode stable until commit.
+        patches+=mapped.pointerGuards
         patches+=SourceRangePatch(superblockOffset,sb,sb.copyOf())
         patches+=SourceRangePatch(inodeOffset,inode,inode.copyOf())
         source.writeSourceSegments(patches)

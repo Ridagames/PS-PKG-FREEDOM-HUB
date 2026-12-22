@@ -443,8 +443,8 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_writeSourceRange(
         Ok(value) => value as usize,
         Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
-    if expected_len == 0 || expected_len != replacement_len || replacement_len > 4 * 1024 * 1024 {
-        return into_java_string(&mut env, "ERROR: Plage invalide (taille différente, vide ou supérieure à 4 Mio).".to_string());
+    if expected_len == 0 || expected_len != replacement_len || replacement_len > 32 * 1024 * 1024 {
+        return into_java_string(&mut env, "ERROR: Plage invalide (taille différente, vide ou supérieure à 32 Mio).".to_string());
     }
     let expected_object = JObject::from(expected);
     let replacement_object = JObject::from(replacement);

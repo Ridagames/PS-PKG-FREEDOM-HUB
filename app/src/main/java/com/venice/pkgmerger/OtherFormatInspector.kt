@@ -7,15 +7,22 @@ import java.io.IOException
 
 /** Validateurs natifs dédiés aux formats image FFPKG (UFS2) et FFPFS (PFS). */
 internal class OtherFormatInspector(context: Context, sourceUri: Uri) {
-    private val source = SafWritableSourceAdapter(context.applicationContext, sourceUri)
+    private val sourcePath = sourceUri.toString()
+    private val source = SafSourceAdapter(context.applicationContext, sourceUri, sourcePath)
+
+    private fun sourceSize(): Long {
+        val stat = org.json.JSONObject(source.stat(sourcePath))
+        if (stat.optBoolean("exists", false).not()) throw IOException("Source image inaccessible")
+        return stat.optLong("size", 0L)
+    }
 
     fun inspectFfpkg(): JSONObject {
-        val size = source.sourceSize()
+        val size = sourceSize()
         val candidates = longArrayOf(65536L, 8192L, 0L, 262144L)
         var lastError = "Superbloc UFS2 introuvable"
         for (offset in candidates) {
             if (offset > size || UFS2_SUPERBLOCK_SIZE > size - offset) continue
-            val bytes = try { source.readSourceRange(offset, UFS2_SUPERBLOCK_SIZE) }
+            val bytes = try { source.readAt(sourcePath, offset, UFS2_SUPERBLOCK_SIZE) }
                 catch (error: Exception) { lastError = error.message ?: lastError; continue }
             val result = NativeEngine.parseUfs2Superblock(bytes, 0L, offset)
             if (result.startsWith("OK:")) return JSONObject(result.removePrefix("OK:"))
@@ -25,7 +32,7 @@ internal class OtherFormatInspector(context: Context, sourceUri: Uri) {
     }
 
     fun inspectFfpfs(): JSONObject {
-        val header = source.readSourceRange(0L, PFS_HEADER_SIZE)
+        val header = source.readAt(sourcePath, 0L, PFS_HEADER_SIZE)
         val result = NativeEngine.parsePfsSuperblock(header)
         if (!result.startsWith("OK:")) {
             throw IOException(result.removePrefix("ERROR: ").ifBlank { result })

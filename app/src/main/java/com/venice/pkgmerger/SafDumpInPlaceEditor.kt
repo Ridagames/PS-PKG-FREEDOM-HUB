@@ -129,12 +129,14 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             val entry = 20 + index * 16
             val keyOffset = data.getShort(entry).toInt() and 0xffff
             val valueLength = data.getInt(entry + 4).toLong() and 0xffffffffL
+            val valueMaxLength = data.getInt(entry + 8).toLong() and 0xffffffffL
             val valueOffset = data.getInt(entry + 12).toLong() and 0xffffffffL
             val absoluteValueOffset = try { Math.addExact(dataTable, valueOffset) }
                 catch (_: ArithmeticException) { throw IOException("Dump PS4 refusé : offset de valeur param.sfo débordant") }
             if (keyOffset.toLong() >= keyTableLength ||
                 absoluteValueOffset > bytes.size.toLong() ||
-                valueLength > bytes.size.toLong() - absoluteValueOffset) {
+                valueLength > valueMaxLength ||
+                valueMaxLength > bytes.size.toLong() - absoluteValueOffset) {
                 throw IOException("Dump PS4 refusé : entrée param.sfo hors limites")
             }
             val keyStart = keyTable.toInt() + keyOffset

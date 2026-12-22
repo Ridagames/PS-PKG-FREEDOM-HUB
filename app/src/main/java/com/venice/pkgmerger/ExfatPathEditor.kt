@@ -382,7 +382,6 @@ internal class ExfatPathEditor(
         val filenameEntries=(nameUnits.size+14)/15
         val secondaryCount=1+filenameEntries
         val entrySetLength=(secondaryCount+1)*ENTRY_SIZE
-        val bitmapByteStart=((0L)/8L)
         if(allocatedBytes>Int.MAX_VALUE || allocatedBytes+entrySetLength.toLong()+((neededClusters+7L)/8L)>MAX_TRANSACTION_BYTES) {
             throw IOException("Fichier trop volumineux pour une transaction exFAT directe de 32 Mio")
         }

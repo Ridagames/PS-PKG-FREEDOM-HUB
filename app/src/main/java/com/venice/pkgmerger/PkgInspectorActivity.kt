@@ -456,7 +456,7 @@ class PkgInspectorActivity : Activity() {
                 val indexedDirs=treeEntries.count { it.directory }
                 val sourceFiles=result.files.size
                 val duplicateCount=(sourceFiles-indexedFiles).coerceAtLeast(0)
-                treeStatus.text="INDEX DUMP FORGE  •  $sourceFiles entrées source  •  $indexedFiles fichiers uniques  •  $indexedDirs dossiers"+
+                treeStatus.text=localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers uniques","unique files","archivos únicos","ficheiros únicos","eindeutige Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
                     if(duplicateCount>0) "  •  $duplicateCount chemin(s) fusionné(s)" else ""
                 expanded.clear()
                 metadata.text=styledInfo(buildString {

@@ -136,7 +136,7 @@ class PkgInspectorActivity : Activity() {
             if(value.isNotBlank()) {
                 val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cb.setPrimaryClip(android.content.ClipData.newPlainText("Informations du package",value))
-                Toast.makeText(this@PkgInspectorActivity,"Informations du package copiées.",Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Informations du package copiées."),Toast.LENGTH_SHORT).show()
             }
         },LinearLayout.LayoutParams(-1,dp(38)))
         infoCard.addView(infoActions,LinearLayout.LayoutParams(-1,dp(42)))
@@ -481,7 +481,7 @@ class PkgInspectorActivity : Activity() {
             indexedExecutables=emptyList()
             tree.removeAllViews()
             metadata.text=styledInfo("FORMAT NON PRIS EN CHARGE\nFormats acceptés : PKG, EXFAT, FFPKG et FFPFS.")
-            Toast.makeText(this,"Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS.",Toast.LENGTH_LONG).show()
+            Toast.makeText(this,localizedInspectorText("Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS."),Toast.LENGTH_LONG).show()
             return
         }
         selectedUri=uri
@@ -1287,7 +1287,7 @@ class PkgInspectorActivity : Activity() {
 
     private fun requestSingleFileExport(entry:TreeEntry) {
         if(entry.size<=0L) {
-            Toast.makeText(this,"Ce fichier est vide.",Toast.LENGTH_SHORT).show()
+            Toast.makeText(this,localizedInspectorText("Ce fichier est vide."),Toast.LENGTH_SHORT).show()
             return
         }
         pendingExport=entry
@@ -1307,7 +1307,7 @@ class PkgInspectorActivity : Activity() {
             pendingExportSource=null
             pendingExportExtension=null
             pendingExportGeneration=null
-            Toast.makeText(this,"Impossible d'ouvrir le sélecteur d'enregistrement.",Toast.LENGTH_LONG).show()
+            Toast.makeText(this,localizedInspectorText("Impossible d'ouvrir le sélecteur d'enregistrement."),Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1336,10 +1336,10 @@ class PkgInspectorActivity : Activity() {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
                 if(failure==null && written==entry.size) {
                     metadata.text="Extraction terminée : "+entry.path.substringAfterLast('/')+"\n"+humanSize(written)
-                    Toast.makeText(this,"Fichier extrait : "+humanSize(written),Toast.LENGTH_LONG).show()
+                    Toast.makeText(this,localizedInspectorText("Fichier extrait : ")+humanSize(written),Toast.LENGTH_LONG).show()
                 } else {
                     metadata.text="Échec de l'extraction : "+failure+"\n"+humanSize(written)+" écrits sur "+humanSize(entry.size)+"."
-                    Toast.makeText(this,"Extraction incomplète : "+failure,Toast.LENGTH_LONG).show()
+                    Toast.makeText(this,localizedInspectorText("Extraction incomplète : ")+failure,Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -2025,7 +2025,7 @@ class PkgInspectorActivity : Activity() {
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
-                if(content==null) { Toast.makeText(this,"Les données Activities UDS n’ont pas pu être décodées.",Toast.LENGTH_LONG).show(); showCategoryFiles("Activités",activityFiles) }
+                if(content==null) { Toast.makeText(this,localizedInspectorText("Les données Activities UDS n’ont pas pu être décodées."),Toast.LENGTH_LONG).show(); showCategoryFiles("Activités",activityFiles) }
                 else showTextPreview("Activités PS5",content)
             }
         }
@@ -2048,9 +2048,9 @@ class PkgInspectorActivity : Activity() {
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
-                if(parsed==null) { Toast.makeText(this,"Aucun pack de trophées décodable dans ce package.",Toast.LENGTH_LONG).show(); showCategoryFiles("Trophées",trophyFiles); return@runOnUiThread }
+                if(parsed==null) { Toast.makeText(this,localizedInspectorText("Aucun pack de trophées décodable dans ce package."),Toast.LENGTH_LONG).show(); showCategoryFiles("Trophées",trophyFiles); return@runOnUiThread }
                 val (npid,entries)=parsed
-                if(entries.isEmpty()) { Toast.makeText(this,"Aucun trophée défini dans ce package.",Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                if(entries.isEmpty()) { Toast.makeText(this,localizedInspectorText("Aucun trophée défini dans ce package."),Toast.LENGTH_LONG).show(); return@runOnUiThread }
                 val title="Trophées • "+npid.ifBlank { entries.size.toString()+" trouvés" }
                 val labels=entries.map { "🏆 "+it.id+" • "+it.name.ifBlank { "Sans nom" }+" • "+it.grade+if(it.hidden) " • Caché" else "" }
                 showStyledChoices(title,labels) { which ->
@@ -2073,7 +2073,7 @@ class PkgInspectorActivity : Activity() {
         val generation=inspectionGeneration
         val snapshot=files.toList()
         if(snapshot.isEmpty()) {
-            Toast.makeText(this,"Aucun fichier "+title+" détecté dans l’index du package.",Toast.LENGTH_LONG).show()
+            Toast.makeText(this,localizedInspectorText("Aucun fichier ")+title+" détecté dans l’index du package.",Toast.LENGTH_LONG).show()
             return
         }
         val ordered=snapshot.sortedBy { it.path.lowercase(Locale.ROOT) }
@@ -2113,7 +2113,7 @@ class PkgInspectorActivity : Activity() {
             it.path.substringAfterLast('/').equals("icon0.png",true) || it.path.substringAfterLast('/').equals("pic0.png",true)
         }
         if(artwork==null) {
-            Toast.makeText(this,"Aucune jaquette reconnue dans ce package.",Toast.LENGTH_SHORT).show()
+            Toast.makeText(this,localizedInspectorText("Aucune jaquette reconnue dans ce package."),Toast.LENGTH_SHORT).show()
             return
         }
         val uri=selectedUri ?: return
@@ -2124,7 +2124,7 @@ class PkgInspectorActivity : Activity() {
             val decoded=bytes?.let { BitmapFactory.decodeByteArray(it,0,it.size) }
             runOnUiThread {
                 if(generation!=inspectionGeneration) return@runOnUiThread
-                if(decoded==null) Toast.makeText(this,"Jaquette illisible.",Toast.LENGTH_SHORT).show()
+                if(decoded==null) Toast.makeText(this,localizedInspectorText("Jaquette illisible."),Toast.LENGTH_SHORT).show()
                 else {
                     coverFrame.visibility=View.VISIBLE
                     coverImage.setImageBitmap(decoded)
@@ -2142,7 +2142,7 @@ class PkgInspectorActivity : Activity() {
         private fun requestMetadataReport() {
         val data=inspection
         if(data==null) {
-            Toast.makeText(this,"Sélectionne d'abord un package.",Toast.LENGTH_SHORT).show()
+            Toast.makeText(this,localizedInspectorText("Sélectionne d'abord un package."),Toast.LENGTH_SHORT).show()
             return
         }
         val report=buildString {
@@ -2191,7 +2191,7 @@ class PkgInspectorActivity : Activity() {
         try { startActivityForResult(intent,reportRequestCode) }
         catch (_:Exception) {
             pendingReport=null
-            Toast.makeText(this,"Impossible d'ouvrir le sélecteur d'enregistrement.",Toast.LENGTH_LONG).show()
+            Toast.makeText(this,localizedInspectorText("Impossible d'ouvrir le sélecteur d'enregistrement."),Toast.LENGTH_LONG).show()
         }
     }
 
@@ -2204,8 +2204,8 @@ class PkgInspectorActivity : Activity() {
             } catch(e:Exception) { e.message ?: "Erreur d'écriture." }
             runOnUiThread {
                 if(isFinishing || isDestroyed) return@runOnUiThread
-                if(error==null) Toast.makeText(this,"Rapport exporté.",Toast.LENGTH_SHORT).show()
-                else Toast.makeText(this,"Échec de l'export : $error",Toast.LENGTH_LONG).show()
+                if(error==null) Toast.makeText(this,localizedInspectorText("Rapport exporté."),Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this,localizedInspectorText("Échec de l'export : $error"),Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -2224,7 +2224,7 @@ class PkgInspectorActivity : Activity() {
             { it.path.count { ch -> ch=='/' } }
         ))
         if(candidates.isEmpty()) {
-            Toast.makeText(this,"Aucun PARAM.SFO ou param.json trouvé dans ce package.",Toast.LENGTH_LONG).show()
+            Toast.makeText(this,localizedInspectorText("Aucun PARAM.SFO ou param.json trouvé dans ce package."),Toast.LENGTH_LONG).show()
             return
         }
         if(candidates.size==1) {
@@ -2255,7 +2255,7 @@ class PkgInspectorActivity : Activity() {
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
-                if(bytes==null) { Toast.makeText(this,"Aperçu impossible.",Toast.LENGTH_SHORT).show(); return@runOnUiThread }
+                if(bytes==null) { Toast.makeText(this,localizedInspectorText("Aperçu impossible."),Toast.LENGTH_SHORT).show(); return@runOnUiThread }
                 when {
                     image -> {
                         val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
@@ -2297,7 +2297,7 @@ class PkgInspectorActivity : Activity() {
         actions.addView(hubButton("📋 COPIER","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cb.setPrimaryClip(android.content.ClipData.newPlainText(path,content.text.toString()))
-            Toast.makeText(this@PkgInspectorActivity,"Page copiée.",Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Page copiée."),Toast.LENGTH_SHORT).show()
         },LinearLayout.LayoutParams(0,dp(40),1f))
         actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
         root.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
@@ -2358,7 +2358,7 @@ class PkgInspectorActivity : Activity() {
         actions.addView(hubButton("📋 COPIER","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cb.setPrimaryClip(android.content.ClipData.newPlainText(path,content.text.toString()))
-            Toast.makeText(this@PkgInspectorActivity,"Page hex copiée.",Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Page hex copiée."),Toast.LENGTH_SHORT).show()
         },LinearLayout.LayoutParams(0,dp(40),1f))
         actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
         root.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
@@ -2473,7 +2473,7 @@ class PkgInspectorActivity : Activity() {
         actions.addView(hubButton("📋 COPIER JSON","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cb.setPrimaryClip(android.content.ClipData.newPlainText(title,json))
-            Toast.makeText(this@PkgInspectorActivity,"JSON copié.",Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("JSON copié."),Toast.LENGTH_SHORT).show()
         },LinearLayout.LayoutParams(0,dp(40),1f))
         actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
         panel.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
@@ -2567,7 +2567,7 @@ class PkgInspectorActivity : Activity() {
         if(copy) buttons.addView(hubButton("📋 COPIER","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cb.setPrimaryClip(android.content.ClipData.newPlainText(title,content))
-            Toast.makeText(this@PkgInspectorActivity,"Informations copiées.",Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Informations copiées."),Toast.LENGTH_SHORT).show()
         },LinearLayout.LayoutParams(0,dp(42),1f))
         buttons.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
         panel.addView(buttons,LinearLayout.LayoutParams(-1,dp(48)))

@@ -128,8 +128,9 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             val matches=(0 until entries.length()).map { entries.getJSONObject(it) }
                 .filter { it.optString("name")==part }
             if(matches.size>1) throw IOException("Chemin UFS2 ambigu : plusieurs entrées portent le nom '$part'")
-            parentNumber=matches.singleOrNull()?.getLong("inode")
-                ?: throw IOException("Dossier UFS2 introuvable : "+part)
+            val parentEntry=matches.singleOrNull() ?: throw IOException("Dossier UFS2 introuvable : "+part)
+            if(parentEntry.optInt("type")!=4) throw IOException("L'entrée '$part' n'est pas déclarée comme dossier UFS2")
+            parentNumber=parentEntry.getLong("inode")
         }
 
         val parentBytes=readInode(sb,sbOffset,parentNumber)
@@ -141,6 +142,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             .filter { it.optString("name")==parts.last() }
         if(matches.size>1) throw IOException("Chemin UFS2 ambigu : plusieurs entrées portent le nom '"+parts.last()+"'")
         val entry=matches.singleOrNull() ?: throw IOException("Entrée UFS2 introuvable : "+parts.last())
+        if(entry.optInt("type")!=8) throw IOException("Seules les entrées UFS2 de type fichier régulier peuvent être supprimées")
         val targetInode=entry.getLong("inode")
         val targetBytes=readInode(sb,sbOffset,targetInode)
         val targetMode=ByteBuffer.wrap(targetBytes).order(ByteOrder.LITTLE_ENDIAN).getShort(0).toInt() and 0xF000

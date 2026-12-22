@@ -112,6 +112,7 @@ impl PfsDirent {
     pub fn parse_all(bytes:&[u8],inode_count:u64)->Result<Vec<Self>,PfsDirectoryError>{
         let mut result=Vec::new();let mut offset=0usize;
         while offset<bytes.len(){
+            if bytes[offset..].iter().all(|byte| *byte == 0) { break; }
             if bytes.len()-offset<16{return Err(PfsDirectoryError::Truncated)}
             let u32at=|o:usize|u32::from_le_bytes(bytes[o..o+4].try_into().unwrap());
             let inode=u32at(offset);let kind=u32at(offset+4);let name_len=u32at(offset+8) as usize;let record_size=u32at(offset+12);

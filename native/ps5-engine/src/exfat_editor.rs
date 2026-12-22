@@ -165,7 +165,6 @@ mod tests {
         set[4..6].copy_from_slice(&0x20u16.to_le_bytes());
         set[ENTRY_SIZE] = STREAM_ENTRY;
         set[ENTRY_SIZE + 1] = 0x03;
-        set[ENTRY_SIZE + 1] = 0x01;
         set[ENTRY_SIZE + 3] = 1;
         set[ENTRY_SIZE + 20..ENTRY_SIZE + 24].copy_from_slice(&5u32.to_le_bytes());
         set[ENTRY_SIZE + 24..ENTRY_SIZE + 32].copy_from_slice(&4u64.to_le_bytes());
@@ -185,6 +184,7 @@ mod tests {
         set[0] = FILE_ENTRY;
         set[1] = 3;
         set[ENTRY_SIZE] = STREAM_ENTRY;
+        set[ENTRY_SIZE + 1] = 0x01;
         set[ENTRY_SIZE + 3] = 1;
         set[ENTRY_SIZE + 20..ENTRY_SIZE + 24].copy_from_slice(&5u32.to_le_bytes());
         set[ENTRY_SIZE + 24..ENTRY_SIZE + 32].copy_from_slice(&4u64.to_le_bytes());
@@ -204,6 +204,7 @@ mod tests {
         set[0] = FILE_ENTRY;
         set[1] = 3;
         set[ENTRY_SIZE] = STREAM_ENTRY;
+        set[ENTRY_SIZE + 1] = 0x01;
         set[ENTRY_SIZE + 3] = 1;
         set[2 * ENTRY_SIZE] = 0xC2; // Unknown critical secondary.
         set[3 * ENTRY_SIZE] = NAME_ENTRY;

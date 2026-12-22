@@ -164,6 +164,10 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val indirect=LongArray(3) { index ->
             ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(208+index*8)
         }
+        val indirectRoots=indirect.filter { it!=0L }
+        if(indirectRoots.distinct().size!=indirectRoots.size) {
+            throw IOException("Les racines d'indirection UFS2 se chevauchent")
+        }
         fun dataFragmentFor(blockIndex:Long):Long {
             if(blockIndex<12L) return direct[blockIndex.toInt()]
             var relative=blockIndex-12L
@@ -177,7 +181,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
                 if(indirect[1]==0L) throw IOException("Pointeur UFS2 double-indirect absent")
                 val root=indirect[1]
                 val first=indirectValue(readPointerBlock(root),relative/pointersPerBlock)
-                if(first==0L || first==root) throw IOException("Pointeur UFS2 double-indirect intermédiaire absent ou cyclique")
+                if(first==0L || first in indirectRoots) throw IOException("Pointeur UFS2 double-indirect intermédiaire absent ou cyclique")
                 return indirectValue(readPointerBlock(first),relative%pointersPerBlock)
             }
             relative-=doubleCapacity
@@ -185,10 +189,10 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             if(relative>=tripleCapacity || indirect[2]==0L) throw IOException("Pointeur UFS2 triple-indirect absent ou hors limites")
             val root=indirect[2]
             val first=indirectValue(readPointerBlock(root),relative/doubleCapacity)
-            if(first==0L || first==root) throw IOException("Pointeur UFS2 triple-indirect de premier niveau absent ou cyclique")
+            if(first==0L || first in indirectRoots) throw IOException("Pointeur UFS2 triple-indirect de premier niveau absent ou cyclique")
             val remainder=relative%doubleCapacity
             val second=indirectValue(readPointerBlock(first),remainder/pointersPerBlock)
-            if(second==0L || second==root || second==first) throw IOException("Pointeur UFS2 triple-indirect de deuxième niveau absent ou cyclique")
+            if(second==0L || second in indirectRoots || second==first) throw IOException("Pointeur UFS2 triple-indirect de deuxième niveau absent ou cyclique")
             return indirectValue(readPointerBlock(second),remainder%pointersPerBlock)
         }
         val dataRanges=ArrayList<Pair<Long,Long>>()

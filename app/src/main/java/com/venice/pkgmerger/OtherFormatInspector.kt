@@ -7,7 +7,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Validateurs natifs dédiés aux formats image FFPKG (UFS2) et FFPFS (PFS). */
+/** Inspection des images exFAT partitionnées, FFPKG (UFS2) et FFPFS (PFS). */
 internal class OtherFormatInspector(context: Context, sourceUri: Uri) {
     private val sourcePath = sourceUri.toString()
     private val source = SafSourceAdapter(context.applicationContext, sourceUri, sourcePath)

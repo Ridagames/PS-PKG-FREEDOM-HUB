@@ -118,44 +118,42 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         if(moveLength>0) System.arraycopy(directoryBytes,moveStart,compacted,selectedOffset,moveLength)
         java.util.Arrays.fill(compacted,directoryBytes.size-recordSize,directoryBytes.size,0.toByte())
 
-        if(parent.blockCount>geometry.dataBlockCount) throw IOException("Nombre de blocs du répertoire PFS invalide")
-        val count=(parent.size+geometry.blockSize-1)/geometry.blockSize
-        if(count<=0L || count>DIRECT_COUNT || parent.blockCount<count) {
-            throw IOException("Répertoire PFS utilisant des blocs indirects ou incomplets")
-        }
+        val parentMap=mapInodeRange(geometry,parent,0L,directoryBytes.size.toLong())
         val patches=ArrayList<SourceRangePatch>()
-        val seenBlocks=HashSet<Long>()
-        var covered=0
-        for(index in 0 until count.toInt()) {
-            val block=parent.direct[index]
-            if(block>=geometry.dataBlockCount || !seenBlocks.add(block)) {
-                throw IOException("Cartographie de blocs du répertoire PFS invalide ou dupliquée")
+        val parentPhysicalRanges=ArrayList<Pair<Long,Long>>()
+        var covered=0L
+        for(segment in parentMap.segments) {
+            if(segment.logicalOffset!=covered || segment.length<=0 ||
+                segment.length.toLong()>directoryBytes.size.toLong()-covered) {
+                throw IOException("Cartographie de répertoire PFS incomplète")
             }
-            val physicalBlock=Math.addExact(Math.addExact(1L,geometry.inodeBlockCount),block)
-            val physical=Math.multiplyExact(physicalBlock,geometry.blockSize.toLong())
-            val length=minOf(geometry.blockSize,directoryBytes.size-covered)
-            if(length<=0) throw IOException("Cartographie de répertoire PFS incomplète")
-            val expected=source.readSourceRange(physical,length)
-            if(!expected.contentEquals(directoryBytes.copyOfRange(covered,covered+length))) {
+            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
+            if(!expected.contentEquals(directoryBytes.copyOfRange(covered.toInt(),covered.toInt()+segment.length))) {
                 throw IOException("Le répertoire PFS a changé depuis son inspection")
             }
-            patches+=SourceRangePatch(physical,expected,compacted.copyOfRange(covered,covered+length))
-            covered+=length
+            patches+=SourceRangePatch(segment.sourceOffset,expected,
+                compacted.copyOfRange(covered.toInt(),covered.toInt()+segment.length))
+            parentPhysicalRanges+=segment.sourceOffset to (segment.sourceOffset+segment.length)
+            covered+=segment.length.toLong()
         }
-        if(covered!=directoryBytes.size) throw IOException("Cartographie de répertoire PFS incomplète")
-        if(target.size<0L || target.blockCount>geometry.dataBlockCount) throw IOException("Géométrie de blocs du fichier PFS invalide")
-        val targetBlockCount=if(target.size==0L) 0L else try {
-            Math.addExact(target.size,geometry.blockSize.toLong()-1L)/geometry.blockSize.toLong()
-        } catch(_:ArithmeticException) { throw IOException("Taille de fichier PFS débordante") }
-        val targetDirectCount=targetBlockCount.coerceAtMost(DIRECT_COUNT.toLong()).toInt()
-        if(target.blockCount<targetDirectCount.toLong()) throw IOException("Pointeurs directs du fichier PFS incomplets")
-        val targetSeenBlocks=HashSet<Long>()
-        for(index in 0 until targetDirectCount) {
-            val block=target.direct[index]
-            if(block>=geometry.dataBlockCount || !targetSeenBlocks.add(block) || block in seenBlocks) {
-                throw IOException("Les blocs directs du fichier PFS chevauchent son répertoire ou sont invalides")
+        if(covered!=directoryBytes.size.toLong()) throw IOException("Cartographie de répertoire PFS incomplète")
+        if(target.size<0L || target.size>MAX_DELETE_FILE_BYTES) throw IOException("Fichier PFS trop volumineux pour vérifier ses références avant suppression")
+        val targetMap=if(target.size==0L) PfsMappedRange(emptyList(),emptyList())
+            else mapInodeRange(geometry,target,0L,target.size)
+        for(segment in targetMap.segments) {
+            val end=segment.sourceOffset+segment.length
+            if(parentPhysicalRanges.any { segment.sourceOffset<it.second && end>it.first }) {
+                throw IOException("Les blocs du fichier PFS chevauchent son répertoire parent")
             }
         }
+        for(guard in targetMap.pointerGuards) {
+            val end=guard.offset+guard.expected.size
+            if(parentPhysicalRanges.any { guard.offset<it.second && end>it.first }) {
+                throw IOException("Le bloc indirect du fichier PFS chevauche son répertoire parent")
+            }
+        }
+        patches+=parentMap.pointerGuards
+        patches+=targetMap.pointerGuards
 
         val targetLinkOffset=Math.addExact(target.sourceOffset,2L)
         val expectedLink=target.rawBytes.copyOfRange(2,4)
@@ -274,6 +272,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val pointerGuards=ArrayList<SourceRangePatch>()
         if(usesIndirect) {
             pointerBlock=inode.indirect[0]
+            if(g.blockSize>MAX_DIRECTORY_BYTES) throw IOException("Bloc indirect PFS supérieur à la limite de sécurité")
             if(pointerBlock>=g.dataBlockCount) throw IOException("Bloc single-indirect PFS hors limites")
             val physicalBlock=Math.addExact(Math.addExact(1L,g.inodeBlockCount),pointerBlock)
             val physical=Math.multiplyExact(physicalBlock,blockSize)
@@ -284,8 +283,6 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             if(pointerBytes.size!=g.blockSize) throw IOException("Lecture incomplète du bloc single-indirect PFS")
             pointerGuards+=SourceRangePatch(physical,pointerBytes,pointerBytes.copyOf())
         }
-        val firstBlock=logicalOffset/blockSize
-        val lastBlock=(logicalOffset+rangeLength-1L)/blockSize
         val seen=HashSet<Long>()
         if(usesIndirect) seen+=pointerBlock
         val result=ArrayList<PfsMappedSegment>()
@@ -356,27 +353,25 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         if ((inode.flags and READ_ONLY_FLAG) != 0L) throw IOException("Le fichier PFS est marqué en lecture seule")
         if (inode.size > MAX_EDIT_BYTES || inode.size <= 0) throw IOException("Fichier PFS hors limite de 4 Mio")
         if ((inode.flags and COMPRESSED_FLAG) != 0L || inode.compressedSize != inode.size) throw IOException("Fichier PFS compressé ou de taille stockée différente : remplacement refusé")
-        val count = (inode.size + g.blockSize - 1) / g.blockSize
-        if (count > DIRECT_COUNT || inode.blockCount != count) throw IOException("Fichier PFS préalloué ou utilisant des blocs indirects")
         val replacement = readReplacement(replacementUri)
         if (replacement.size.toLong() != inode.size) throw IOException("Le remplacement PFS doit avoir exactement la même taille")
-        val patches = ArrayList<SourceRangePatch>()
-        val seenBlocks = HashSet<Long>()
-        var logical = 0
-        for (i in 0 until count.toInt()) {
-            val block = inode.direct[i]
-            if (block >= g.dataBlockCount) throw IOException("Pointeur de bloc PFS hors limites")
-            if (!seenBlocks.add(block)) throw IOException("Le fichier PFS référence deux fois le même bloc ; écriture refusée")
-            val physicalBlock = Math.addExact(Math.addExact(1L, g.inodeBlockCount), block)
-            val physical = Math.multiplyExact(physicalBlock, g.blockSize.toLong())
-            val length = minOf(g.blockSize, replacement.size - logical)
-            val expected = source.readSourceRange(physical, length)
-            if (expected.size != length) throw IOException("Lecture PFS incomplète avant écriture")
-            patches += SourceRangePatch(physical, expected, replacement.copyOfRange(logical, logical + length))
-            logical += length
+        val mapped=mapInodeRange(g,inode,0L,inode.size)
+        val patches=ArrayList<SourceRangePatch>(mapped.segments.size+mapped.pointerGuards.size+2)
+        var logical=0L
+        for(segment in mapped.segments) {
+            if(segment.logicalOffset!=logical || segment.length<=0 ||
+                segment.length.toLong()>replacement.size.toLong()-logical) {
+                throw IOException("Cartographie de remplacement PFS incohérente")
+            }
+            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
+            if(expected.size!=segment.length) throw IOException("Lecture PFS incomplète avant écriture")
+            patches+=SourceRangePatch(segment.sourceOffset,expected,
+                replacement.copyOfRange(logical.toInt(),logical.toInt()+segment.length))
+            logical+=segment.length.toLong()
         }
-        if (logical != replacement.size) throw IOException("Cartographie directe PFS incomplète")
-        val dataSegmentCount=patches.size
+        if(logical!=replacement.size.toLong()) throw IOException("Cartographie PFS incomplète")
+        patches+=mapped.pointerGuards
+        val dataSegmentCount=mapped.segments.size
         // Guard the parsed superblock and inode record in the same write transaction.
         // This prevents stale geometry or block pointers from being used after inspection.
         patches+=SourceRangePatch(0L,g.superblockBytes,g.superblockBytes.copyOf())
@@ -413,5 +408,6 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         const val READ_ONLY_FLAG = 1L shl 4
         const val MAX_DIRECTORY_BYTES = 4 * 1024 * 1024
         const val MAX_EDIT_BYTES = 4 * 1024 * 1024
+        const val MAX_DELETE_FILE_BYTES = 32L * 1024L * 1024L
     }
 }

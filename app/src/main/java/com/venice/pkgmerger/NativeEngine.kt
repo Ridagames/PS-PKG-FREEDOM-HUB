@@ -32,6 +32,9 @@ internal object NativeEngine {
     /** Prépare une plage de remplacement de même taille dans un PKG existant. */
     external fun planPkgReplace(header: ByteArray, table: ByteArray, sourceSize: Long, entryId: Int, replacementSize: Long): String
 
+    /** Prépare la suppression directe d'une entrée ordinaire du tableau PKG. */
+    external fun planPkgDelete(header: ByteArray, table: ByteArray, sourceSize: Long, entryId: Int): String
+
     /** Calcule les plages physiques d’un remplacement exFAT à taille identique. */
     external fun planExfatReplace(boot: ByteArray, entrySet: ByteArray, fat: ByteArray, partitionOffset: Long, sourceSize: Long, logicalOffset: Long, replacementLength: Long): String
 

@@ -1,0 +1,192 @@
+//! Conservative PS4/PS5 PKG index reader for the independent in-place editor.
+//!
+//! This module deliberately does not rebuild packages. It validates the outer PKG
+//! header and entry table, then emits bounded plans for same-size data replacement.
+//! Structural add/delete and PFS mutation are rejected until their digest/signature
+//! and filesystem metadata updates are implemented.
+
+use std::fmt;
+
+pub const PKG_HEADER_SIZE: usize = 0x1000;
+pub const PKG_MAGIC: u32 = 0x7f43_4e54;
+pub const PKG_ENTRY_SIZE: usize = 32;
+pub const MAX_ENTRY_COUNT: usize = 1_000_000;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PkgEditError {
+    TruncatedHeader,
+    InvalidMagic(u32),
+    InvalidEntryCount(u32),
+    InvalidTableRange,
+    InvalidSourceRange,
+    EntryNotFound(u32),
+    SizeMismatch { original: u64, replacement: u64 },
+    UnsupportedStructuralEdit(&'static str),
+}
+
+impl fmt::Display for PkgEditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TruncatedHeader => write!(f, "PKG header truncated"),
+            Self::InvalidMagic(v) => write!(f, "Invalid PKG magic: {v:#010x}"),
+            Self::InvalidEntryCount(v) => write!(f, "Unreasonable PKG entry count: {v}"),
+            Self::InvalidTableRange => write!(f, "PKG entry table outside source bounds"),
+            Self::InvalidSourceRange => write!(f, "PKG entry data outside source bounds"),
+            Self::EntryNotFound(id) => write!(f, "PKG entry {id:#x} not found"),
+            Self::SizeMismatch { original, replacement } =>
+                write!(f, "In-place replacement requires equal sizes ({original} != {replacement})"),
+            Self::UnsupportedStructuralEdit(reason) => write!(f, "Unsupported PKG structural edit: {reason}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PkgEntry {
+    pub id: u32,
+    pub name_offset: u32,
+    pub flags1: u32,
+    pub flags2: u32,
+    pub offset: u64,
+    pub size: u64,
+    pub table_offset: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PkgIndex {
+    pub entry_count: u32,
+    pub table_offset: u64,
+    pub source_size: u64,
+    pub entries: Vec<PkgEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InPlacePatch {
+    pub offset: u64,
+    pub length: u64,
+    pub entry_id: u32,
+}
+
+fn be_u32(data: &[u8], offset: usize) -> Result<u32, PkgEditError> {
+    let bytes = data.get(offset..offset + 4).ok_or(PkgEditError::TruncatedHeader)?;
+    Ok(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+impl PkgIndex {
+    /// Parse the outer header and entry table. The caller supplies the source size
+    /// and the table bytes read directly from the selected source file.
+    pub fn parse(header: &[u8], table: &[u8], source_size: u64) -> Result<Self, PkgEditError> {
+        if header.len() < PKG_HEADER_SIZE { return Err(PkgEditError::TruncatedHeader); }
+        let magic = be_u32(header, 0)?;
+        if magic != PKG_MAGIC { return Err(PkgEditError::InvalidMagic(magic)); }
+
+        let entry_count = be_u32(header, 0x10)?;
+        if entry_count as usize > MAX_ENTRY_COUNT {
+            return Err(PkgEditError::InvalidEntryCount(entry_count));
+        }
+        let table_offset = be_u32(header, 0x18)? as u64;
+        let table_len = (entry_count as u64)
+            .checked_mul(PKG_ENTRY_SIZE as u64)
+            .ok_or(PkgEditError::InvalidTableRange)?;
+        let table_end = table_offset.checked_add(table_len).ok_or(PkgEditError::InvalidTableRange)?;
+        if table_end > source_size || table.len() as u64 != table_len {
+            return Err(PkgEditError::InvalidTableRange);
+        }
+
+        let mut entries = Vec::with_capacity(entry_count as usize);
+        for (index, record) in table.chunks_exact(PKG_ENTRY_SIZE).enumerate() {
+            let id = be_u32(record, 0)?;
+            let name_offset = be_u32(record, 4)?;
+            let flags1 = be_u32(record, 8)?;
+            let flags2 = be_u32(record, 12)?;
+            let offset = be_u32(record, 16)? as u64;
+            let size = be_u32(record, 20)? as u64;
+            let end = offset.checked_add(size).ok_or(PkgEditError::InvalidSourceRange)?;
+            if size > 0 && (offset >= source_size || end > source_size) {
+                return Err(PkgEditError::InvalidSourceRange);
+            }
+            entries.push(PkgEntry {
+                id, name_offset, flags1, flags2, offset, size,
+                table_offset: table_offset + (index as u64 * PKG_ENTRY_SIZE as u64),
+            });
+        }
+
+        Ok(Self { entry_count, table_offset, source_size, entries })
+    }
+
+    pub fn find(&self, id: u32) -> Result<&PkgEntry, PkgEditError> {
+        self.entries.iter().find(|entry| entry.id == id).ok_or(PkgEditError::EntryNotFound(id))
+    }
+
+    /// Safe first-stage replacement plan: same-size data only, no relocation.
+    /// The caller must invalidate/recompute package digests and signatures before
+    /// claiming the resulting package is installable.
+    pub fn plan_same_size_replace(&self, id: u32, replacement_size: u64) -> Result<InPlacePatch, PkgEditError> {
+        let entry = self.find(id)?;
+        if entry.size != replacement_size {
+            return Err(PkgEditError::SizeMismatch { original: entry.size, replacement: replacement_size });
+        }
+        Ok(InPlacePatch { offset: entry.offset, length: entry.size, entry_id: id })
+    }
+
+    pub fn plan_add(&self, _new_size: u64) -> Result<InPlacePatch, PkgEditError> {
+        Err(PkgEditError::UnsupportedStructuralEdit(
+            "adding a PKG entry requires relocating/rebuilding index, digest metadata and package layout"
+        ))
+    }
+
+    pub fn plan_delete(&self, _id: u32) -> Result<InPlacePatch, PkgEditError> {
+        Err(PkgEditError::UnsupportedStructuralEdit(
+            "deleting a PKG entry requires updating index counts, digest metadata and package layout"
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> (Vec<u8>, Vec<u8>) {
+        let mut header = vec![0u8; PKG_HEADER_SIZE];
+        header[0..4].copy_from_slice(&PKG_MAGIC.to_be_bytes());
+        header[0x10..0x14].copy_from_slice(&1u32.to_be_bytes());
+        header[0x18..0x1c].copy_from_slice(&0x1000u32.to_be_bytes());
+        let mut table = vec![0u8; PKG_ENTRY_SIZE];
+        table[0..4].copy_from_slice(&0x1000u32.to_be_bytes());
+        table[16..20].copy_from_slice(&0x2000u32.to_be_bytes());
+        table[20..24].copy_from_slice(&0x100u32.to_be_bytes());
+        (header, table)
+    }
+
+    #[test]
+    fn parses_and_plans_same_size_replace() {
+        let (header, table) = fixture();
+        let index = PkgIndex::parse(&header, &table, 0x3000).unwrap();
+        let patch = index.plan_same_size_replace(0x1000, 0x100).unwrap();
+        assert_eq!(patch.offset, 0x2000);
+        assert_eq!(patch.length, 0x100);
+    }
+
+    #[test]
+    fn refuses_different_size_replace() {
+        let (header, table) = fixture();
+        let index = PkgIndex::parse(&header, &table, 0x3000).unwrap();
+        assert!(matches!(index.plan_same_size_replace(0x1000, 0x101),
+            Err(PkgEditError::SizeMismatch { .. })));
+    }
+
+    #[test]
+    fn refuses_out_of_bounds_entry() {
+        let (header, mut table) = fixture();
+        table[16..20].copy_from_slice(&0x2ff0u32.to_be_bytes());
+        table[20..24].copy_from_slice(&0x100u32.to_be_bytes());
+        assert_eq!(PkgIndex::parse(&header, &table, 0x3000), Err(PkgEditError::InvalidSourceRange));
+    }
+
+    #[test]
+    fn refuses_add_and_delete_until_structural_metadata_is_supported() {
+        let (header, table) = fixture();
+        let index = PkgIndex::parse(&header, &table, 0x3000).unwrap();
+        assert!(index.plan_add(64).is_err());
+        assert!(index.plan_delete(0x1000).is_err());
+    }
+}

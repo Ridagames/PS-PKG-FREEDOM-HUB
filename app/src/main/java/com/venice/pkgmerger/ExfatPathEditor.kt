@@ -96,7 +96,12 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         private val fat: ByteArray
     ) {
         fun readDirectory(first: Long, length: Long = 0L, noFatChain: Boolean = false): ByteArray {
-            val needed = if (length > 0) (length + clusterSize - 1) / clusterSize else MAX_DIRECTORY_BYTES / clusterSize
+            val needed = try {
+                if (length > 0) Math.addExact(length, clusterSize - 1) / clusterSize
+                else MAX_DIRECTORY_BYTES / clusterSize
+            } catch (_: ArithmeticException) {
+                throw IOException("Taille de répertoire exFAT débordante")
+            }
             if (needed <= 0 || needed > MAX_DIRECTORY_BYTES / clusterSize) throw IOException("Répertoire exFAT trop volumineux")
             val out = java.io.ByteArrayOutputStream()
             var cluster = first
@@ -106,8 +111,16 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 if (cluster < 2 || cluster >= clusterCount + 2 || !visited.add(cluster)) {
                     throw IOException("Chaîne de clusters exFAT invalide ou cyclique")
                 }
-                val sector = heapOffset + (cluster - 2) * (clusterSize / sectorSize)
-                val offset = partitionOffset + sector * sectorSize
+                val sector = try {
+                    Math.addExact(heapOffset, Math.multiplyExact(cluster - 2, clusterSize / sectorSize))
+                } catch (_: ArithmeticException) {
+                    throw IOException("Offset de cluster exFAT débordant")
+                }
+                val offset = try {
+                    Math.addExact(partitionOffset, Math.multiplyExact(sector, sectorSize))
+                } catch (_: ArithmeticException) {
+                    throw IOException("Offset source exFAT débordant")
+                }
                 val chunk = source.readSourceRange(offset, clusterSize.toInt())
                 out.write(chunk)
                 index++

@@ -8,6 +8,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.CodingErrorAction
+import java.util.Locale
 
 /**
  * Opérations directes sur la table externe du PKG source sélectionné :

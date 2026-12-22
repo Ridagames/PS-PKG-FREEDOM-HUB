@@ -75,7 +75,8 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             val entry=entries.getJSONObject(index)
             val recordSize=entry.getInt("recordSize")
             val name=entry.optString("name")
-            val matches=if(geometry.caseInsensitive) name.equals(parts.last(),ignoreCase=true) else name==parts.last()
+            val active=entry.getLong("inode")!=0L
+            val matches=active && if(geometry.caseInsensitive) name.equals(parts.last(),ignoreCase=true) else name==parts.last()
             if(matches) {
                 if(selected!=null) throw IOException("Chemin PFS ambigu : plusieurs entrées portent ce nom")
                 selected=entry
@@ -255,6 +256,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         var match:Long?=null
         for (i in 0 until entries.length()) {
             val entry = entries.getJSONObject(i)
+            if(entry.optLong("inode",0L)==0L) continue
             if (if (g.caseInsensitive) entry.optString("name").equals(name, ignoreCase = true) else entry.optString("name") == name) {
                 if(match!=null) throw IOException("Chemin PFS ambigu : plusieurs entrées correspondent à '$name'")
                 match=entry.getLong("inode")

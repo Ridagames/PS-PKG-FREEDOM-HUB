@@ -349,7 +349,7 @@ mod inode_mapping_tests {
     }
     #[test]
     fn computes_inode_location_and_direct_file_segments() {
-        let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();
+        let sb=Ufs2Superblock::parse(0,65536,&test_ufs2_superblock_fixture()).unwrap();
         assert_eq!(sb.inode_offset(0).unwrap(),32*4096);
         let mut bytes=vec![0u8;UFS2_INODE_SIZE];
         bytes[0..2].copy_from_slice(&0x8000u16.to_le_bytes());
@@ -388,7 +388,7 @@ mod inode_mapping_tests {
 
     #[test]
     fn refuses_inode_with_aliased_physical_data_blocks() {
-        let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();
+        let sb=Ufs2Superblock::parse(0,65536,&test_ufs2_superblock_fixture()).unwrap();
         let mut bytes=vec![0u8;UFS2_INODE_SIZE];
         bytes[0..2].copy_from_slice(&0x8000u16.to_le_bytes());
         bytes[2..4].copy_from_slice(&1u16.to_le_bytes());
@@ -404,7 +404,7 @@ mod inode_mapping_tests {
 
     #[test]
     fn refuses_indirect_file_layout() {
-        let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();
+        let sb=Ufs2Superblock::parse(0,65536,&test_ufs2_superblock_fixture()).unwrap();
         let mut bytes=vec![0u8;UFS2_INODE_SIZE];
         bytes[0..2].copy_from_slice(&0x8000u16.to_le_bytes());
         bytes[2..4].copy_from_slice(&1u16.to_le_bytes());

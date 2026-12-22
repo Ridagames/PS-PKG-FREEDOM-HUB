@@ -89,6 +89,93 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         return replaceExistingEntry(entryId, replacementUri, allowIntegrityInvalidation)
     }
 
+    data class DeleteResult(val entryId:Int,val newEntryCount:Int,val tableBytesWritten:Int,val signatureInvalidated:Boolean,val payloadReclaimed:Boolean)
+
+    fun deleteEntryByName(internalPath:String,allowIntegrityInvalidation:Boolean=false):DeleteResult {
+        val size=source.sourceSize()
+        if(size<PKG_HEADER_SIZE) throw IOException("PKG incomplet")
+        val header=source.readSourceRange(0L,PKG_HEADER_SIZE)
+        val view=ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
+        val count=view.getInt(0x10)
+        val tableOffset=view.getInt(0x18).toLong() and 0xFFFF_FFFFL
+        if(count<=1 || count>MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide pour une suppression")
+        val tableLength=count.toLong()*ENTRY_SIZE
+        if(tableLength>MAX_DELETE_TABLE_BYTES || tableOffset<PKG_HEADER_SIZE ||
+            tableOffset>size || tableLength>size-tableOffset ||
+            tableLength+PKG_HEADER_SIZE>MAX_TRANSACTION_BYTES) {
+            throw IOException("Table PKG trop volumineuse ou invalide pour une suppression transactionnelle")
+        }
+        val table=source.readSourceRange(tableOffset,tableLength.toInt())
+        var namesOffset=-1L
+        var namesLength=-1L
+        for(i in 0 until count) {
+            val record=i*ENTRY_SIZE
+            if(ByteBuffer.wrap(table,record,4).order(ByteOrder.BIG_ENDIAN).int==0x200) {
+                val row=ByteBuffer.wrap(table,record,ENTRY_SIZE).order(ByteOrder.BIG_ENDIAN)
+                namesOffset=row.getInt(16).toLong() and 0xFFFF_FFFFL
+                namesLength=row.getInt(20).toLong() and 0xFFFF_FFFFL
+                break
+            }
+        }
+        if(namesOffset<0L || namesLength<=0L || namesLength>MAX_METADATA_BYTES ||
+            namesOffset>size || namesLength>size-namesOffset) {
+            throw IOException("Table des noms PKG absente ou invalide")
+        }
+        val names=source.readSourceRange(namesOffset,namesLength.toInt())
+        var matchingEntryId:Int?=null
+        var matchingIndex=-1
+        for(i in 0 until count) {
+            val record=i*ENTRY_SIZE
+            val row=ByteBuffer.wrap(table,record,ENTRY_SIZE).order(ByteOrder.BIG_ENDIAN)
+            val id=row.getInt(0)
+            val nameOffset=row.getInt(4)
+            if(nameOffset<=0 || id==0x1 || id==0x10 || id==0x20 || id==0x80 || id==0x100 || id==0x200) continue
+            if(nameOffset>=names.size) continue
+            var end=nameOffset
+            while(end<names.size && names[end].toInt()!=0) end++
+            if(end==names.size) continue
+            val name=try {
+                Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(names,nameOffset,end-nameOffset)).toString()
+            } catch(_:Exception) { throw IOException("Nom UTF-8 invalide dans la table des noms PKG") }
+            if(name==internalPath) {
+                if(matchingEntryId!=null) throw IOException("Chemin PKG ambigu : plusieurs entrées portent ce nom")
+                matchingEntryId=id
+                matchingIndex=i
+            }
+        }
+        val entryId=matchingEntryId ?: throw IOException("Entrée PKG introuvable : $internalPath")
+        if(!allowIntegrityInvalidation) {
+            throw IOException("Attention : la suppression invalide la signature et les empreintes PKG. Confirme explicitement cette opération.")
+        }
+        val plan=NativeEngine.planPkgDelete(header,table,size,entryId)
+        if(!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
+        val json=JSONObject(plan.removePrefix("OK:"))
+        val plannedIndex=json.getInt("entryIndex")
+        val plannedTableOffset=json.getLong("tableOffset")
+        val plannedTableLength=json.getLong("tableLength")
+        val newCount=json.getInt("newEntryCount")
+        if(plannedIndex!=matchingIndex || plannedTableOffset!=tableOffset ||
+            plannedTableLength!=tableLength || newCount!=count-1) {
+            throw IOException("Plan de suppression PKG incohérent")
+        }
+        val newTable=table.copyOf()
+        val sourceIndex=(matchingIndex+1)*ENTRY_SIZE
+        val destinationIndex=matchingIndex*ENTRY_SIZE
+        val remaining=(count-matchingIndex-1)*ENTRY_SIZE
+        if(remaining>0) System.arraycopy(table,sourceIndex,newTable,destinationIndex,remaining)
+        java.util.Arrays.fill(newTable,newTable.size-ENTRY_SIZE,newTable.size,0.toByte())
+        val newHeader=header.copyOf()
+        ByteBuffer.wrap(newHeader).order(ByteOrder.BIG_ENDIAN).putInt(0x10,newCount)
+        source.writeSourceSegments(listOf(
+            SourceRangePatch(0L,header,newHeader),
+            SourceRangePatch(tableOffset,table,newTable)
+        ))
+        return DeleteResult(entryId,newCount,newTable.size,true,false)
+    }
+
     fun replaceExistingEntry(entryId: Int, replacementUri: Uri, allowIntegrityInvalidation: Boolean = false): ReplaceResult {
         val sourceSize = source.sourceSize()
         if (sourceSize < PKG_HEADER_SIZE) throw IOException("PKG incomplet")
@@ -155,6 +242,8 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         const val ENTRY_SIZE = 32
         const val MAX_METADATA_BYTES = 4 * 1024 * 1024
         const val MAX_TABLE_BYTES = 32 * 1024 * 1024
+        const val MAX_DELETE_TABLE_BYTES = 32 * 1024 * 1024 - PKG_HEADER_SIZE
+        const val MAX_TRANSACTION_BYTES = 32 * 1024 * 1024
         const val MAX_ENTRY_COUNT = 1_000_000
         const val MAX_WRITE_BYTES = 32 * 1024 * 1024
     }

@@ -53,18 +53,51 @@ impl ExfatVolume {
   if no_fat_chain{let last=(first_cluster as u64).checked_add(count-1).ok_or(VolumeError::ArithmeticOverflow)?;if last>=self.cluster_count as u64+2{return Err(VolumeError::ClusterOutOfRange(last as u32))}return Ok((0..count).map(|i|first_cluster+i as u32).collect())}
   let required=(self.cluster_count as usize+2).checked_mul(4).ok_or(VolumeError::ArithmeticOverflow)?;if fat.len()<required{return Err(VolumeError::FatTableTooShort)}
   let mut chain=Vec::with_capacity(count as usize);let mut seen=HashSet::with_capacity(count as usize);let mut current=first_cluster;
-  for i in 0..count{if current<2||current>=self.cluster_count+2||!seen.insert(current){return Err(VolumeError::CorruptFatChain(current))}chain.push(current);if i+1==count{break}
-   let at=current as usize*4;let next=u32::from_le_bytes(fat[at..at+4].try_into().unwrap());
-   if next>=0xFFFF_FFF8||next==0xFFFF_FFF7||next<2{return Err(VolumeError::CorruptFatChain(next))}current=next;
-  }Ok(chain)
+  for i in 0..count {
+   if current<2 || current>=self.cluster_count+2 || !seen.insert(current) {
+    return Err(VolumeError::CorruptFatChain(current));
+   }
+   chain.push(current);
+   let at=(current as usize).checked_mul(4).ok_or(VolumeError::ArithmeticOverflow)?;
+   let next=u32::from_le_bytes(fat[at..at+4].try_into().unwrap());
+   if i+1==count {
+    // A chain that continues beyond DataLength is malformed for this file.
+    // Requiring EOC prevents a truncated/corrupt chain from being treated as complete.
+    if next<0xFFFF_FFF8 { return Err(VolumeError::CorruptFatChain(next)); }
+    break;
+   }
+   if next>=0xFFFF_FFF8 || next==0xFFFF_FFF7 || next<2 || next>=self.cluster_count+2 {
+    return Err(VolumeError::CorruptFatChain(next));
+   }
+   current=next;
+  }
+  Ok(chain)
  }
  pub fn map_file_range(&self,clusters:&[u32],data_length:u64,offset:u64,length:u64)->Result<Vec<PhysicalSegment>,VolumeError>{
-  if length==0||offset>data_length||length>data_length-offset{return Err(VolumeError::FileRangeOutOfBounds)}
-  let end=offset.checked_add(length).ok_or(VolumeError::ArithmeticOverflow)?;let mut logical=offset;let mut out=Vec::new();
-  while logical<end{let ci=(logical/self.cluster_size) as usize;let within=logical%self.cluster_size;let cluster=*clusters.get(ci).ok_or(VolumeError::FileRangeOutOfBounds)?;
-   let chunk=(self.cluster_size-within).min(end-logical);let source_offset=self.cluster_offset(cluster)?.checked_add(within).ok_or(VolumeError::ArithmeticOverflow)?;
-   out.push(PhysicalSegment{source_offset,length:chunk,logical_offset:logical});logical+=chunk;
-  }Ok(out)
+  if length==0 || offset>data_length || length>data_length-offset {
+   return Err(VolumeError::FileRangeOutOfBounds);
+  }
+  let needed=data_length.checked_add(self.cluster_size-1).ok_or(VolumeError::ArithmeticOverflow)?/self.cluster_size;
+  if needed>clusters.len() as u64 { return Err(VolumeError::FileRangeOutOfBounds); }
+  let mut seen=HashSet::with_capacity(needed.min(1_000_000) as usize);
+  for &cluster in clusters.iter().take(needed as usize) {
+   if cluster<2 || cluster>=self.cluster_count+2 || !seen.insert(cluster) {
+    return Err(VolumeError::CorruptFatChain(cluster));
+   }
+  }
+  let end=offset.checked_add(length).ok_or(VolumeError::ArithmeticOverflow)?;
+  let mut logical=offset;
+  let mut out=Vec::new();
+  while logical<end {
+   let ci=(logical/self.cluster_size) as usize;
+   let within=logical%self.cluster_size;
+   let cluster=*clusters.get(ci).ok_or(VolumeError::FileRangeOutOfBounds)?;
+   let chunk=(self.cluster_size-within).min(end-logical);
+   let source_offset=self.cluster_offset(cluster)?.checked_add(within).ok_or(VolumeError::ArithmeticOverflow)?;
+   out.push(PhysicalSegment{source_offset,length:chunk,logical_offset:logical});
+   logical=logical.checked_add(chunk).ok_or(VolumeError::ArithmeticOverflow)?;
+  }
+  Ok(out)
  }
 }
 #[cfg(test)]mod tests{
@@ -81,5 +114,8 @@ impl ExfatVolume {
  #[test]fn rejects_cyclic_fat_chain(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();let mut fat=vec![0u8;(v.cluster_count as usize+2)*4];fat[8..12].copy_from_slice(&9u32.to_le_bytes());fat[36..40].copy_from_slice(&2u32.to_le_bytes());assert_eq!(v.file_clusters(2,5000,false,&fat),Err(VolumeError::CorruptFatChain(2)));}
  #[test]fn rejects_short_fat_table(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();assert_eq!(v.file_clusters(2,3000,false,&[0u8;16]),Err(VolumeError::FatTableTooShort));}
  #[test]fn detects_partition_offset_overflow(){let v=ExfatVolume::parse_boot_sector(&boot(),u64::MAX).unwrap();assert_eq!(v.cluster_offset(2),Err(VolumeError::ArithmeticOverflow));}
+ #[test]fn rejects_fat_chain_that_continues_past_file_length(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();let mut fat=vec![0u8;(v.cluster_count as usize+2)*4];fat[8..12].copy_from_slice(&9u32.to_le_bytes());fat[36..40].copy_from_slice(&10u32.to_le_bytes());assert_eq!(v.file_clusters(2,3000,false,&fat),Err(VolumeError::CorruptFatChain(10)));}
+ #[test]fn rejects_invalid_cluster_map_before_range_mapping(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();assert_eq!(v.map_file_range(&[2,2],3000,0,100),Err(VolumeError::CorruptFatChain(2)));}
+ #[test]fn rejects_short_cluster_map_before_range_mapping(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();assert_eq!(v.map_file_range(&[2],3000,0,100),Err(VolumeError::FileRangeOutOfBounds));}
  #[test]fn rejects_file_range_past_eof(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();assert_eq!(v.map_file_range(&[2],100,90,11),Err(VolumeError::FileRangeOutOfBounds));}
 }

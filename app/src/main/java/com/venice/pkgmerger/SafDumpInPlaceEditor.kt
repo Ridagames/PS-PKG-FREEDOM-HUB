@@ -37,8 +37,8 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
     fun addFile(relativePath: String, replacementUri: Uri, mimeType: String? = null) {
         validateDump()
         val createdParents = ArrayList<DocumentFile>()
-        val (parent, name) = parentAndName(relativePath, createParents = true, createdParents = createdParents)
         try {
+            val (parent, name) = parentAndName(relativePath, createParents = true, createdParents = createdParents)
             if (parent.findFile(name) != null) throw IOException("Un fichier existe déjà à cet emplacement")
             val type = mimeType?.takeIf { it.isNotBlank() } ?: mimeFromName(name)
             val created = parent.createFile(type, name)

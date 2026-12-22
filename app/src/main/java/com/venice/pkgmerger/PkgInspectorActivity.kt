@@ -593,7 +593,7 @@ class PkgInspectorActivity : Activity() {
             if(resultCode!=RESULT_OK || mode==null || path==null || replacement==null) return
             try { contentResolver.takePersistableUriPermission(replacement,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
             val source=selectedUri ?: return
-            if(mode=="pkg") showStyledChoices("AVERTISSEMENT PKG",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
+            if(mode=="pkg") showStyledChoices("PKG : SIGNATURE ET EMPREINTES INVALIDÉES",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT PKG") {
                     val result=PkgInPlaceEditor(this,source).replaceEntryByName(path,replacement,true)
                     "Entrée "+path+" modifiée dans le PKG d'origine. Signature et empreintes invalidées, non recalculées. "+result.length+" octets."

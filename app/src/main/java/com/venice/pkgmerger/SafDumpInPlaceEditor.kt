@@ -152,7 +152,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
                 val count = stream.read(buffer)
                 if (count < 0) break
                 if (output.size() + count > MAX_REPLACE_BYTES) {
-                    throw IOException("Remplacement supérieur à 4 Mio : aucune modification effectuée")
+                    throw IOException("Remplacement supérieur à 32 Mio : aucune modification effectuée")
                 }
                 output.write(buffer, 0, count)
             }

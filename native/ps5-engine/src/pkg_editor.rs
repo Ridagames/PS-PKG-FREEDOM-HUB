@@ -6,6 +6,7 @@
 //! and filesystem metadata updates are implemented.
 
 use std::fmt;
+use std::collections::HashSet;
 
 pub const PKG_HEADER_SIZE: usize = 0x1000;
 pub const PKG_MAGIC: u32 = 0x7f43_4e54;
@@ -17,6 +18,7 @@ pub enum PkgEditError {
     TruncatedHeader,
     InvalidMagic(u32),
     InvalidEntryCount(u32),
+    DuplicateEntryId(u32),
     InvalidTableRange,
     InvalidSourceRange,
     EntryNotFound(u32),
@@ -33,6 +35,7 @@ impl fmt::Display for PkgEditError {
             Self::TruncatedHeader => write!(f, "PKG header truncated"),
             Self::InvalidMagic(v) => write!(f, "Invalid PKG magic: {v:#010x}"),
             Self::InvalidEntryCount(v) => write!(f, "Unreasonable PKG entry count: {v}"),
+            Self::DuplicateEntryId(v) => write!(f, "Duplicate PKG entry ID: {v:#x}"),
             Self::InvalidTableRange => write!(f, "PKG entry table outside source bounds"),
             Self::InvalidSourceRange => write!(f, "PKG entry data outside source bounds"),
             Self::EntryNotFound(id) => write!(f, "PKG entry {id:#x} not found"),
@@ -100,8 +103,10 @@ impl PkgIndex {
         }
 
         let mut entries = Vec::with_capacity(entry_count as usize);
+        let mut seen_ids = HashSet::with_capacity(entry_count as usize);
         for (index, record) in table.chunks_exact(PKG_ENTRY_SIZE).enumerate() {
             let id = be_u32(record, 0)?;
+            if !seen_ids.insert(id) { return Err(PkgEditError::DuplicateEntryId(id)); }
             let name_offset = be_u32(record, 4)?;
             let flags1 = be_u32(record, 8)?;
             let flags2 = be_u32(record, 12)?;
@@ -221,6 +226,15 @@ mod tests {
         table[16..20].copy_from_slice(&0x2ff0u32.to_be_bytes());
         table[20..24].copy_from_slice(&0x100u32.to_be_bytes());
         assert_eq!(PkgIndex::parse(&header, &table, 0x3000), Err(PkgEditError::InvalidSourceRange));
+    }
+
+    #[test]
+    fn refuses_duplicate_entry_ids() {
+        let (header, mut table) = fixture();
+        let second = vec![0u8; PKG_ENTRY_SIZE];
+        table.extend_from_slice(&second);
+        header[0x10..0x14].copy_from_slice(&2u32.to_be_bytes());
+        assert_eq!(PkgIndex::parse(&header, &table, 0x3000), Err(PkgEditError::DuplicateEntryId(0x1000)));
     }
 
     #[test]

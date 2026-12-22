@@ -99,13 +99,17 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         if (count > DIRECT_COUNT || inode.blockCount < count) throw IOException("Répertoire PFS utilisant des blocs indirects ou incomplets")
         val out = ByteArray(inode.size.toInt())
         var logical = 0
+        val seenBlocks = HashSet<Long>()
         for (i in 0 until count.toInt()) {
             val block = inode.direct[i]
+            if (!seenBlocks.add(block)) throw IOException("Le répertoire PFS référence deux fois le même bloc")
             if (block >= g.dataBlockCount) throw IOException("Pointeur de bloc PFS hors limites")
             val physicalBlock = Math.addExact(Math.addExact(1L, g.inodeBlockCount), block)
             val physical = Math.multiplyExact(physicalBlock, g.blockSize.toLong())
             val length = minOf(g.blockSize, out.size - logical)
-            source.readSourceRange(physical, length).copyInto(out, logical)
+            val bytes = source.readSourceRange(physical, length)
+            if (bytes.size != length) throw IOException("Lecture incomplète d'un bloc de répertoire PFS")
+            bytes.copyInto(out, logical)
             logical += length
         }
         return out

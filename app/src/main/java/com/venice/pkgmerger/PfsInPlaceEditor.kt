@@ -30,8 +30,14 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     )
 
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
-        val parts = internalPath.replace('\\', '/').split('/').filter { it.isNotBlank() }
-        if (parts.isEmpty() || parts.any { it == "." || it == ".." }) throw IOException("Chemin PFS invalide")
+        val normalized = internalPath.replace('\\', '/')
+        if (normalized.isBlank() || normalized.startsWith('/') || normalized.contains(':')) {
+            throw IOException("Chemin PFS invalide")
+        }
+        val parts = normalized.split('/')
+        if (parts.isEmpty() || parts.any { it.isBlank() || it == "." || it == ".." }) {
+            throw IOException("Chemin PFS invalide")
+        }
         val geometry = loadGeometry()
         val superRoot = readInode(geometry, geometry.superRoot)
         if (!superRoot.isDirectory()) throw IOException("Le superroot PFS n'est pas un dossier")

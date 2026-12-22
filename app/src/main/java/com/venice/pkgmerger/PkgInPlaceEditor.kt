@@ -66,18 +66,18 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         for (i in 0 until count) {
             val record = i * ENTRY_SIZE
             val id = tableView.getInt(record)
-            val nameOffset = tableView.getInt(record + 4)
-            if (nameOffset <= 0 || id == 0x1 || id == 0x10 || id == 0x20 ||
+            val nameOffset = tableView.getInt(record + 4).toLong() and 0xFFFF_FFFFL
+            if (nameOffset == 0L || id == 0x1 || id == 0x10 || id == 0x20 ||
                 id == 0x80 || id == 0x100 || id == 0x200) continue
-            if (nameOffset >= names.size) continue
-            var end = nameOffset
+            if (nameOffset >= names.size.toLong()) continue
+            var end = nameOffset.toInt()
             while (end < names.size && names[end].toInt() != 0) end++
             if (end == names.size) continue
             val name = try {
                 Charsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(names, nameOffset, end - nameOffset)).toString()
+                    .decode(ByteBuffer.wrap(names, nameOffset.toInt(), end - nameOffset.toInt())).toString()
             } catch (_: Exception) {
                 throw IOException("Nom UTF-8 invalide dans la table des noms PKG")
             }
@@ -135,17 +135,17 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         for(i in 0 until count) {
             val record=i*ENTRY_SIZE
             val id=tableView.getInt(record)
-            val nameOffset=tableView.getInt(record+4)
-            if(nameOffset<=0 || id==0x1 || id==0x10 || id==0x20 || id==0x80 || id==0x100 || id==0x200) continue
-            if(nameOffset>=names.size) continue
-            var end=nameOffset
+            val nameOffset=tableView.getInt(record+4).toLong() and 0xFFFF_FFFFL
+            if(nameOffset==0L || id==0x1 || id==0x10 || id==0x20 || id==0x80 || id==0x100 || id==0x200) continue
+            if(nameOffset>=names.size.toLong()) continue
+            var end=nameOffset.toInt()
             while(end<names.size && names[end].toInt()!=0) end++
             if(end==names.size) continue
             val name=try {
                 Charsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(names,nameOffset,end-nameOffset)).toString()
+                    .decode(ByteBuffer.wrap(names,nameOffset.toInt(),end-nameOffset.toInt())).toString()
             } catch(_:Exception) { throw IOException("Nom UTF-8 invalide dans la table des noms PKG") }
             if(name==internalPath) {
                 if(matchingEntryId!=null) throw IOException("Chemin PKG ambigu : plusieurs entrées portent ce nom")

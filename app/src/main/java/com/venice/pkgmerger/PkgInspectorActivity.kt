@@ -324,7 +324,7 @@ class PkgInspectorActivity : Activity() {
             "select" to listOf("SÉLECTIONNER UN PACKAGE","SELECT PACKAGE","SELECCIONAR PAQUETE","SELECIONAR PACOTE","PAKET AUSWÄHLEN"),
             "select_hint" to listOf("Sélectionne un package pour afficher ses informations.","Select a package to view its information.","Selecciona un paquete para ver su información.","Selecione um pacote para ver as informações.","Wähle ein Paket aus, um Informationen anzuzeigen."),
             "tree_title" to listOf("ARBORESCENCE DU PACKAGE","PACKAGE FILE TREE","ÁRBOL DE ARCHIVOS","ÁRVORE DE ARQUIVOS","PAKET-DATEIBAUM"),
-            "search" to listOf("Rechercher un fichier ou dossier…","Search files or folders…","Buscar archivos o carpetas…","Pesquisar arquivos ou pastas…","Dateien oder Ordner suchen…"),
+            "search" to listOf("Rechercher dans tous les dossiers et fichiers…","Search all folders and files…","Buscar en todas las carpetas y archivos…","Pesquisar em todas as pastas e ficheiros…","Alle Ordner und Dateien durchsuchen…"),
             "back" to listOf("RETOUR AU MENU","BACK TO MENU","VOLVER AL MENÚ","VOLTAR AO MENU","ZURÜCK ZUM MENÜ"),
             "param" to listOf("📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO"),
             "report" to listOf("📄 RAPPORT","📄 REPORT","📄 INFORME","📄 RELATÓRIO","📄 BERICHT"),
@@ -2663,8 +2663,8 @@ class PkgInspectorActivity : Activity() {
             orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(20),dp(18),dp(20),dp(18))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD })
-            addView(TextView(this@PkgInspectorActivity).apply { text=message; textSize=12f; setTextColor(p.fourth); setPadding(0,dp(8),0,dp(10)) })
+            addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD })
+            addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(message); textSize=12f; setTextColor(p.fourth); setPadding(0,dp(8),0,dp(10)) })
             addView(android.widget.ProgressBar(this@PkgInspectorActivity).apply { isIndeterminate=true })
         }
         dialog.setContentView(panel); dialog.setCancelable(false); dialog.show()

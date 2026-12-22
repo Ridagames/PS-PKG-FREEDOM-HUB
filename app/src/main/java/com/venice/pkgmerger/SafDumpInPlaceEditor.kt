@@ -290,7 +290,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
     }
 
     private fun mimeFromName(name: String): String {
-        val extension = name.substringAfterLast('.', "").lowercase()
+        val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
             ?: "application/octet-stream"
     }

@@ -96,15 +96,27 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
         if (!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
         val segments = JSONObject(plan.removePrefix("OK:")).getJSONArray("segments")
         val patches = ArrayList<SourceRangePatch>(segments.length())
+        var covered = 0L
+        val sourceSize = source.sourceSize()
         for (i in 0 until segments.length()) {
             val segment = segments.getJSONObject(i)
             val sourceOffset = segment.getLong("sourceOffset")
-            val length = segment.getLong("length").toInt()
-            val logicalOffset = segment.getLong("logicalOffset").toInt()
+            val segmentLength = segment.getLong("length")
+            val logicalOffset = segment.getLong("logicalOffset")
+            if (segmentLength <= 0L || logicalOffset != covered ||
+                segmentLength > replacement.size.toLong() - covered ||
+                sourceOffset < 0L || sourceOffset > sourceSize ||
+                segmentLength > sourceSize - sourceOffset || segmentLength > Int.MAX_VALUE) {
+                throw IOException("Cartographie de remplacement exFAT incohérente")
+            }
+            val length = segmentLength.toInt()
             val expected = source.readSourceRange(sourceOffset, length)
-            val replacementPart = replacement.copyOfRange(logicalOffset, logicalOffset + length)
+            if (expected.size != length) throw IOException("Lecture exFAT incomplète avant écriture")
+            val replacementPart = replacement.copyOfRange(logicalOffset.toInt(), logicalOffset.toInt() + length)
             patches += SourceRangePatch(sourceOffset, expected, replacementPart)
+            covered += segmentLength
         }
+        if (covered != replacement.size.toLong()) throw IOException("Cartographie exFAT incomplète")
         source.writeSourceSegments(patches)
         return ReplaceResult(replacement.size, patches.size)
     }

@@ -580,7 +580,10 @@ class PkgInspectorActivity : Activity() {
             options.add("REMPLACER UNE ENTRÉE PKG")
             options.add("SUPPRIMER UNE ENTRÉE PKG")
         }
-        if(ext=="ffpkg") options.add("REMPLACER UN FICHIER UFS2")
+        if(ext=="ffpkg") {
+            options.add("REMPLACER UN FICHIER UFS2")
+            options.add("SUPPRIMER UN FICHIER UFS2")
+        }
         if(ext=="exfat") options.add("REMPLACER UN FICHIER exFAT")
         if(ext=="ffpfs") options.add("REMPLACER UN FICHIER PFS")
         options.add("ÉDITER UN DUMP PS4 / PS5")
@@ -597,6 +600,14 @@ class PkgInspectorActivity : Activity() {
                     }
                 }
                 "REMPLACER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG") { path -> pickDirectReplacement("ffpkg",path) }
+                "SUPPRIMER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG À SUPPRIMER") { path ->
+                    showStyledChoices("FFPKG : RETIRER L'ENTRÉE DU RÉPERTOIRE",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
+                        if(selected==1) runDirectEditorTask("SUPPRESSION UFS2") {
+                            val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(path)
+                            "Entrée "+path+" retirée du répertoire UFS2. Inode "+result.targetInode+" ; compteur de liens décrémenté. L'inode et ses blocs ne sont pas libérés."
+                        }
+                    }
+                }
                 "REMPLACER UN FICHIER exFAT" -> promptDirectPath("CHEMIN INTERNE exFAT") { path -> pickDirectReplacement("exfat",path) }
                 "REMPLACER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS") { path -> pickDirectReplacement("ffpfs",path) }
                 "ÉDITER UN DUMP PS4 / PS5" -> {

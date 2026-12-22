@@ -258,9 +258,6 @@ class PkgInspectorActivity : Activity() {
             "Source : lecture directe dans le package" to listOf("Source: direct read from package","Origen: lectura directa del paquete","Origem: leitura direta do pacote","Quelle: direktes Lesen aus dem Paket"),
             "Aucun fichier " to listOf("No ","Ningún archivo ","Nenhum ficheiro ","Keine Datei "),
             "détecté dans l’index du package." to listOf("detected in the package index.","detectado en el índice del paquete.","detetado no índice do pacote.","im Paketindex erkannt."),
-            "Aperçu du fichier" to listOf("File preview","Vista previa del archivo","Pré-visualização do ficheiro","Dateivorschau"),
-            "Informations du fichier" to listOf("File information","Información del archivo","Informações do ficheiro","Dateiinformationen"),
-            "Extraire uniquement ce fichier" to listOf("Export this file only","Extraer solo este archivo","Exportar apenas este ficheiro","Nur diese Datei exportieren"),
             "Aperçu limité à 1 Mio." to listOf("Preview limited to 1 MiB.","Vista previa limitada a 1 MiB.","Pré-visualização limitada a 1 MiB.","Vorschau auf 1 MiB begrenzt."),
             "… limite d’affichage atteinte" to listOf("… display limit reached","… se alcanzó el límite de visualización","… limite de visualização atingido","… Anzeigelimit erreicht"),
             "Sans nom" to listOf("Unnamed","Sin nombre","Sem nome","Unbenannt"),
@@ -276,7 +273,6 @@ class PkgInspectorActivity : Activity() {
             "Jaquette illisible." to listOf("Artwork could not be read.","No se pudo leer la carátula.","Não foi possível ler a capa.","Cover konnte nicht gelesen werden."),
             "Impossible d'ouvrir le sélecteur d'enregistrement." to listOf("Unable to open the save picker.","No se puede abrir el selector de guardado.","Não foi possível abrir o seletor de gravação.","Dateiauswahl kann nicht geöffnet werden."),
             "Échec de l'export :" to listOf("Export failed:","Error de exportación:","Falha na exportação:","Export fehlgeschlagen:"),
-            "FICHIER :" to listOf("FILE:","ARCHIVO:","FICHEIRO:","DATEI:"),
             "TYPE :" to listOf("TYPE:","TIPO:","TIPO:","TYP:"),
             "PLATEFORME :" to listOf("PLATFORM:","PLATAFORMA:","PLATAFORMA:","PLATTFORM:"),
             "JEU :" to listOf("GAME:","JUEGO:","JOGO:","SPIEL:"),
@@ -308,7 +304,6 @@ class PkgInspectorActivity : Activity() {
             "Page copiée." to listOf("Page copied.","Página copiada.","Página copiada.","Seite kopiert."),
             "Page hex copiée." to listOf("Hex page copied.","Página hexadecimal copiada.","Página hexadecimal copiada.","Hex-Seite kopiert."),
             "JSON copié." to listOf("JSON copied.","JSON copiado.","JSON copiado.","JSON kopiert."),
-            "Informations copiées." to listOf("Information copied.","Información copiada.","Informação copiada.","Informationen kopiert."),
             "Aucun PARAM.SFO ou param.json trouvé dans ce package." to listOf("No PARAM.SFO or param.json found in this package.","No se encontró PARAM.SFO ni param.json en este paquete.","Não foi encontrado PARAM.SFO ou param.json neste pacote.","Keine PARAM.SFO oder param.json in diesem Paket gefunden."),
             "Aucun pack de trophées décodable dans ce package." to listOf("No decodable trophy pack found in this package.","No se encontró un paquete de trofeos descodificable.","Não foi encontrado pacote de troféus descodificável.","Kein dekodierbares Trophäenpaket gefunden."),
             "Aucun trophée défini dans ce package." to listOf("No trophies defined in this package.","No hay trofeos definidos en este paquete.","Não existem troféus definidos neste pacote.","Keine Trophäen in diesem Paket definiert."),
@@ -318,9 +313,6 @@ class PkgInspectorActivity : Activity() {
             "Lecture " to listOf("Reading ","Lectura ","Leitura ","Lesevorgang "),
             "Fichier extrait : " to listOf("File extracted: ","Archivo extraído: ","Ficheiro extraído: ","Datei extrahiert: "),
             "Extraction incomplète : " to listOf("Incomplete extraction: ","Extracción incompleta: ","Extração incompleta: ","Unvollständige Extraktion: "),
-            "Aucun fichier " to listOf("No ","Ningún archivo ","Nenhum ficheiro ","Keine Datei "),
-            "détecté dans l’index du package." to listOf("detected in the package index.","detectado en el índice del paquete.","detetado no índice do pacote.","im Paketindex erkannt."),
-            "Sélectionne d'abord un package." to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus.")
         )
         return translations.entries.sortedByDescending { it.key.length }
             .fold(value) { result, entry -> result.replace(entry.key, entry.value[index]) }

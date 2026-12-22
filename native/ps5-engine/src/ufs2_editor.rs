@@ -17,6 +17,7 @@ pub enum Ufs2Error {
     OffsetOverflow,
     InvalidInode,
     UnsupportedIndirectBlocks,
+    OverlappingDataBlocks,
     FileRangeOutOfBounds,
     UnsupportedWrite(&'static str),
 }
@@ -29,6 +30,7 @@ impl fmt::Display for Ufs2Error {
             Self::OffsetOverflow => write!(f, "UFS2 offset arithmetic overflow"),
             Self::InvalidInode => write!(f, "Invalid UFS2 inode"),
             Self::UnsupportedIndirectBlocks => write!(f, "UFS2 file requires indirect blocks not yet supported"),
+            Self::OverlappingDataBlocks => write!(f, "UFS2 inode maps multiple logical ranges onto overlapping physical data"),
             Self::FileRangeOutOfBounds => write!(f, "UFS2 file range outside file size"),
             Self::UnsupportedWrite(reason) => write!(f, "UFS2 edit refused: {reason}"),
         }
@@ -232,6 +234,15 @@ impl Ufs2Superblock {
                 .and_then(|v|v.checked_add(within)).ok_or(Ufs2Error::OffsetOverflow)?;
             out.push(Ufs2Segment{source_offset,length:chunk,logical_offset:logical});logical+=chunk;
         }
+        // A corrupt inode can alias two logical blocks to the same physical
+        // fragments. Refuse the edit instead of overwriting another file's data.
+        let mut physical: Vec<(u64,u64)> = out.iter().map(|segment| {
+            (segment.source_offset, segment.source_offset.saturating_add(segment.length))
+        }).collect();
+        physical.sort_unstable_by_key(|range| range.0);
+        if physical.windows(2).any(|pair| pair[1].0 < pair[0].1) {
+            return Err(Ufs2Error::OverlappingDataBlocks);
+        }
         Ok(out)
     }
 }
@@ -296,6 +307,22 @@ mod inode_mapping_tests {
         bytes[6]=8;
         bytes[7]=0;
         assert_eq!(Ufs2Dirent::parse_all(&bytes,10),Err(Ufs2DirError::InvalidName));
+    }
+
+    #[test]
+    fn refuses_inode_with_aliased_physical_data_blocks() {
+        let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();
+        let mut bytes=vec![0u8;UFS2_INODE_SIZE];
+        bytes[0..2].copy_from_slice(&0x8000u16.to_le_bytes());
+        bytes[2..4].copy_from_slice(&1u16.to_le_bytes());
+        bytes[16..24].copy_from_slice(&(sb.block_size as u64*2).to_le_bytes());
+        bytes[112..120].copy_from_slice(&100u64.to_le_bytes());
+        bytes[120..128].copy_from_slice(&100u64.to_le_bytes());
+        let inode=Ufs2Inode::parse(&bytes).unwrap();
+        assert_eq!(
+            sb.map_direct_file_range(&inode,0,sb.block_size as u64*2),
+            Err(Ufs2Error::OverlappingDataBlocks)
+        );
     }
 
     #[test]

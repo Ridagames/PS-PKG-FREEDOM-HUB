@@ -47,7 +47,13 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             val result = NativeEngine.parseUfs2Superblock(bytes, 0L, candidate)
             if (result.startsWith("OK:")) {
                 val json = JSONObject(result.removePrefix("OK:"))
-                val inodeLimit = json.getLong("inodesPerGroup") * json.getLong("cylinderGroups")
+                val perGroup = json.getLong("inodesPerGroup")
+                val groups = json.getLong("cylinderGroups")
+                val inodeLimit = try { Math.multiplyExact(perGroup, groups) }
+                    catch (_: ArithmeticException) { throw IOException("Géométrie UFS2 : nombre d'inodes débordant") }
+                if (perGroup <= 0L || groups <= 0L || inodeLimit <= 2L) {
+                    throw IOException("Géométrie UFS2 : limite d'inodes invalide")
+                }
                 return Triple(bytes, candidate, inodeLimit)
             }
         }

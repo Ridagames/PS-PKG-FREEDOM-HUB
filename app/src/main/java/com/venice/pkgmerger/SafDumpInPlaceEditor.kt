@@ -112,6 +112,12 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             throw IOException("Suppression d'un dossier non vide refusée : supprime d'abord son contenu explicitement")
         }
         if (!target.delete()) throw IOException("Le fournisseur SAF refuse la suppression directe")
+        if (parent.findFile(name) != null) {
+            throw IOException("Le fournisseur SAF a signalé la suppression, mais l'entrée existe toujours. Vérifie le dump avant de continuer.")
+        }
+        if (target.isDirectory && target.listFiles().isNotEmpty()) {
+            throw IOException("Le dossier n'est pas vide après la tentative de suppression. Vérifie le dump avant de continuer.")
+        }
     }
 
     private fun validateParamSfo(uri: Uri) {

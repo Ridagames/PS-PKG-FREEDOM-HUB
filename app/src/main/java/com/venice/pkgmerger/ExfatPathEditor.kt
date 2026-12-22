@@ -85,6 +85,10 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
 
     fun deletePath(internalPath:String):DeleteResult {
         if(partitionOffset<0L) throw IOException("Offset de partition exFAT invalide")
+        val normalizedPath=internalPath.replace('\\','/').trimStart('/').lowercase(Locale.ROOT)
+        if(normalizedPath in setOf("sce_sys/param.sfo","sce_sys/param.json","sce_sys/eboot.bin","eboot.bin")) {
+            throw IOException("Suppression refusée pour un fichier d'identité ou d'exécution essentiel")
+        }
         val parts=internalPath.replace('\\','/').split('/')
         if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
             throw IOException("Chemin interne exFAT invalide")

@@ -2056,9 +2056,66 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showFileActions(entry:TreeEntry) {
-        val actions=listOf("👁  Aperçu du fichier","ⓘ  Informations du fichier","📤  Extraire uniquement ce fichier")
+        val actions=mutableListOf("👁  Aperçu du fichier","ⓘ  Informations du fichier","📤  Extraire uniquement ce fichier")
+        val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+        val directMode=when(extension) {
+            "pkg","fpkg" -> "pkg"
+            "ffpkg" -> "ffpkg"
+            "exfat" -> "exfat"
+            "ffpfs" -> "ffpfs"
+            else -> null
+        }
+        if(directMode!=null) actions.add("🛠  Modifier directement cette entrée")
         showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),actions) { which ->
-            when(which) { 0 -> previewFile(entry.rawPath,entry.size); 1 -> showFileInformation(entry); 2 -> requestSingleFileExport(entry) }
+            when(which) {
+                0 -> previewFile(entry.rawPath,entry.size)
+                1 -> showFileInformation(entry)
+                2 -> requestSingleFileExport(entry)
+                3 -> if(directMode!=null) showDirectEntryActions(entry,directMode)
+            }
+        }
+    }
+
+    private fun showDirectEntryActions(entry:TreeEntry,mode:String) {
+        val actions=listOf("REMPLACER CETTE ENTRÉE","SUPPRIMER CETTE ENTRÉE")
+        showStyledChoices("ÉDITION DIRECTE • "+entry.path,actions) { choice ->
+            if(choice==0) {
+                pickDirectReplacement(mode,entry.rawPath)
+            } else {
+                val warning=when(mode) {
+                    "pkg" -> "La table du PKG sera modifiée sur place. Les données deviennent orphelines ; signature et empreintes invalidées."
+                    "ffpkg" -> "Le dirent UFS2 sera retiré. L'inode et ses blocs ne seront pas récupérés."
+                    "exfat" -> "L'entrée sera désactivée et ses clusters libérés dans la FAT et le bitmap exFAT."
+                    "ffpfs" -> "Le record PFS sera compacté. L'inode et ses blocs ne seront pas récupérés ; CRC/manifestes non recalculés."
+                    else -> "Cette opération modifie directement la source sélectionnée."
+                }
+                showStyledChoices("CONFIRMER LA SUPPRESSION DIRECTE",listOf("ANNULER",warning,"CONFIRMER")) { selected ->
+                    if(selected==2) {
+                        val source=selectedUri ?: return@showStyledChoices
+                        runDirectEditorTask("SUPPRESSION DIRECTE") {
+                            when(mode) {
+                                "pkg" -> {
+                                    val result=PkgInPlaceEditor(this,source).deleteEntryByName(entry.rawPath,true)
+                                    "Entrée "+entry.rawPath+" retirée de la table du PKG d'origine. Nouvelle table : "+result.newEntryCount+" entrées. Signature et empreintes invalidées."
+                                }
+                                "ffpkg" -> {
+                                    val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
+                                    "Entrée "+entry.rawPath+" retirée du répertoire UFS2. Inode "+result.targetInode+" ; compteur de liens décrémenté. Inode et blocs non libérés."
+                                }
+                                "exfat" -> {
+                                    val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(entry.rawPath)
+                                    "Entrée "+entry.rawPath+" supprimée directement. "+result.entrySetBytes+" octets d'entry-set traités ; clusters libérés : "+result.clustersReclaimed+"."
+                                }
+                                "ffpfs" -> {
+                                    val result=PfsInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
+                                    "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+" ; liens restants "+result.linkCountAfter+". Inode et blocs non libérés."
+                                }
+                                else -> throw IOException("Format non pris en charge pour cette opération")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

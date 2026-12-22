@@ -390,16 +390,27 @@ internal class ExfatPathEditor(
 
         var freeStart=-1L
         var freeRun=0L
-        for(bit in 0 until clusterCount.toInt()) {
-            val free=(allocationBitmap[bit/8].toInt() and (1 shl (bit%8)))==0
-            if(free) {
-                if(freeRun==0L) freeStart=bit.toLong()
-                freeRun++
-                if(freeRun==neededClusters) break
-            } else {
+        for(byteIndex in allocationBitmap.indices) {
+            val remaining=clusterCount-byteIndex.toLong()*8L
+            val validBits=minOf(8L,remaining).toInt()
+            val value=allocationBitmap[byteIndex].toInt() and 0xff
+            if(value==((1 shl validBits)-1)) {
                 freeRun=0L
                 freeStart=-1L
+                continue
             }
+            for(bit in 0 until validBits) {
+                val free=(value and (1 shl bit))==0
+                if(free) {
+                    if(freeRun==0L) freeStart=byteIndex.toLong()*8L+bit
+                    freeRun++
+                    if(freeRun==neededClusters) break
+                } else {
+                    freeRun=0L
+                    freeStart=-1L
+                }
+            }
+            if(freeRun==neededClusters) break
         }
         if(freeRun<neededClusters || freeStart<0L) throw IOException("Aucun espace contigu libre suffisant dans le volume exFAT")
         val firstCluster=freeStart+2L

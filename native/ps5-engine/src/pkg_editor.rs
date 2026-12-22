@@ -196,6 +196,15 @@ mod tests {
     }
 
     #[test]
+    fn resolves_filename_table_offsets() {
+        let (header, mut table) = fixture();
+        table[4..8].copy_from_slice(&1u32.to_be_bytes());
+        let mut index = PkgIndex::parse(&header, &table, 0x3000).unwrap();
+        index.attach_names(b"\0sce_sys/param.sfo\0").unwrap();
+        assert_eq!(index.find_by_name("sce_sys/param.sfo").unwrap().id, 0x1000);
+    }
+
+    #[test]
     fn refuses_different_size_replace() {
         let (header, table) = fixture();
         let index = PkgIndex::parse(&header, &table, 0x3000).unwrap();

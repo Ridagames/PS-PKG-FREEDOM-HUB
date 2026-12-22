@@ -10,6 +10,8 @@ import java.io.IOException
  * Accès SAF en écriture directe à un fichier source sélectionné.
  * Cette primitive ne crée, ne supprime, ne renomme et ne redimensionne jamais la source.
  */
+internal data class SourceRangePatch(val offset: Long, val expected: ByteArray, val replacement: ByteArray)
+
 internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
@@ -39,10 +41,30 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
     }
 
     fun writeSourceRange(offset: Long, expected: ByteArray, replacement: ByteArray) {
-        if (source.isDirectory) throw IOException("La source sélectionnée n'est pas un fichier")
-        if (offset < 0L || expected.isEmpty() || expected.size != replacement.size ||
-            replacement.size > MAX_WRITE_BYTES || offset > Long.MAX_VALUE - replacement.size.toLong()) {
-            throw IOException("Plage d'écriture invalide")
+        writeSourceSegments(listOf(SourceRangePatch(offset, expected, replacement)))
+    }
+
+    /**
+     * Écrit plusieurs segments disjoints dans le même fichier source.
+     * Tous les originaux sont vérifiés avant la première écriture ; en cas d'erreur,
+     * les segments déjà écrits sont restaurés avant de rendre la main.
+     */
+    fun writeSourceSegments(patches: List<SourceRangePatch>) {
+        if (patches.isEmpty()) throw IOException("Aucune plage à écrire")
+        val ordered = patches.sortedBy { it.offset }
+        var total = 0L
+        var previousEnd = -1L
+        for (patch in ordered) {
+            if (patch.offset < 0L || patch.expected.isEmpty() ||
+                patch.expected.size != patch.replacement.size ||
+                patch.replacement.size > MAX_WRITE_BYTES ||
+                patch.offset > Long.MAX_VALUE - patch.replacement.size.toLong()) {
+                throw IOException("Plage d'écriture invalide")
+            }
+            if (previousEnd > patch.offset) throw IOException("Les plages d'écriture se chevauchent")
+            previousEnd = patch.offset + patch.replacement.size
+            total += patch.replacement.size
+            if (total > MAX_TRANSACTION_BYTES) throw IOException("Transaction supérieure à 4 Mio")
         }
 
         val descriptor = resolver.openFileDescriptor(source.uri, "rw")
@@ -50,30 +72,40 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
         descriptor.use { pfd ->
             val fd = pfd.fileDescriptor
             val size = Os.fstat(fd).st_size
-            if (offset > size || expected.size.toLong() > size - offset) {
-                throw IOException("Écriture refusée : la plage dépasse la taille actuelle de la source")
+            val originals = ordered.map { patch ->
+                if (patch.offset > size || patch.expected.size.toLong() > size - patch.offset) {
+                    throw IOException("Écriture refusée : une plage dépasse la taille actuelle de la source")
+                }
+                ByteArray(patch.expected.size).also { readFully(fd, it, patch.offset) }
+                    .also { if (!it.contentEquals(patch.expected)) {
+                        throw IOException("La source a changé depuis son inspection ; aucune écriture effectuée")
+                    } }
             }
 
-            val current = ByteArray(expected.size)
-            readFully(fd, current, offset)
-            if (!current.contentEquals(expected)) {
-                throw IOException("La source a changé depuis son inspection ; aucune écriture effectuée")
-            }
-
+            var written = 0
             try {
-                writeFully(fd, replacement, offset)
+                ordered.forEachIndexed { index, patch ->
+                    writeFully(fd, patch.replacement, patch.offset)
+                    written = index + 1
+                }
                 Os.fsync(fd)
-                val verify = ByteArray(replacement.size)
-                readFully(fd, verify, offset)
-                if (!verify.contentEquals(replacement)) throw IOException("La vérification après écriture a échoué")
+                ordered.forEach { patch ->
+                    val verify = ByteArray(patch.replacement.size)
+                    readFully(fd, verify, patch.offset)
+                    if (!verify.contentEquals(patch.replacement)) {
+                        throw IOException("La vérification après écriture a échoué")
+                    }
+                }
             } catch (failure: Exception) {
                 try {
-                    writeFully(fd, expected, offset)
+                    for (index in written - 1 downTo 0) {
+                        writeFully(fd, originals[index], ordered[index].offset)
+                    }
                     Os.fsync(fd)
                 } catch (restoreFailure: Exception) {
                     throw IOException("Échec d'écriture et restauration impossible : source à vérifier immédiatement", restoreFailure)
                 }
-                throw IOException("Écriture annulée ; les octets d'origine ont été restaurés", failure)
+                throw IOException("Transaction annulée ; les octets d'origine ont été restaurés", failure)
             }
         }
     }
@@ -96,5 +128,5 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
         }
     }
 
-    private companion object { const val MAX_WRITE_BYTES = 4 * 1024 * 1024 }
+    private companion object { const val MAX_WRITE_BYTES = 4 * 1024 * 1024; const val MAX_TRANSACTION_BYTES = 4L * 1024 * 1024 }
 }

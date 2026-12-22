@@ -4162,9 +4162,11 @@ jobs:
                               val result=PkgInPlaceEditor(this,source).replaceEntryByName(path,replacement,true)
                               "Entrée "+path+" modifiée dans le PKG d'origine. Signature et empreintes invalidées, non recalculées. "+result.length+" octets."
                           }
-                      } else if(mode=="ffpkg") runDirectEditorTask("REMPLACEMENT FFPKG") {
-                          val result=FfpkgInPlaceEditor(this,source).replaceFileByPath(path,replacement)
-                          "Fichier "+path+" modifié directement. Inode "+result.inodeNumber+" ; "+result.segmentCount+" segments."
+                      } else if(mode=="ffpkg") showStyledChoices("FFPKG : HASHES / MANIFESTES EXTERNES À VÉRIFIER",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
+                          if(selected==1) runDirectEditorTask("REMPLACEMENT FFPKG") {
+                              val result=FfpkgInPlaceEditor(this,source).replaceFileByPath(path,replacement)
+                              "Fichier "+path+" modifié directement dans la source. Inode "+result.inodeNumber+" ; "+result.segmentCount+" segments. Les éventuels hashes ou manifestes externes ne sont pas recalculés."
+                          }
                       }
                       else if(mode=="exfat") runDirectEditorTask("REMPLACEMENT exFAT") {
                           val result=ExfatPathEditor(this,source).replacePath(path,replacement)

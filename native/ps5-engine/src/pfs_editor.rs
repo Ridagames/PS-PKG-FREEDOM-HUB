@@ -59,3 +59,68 @@ impl PfsSuperblock {
  #[test]fn rejects_bad_magic(){let mut b=fixture();b[8]=0;assert_eq!(PfsSuperblock::parse(&b),Err(PfsError::InvalidMagic));}
  #[test]fn refuses_unimplemented_structural_edits(){let p=PfsSuperblock::parse(&fixture()).unwrap();assert!(p.plan_add(10).is_err());assert!(p.plan_delete(1).is_err());}
 }
+
+
+pub const PFS_INODE32_SIZE: usize = 0xA8;
+pub const PFS_DIRECT_BLOCKS: usize = 12;
+pub const PFS_INDIRECT_BLOCKS: usize = 5;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PfsInode32 {
+    pub mode: u16,
+    pub link_count: u16,
+    pub flags: u32,
+    pub size: u64,
+    pub compressed_size: u64,
+    pub block_count: u32,
+    pub direct_blocks: [u32; PFS_DIRECT_BLOCKS],
+    pub indirect_blocks: [u32; PFS_INDIRECT_BLOCKS],
+}
+impl PfsInode32 {
+    pub fn parse(bytes: &[u8]) -> Result<Self, PfsError> {
+        if bytes.len() < PFS_INODE32_SIZE { return Err(PfsError::TruncatedHeader); }
+        let u16at = |o:usize| u16::from_le_bytes(bytes[o..o+2].try_into().unwrap());
+        let u32at = |o:usize| u32::from_le_bytes(bytes[o..o+4].try_into().unwrap());
+        let u64at = |o:usize| u64::from_le_bytes(bytes[o..o+8].try_into().unwrap());
+        let mut direct_blocks=[0u32;PFS_DIRECT_BLOCKS];
+        let mut indirect_blocks=[0u32;PFS_INDIRECT_BLOCKS];
+        for (i,v) in direct_blocks.iter_mut().enumerate(){*v=u32at(0x64+i*4);}
+        for (i,v) in indirect_blocks.iter_mut().enumerate(){*v=u32at(0x94+i*4);}
+        Ok(Self{mode:u16at(0),link_count:u16at(2),flags:u32at(4),size:u64at(8),
+            compressed_size:u64at(0x10),block_count:u32at(0x60),direct_blocks,indirect_blocks})
+    }
+    pub fn is_directory(&self)->bool{self.mode&0x4000!=0}
+    pub fn is_file(&self)->bool{self.mode&0x8000!=0}
+    pub fn is_compressed(&self)->bool{self.flags&1!=0}
+}
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct PfsDirent { pub inode:u32,pub kind:u32,pub name:String,pub record_size:u32 }
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub enum PfsDirectoryError { Truncated,InvalidRecordSize,InvalidName,InodeOutOfRange(u32),UnsupportedType(u32) }
+impl fmt::Display for PfsDirectoryError {
+    fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{match self{
+        Self::Truncated=>write!(f,"PFS directory entry truncated"),Self::InvalidRecordSize=>write!(f,"Invalid PFS directory record size"),
+        Self::InvalidName=>write!(f,"Invalid PFS directory name"),Self::InodeOutOfRange(i)=>write!(f,"PFS inode index out of range: {i}"),
+        Self::UnsupportedType(t)=>write!(f,"Unsupported PFS directory entry type: {t}")
+    }}
+}
+impl PfsDirent {
+    pub fn parse_all(bytes:&[u8],inode_count:u64)->Result<Vec<Self>,PfsDirectoryError>{
+        let mut result=Vec::new();let mut offset=0usize;
+        while offset<bytes.len(){
+            if bytes.len()-offset<16{return Err(PfsDirectoryError::Truncated)}
+            let u32at=|o:usize|u32::from_le_bytes(bytes[o..o+4].try_into().unwrap());
+            let inode=u32at(offset);let kind=u32at(offset+4);let name_len=u32at(offset+8) as usize;let record_size=u32at(offset+12);
+            let min_size=16usize.checked_add(name_len).and_then(|v|v.checked_add(1)).ok_or(PfsDirectoryError::InvalidRecordSize)?;
+            if record_size<min_size as u32||record_size%8!=0||record_size as usize>bytes.len()-offset{return Err(PfsDirectoryError::InvalidRecordSize)}
+            if inode as u64>=inode_count{return Err(PfsDirectoryError::InodeOutOfRange(inode))}
+            if !matches!(kind,2|3|4|5){return Err(PfsDirectoryError::UnsupportedType(kind))}
+            let name_bytes=&bytes[offset+16..offset+16+name_len];
+            if bytes[offset+16+name_len]!=0||name_bytes.contains(&0){return Err(PfsDirectoryError::InvalidName)}
+            let name=std::str::from_utf8(name_bytes).map_err(|_|PfsDirectoryError::InvalidName)?.to_string();
+            result.push(Self{inode,kind,name,record_size});offset+=record_size as usize;
+        }
+        Ok(result)
+    }
+}

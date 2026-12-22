@@ -4182,7 +4182,7 @@ jobs:
                               showStyledChoices("exFAT : DÉSACTIVER L'ENTRY-SET",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
                                   if(selected==1) runDirectEditorTask("SUPPRESSION exFAT") {
                                       val result=ExfatPathEditor(this,source).deletePath(path)
-                                      "Entry-set de "+path+" désactivé directement dans le volume. "+result.entrySetBytes+" octets modifiés. Les clusters restent alloués ; aucun espace n'est récupéré."
+                                      "Entrée "+path+" supprimée directement dans le volume. "+result.entrySetBytes+" octets d'entry-set traités ; clusters de données et entrées FAT/bitmap libérés dans la même transaction."
                                   }
                               }
                           }

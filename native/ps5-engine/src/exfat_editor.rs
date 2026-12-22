@@ -108,13 +108,20 @@ impl ExfatFileEntry {
             return Err(ExfatError::InvalidUtf16Name);
         }
         let mut units = Vec::with_capacity(name_length);
+        let mut name_entry_count = 0usize;
         for index in 1..=secondary_count as usize {
             let item = &set[index * ENTRY_SIZE..(index + 1) * ENTRY_SIZE];
             match item[0] {
                 NAME_ENTRY => {
+                    name_entry_count += 1;
                     for pair in item[2..].chunks_exact(2) {
-                        if units.len() == name_length { break; }
-                        units.push(u16::from_le_bytes([pair[0], pair[1]]));
+                        let unit = u16::from_le_bytes([pair[0], pair[1]]);
+                        if units.len() < name_length {
+                            units.push(unit);
+                        } else if unit != 0 {
+                            // Unused filename slots in the final name entry must be zero.
+                            return Err(ExfatError::InvalidUtf16Name);
+                        }
                     }
                 }
                 kind if kind & 0xC0 == 0xC0 && kind & 0x20 != 0 => {
@@ -123,7 +130,8 @@ impl ExfatFileEntry {
                 kind => return Err(ExfatError::InvalidSecondaryType { index, kind }),
             }
         }
-        if units.len() != name_length {
+        let expected_name_entries = (name_length + 14) / 15;
+        if units.len() != name_length || name_entry_count != expected_name_entries {
             return Err(ExfatError::InvalidUtf16Name);
         }
         let name = String::from_utf16(&units).map_err(|_| ExfatError::InvalidUtf16Name)?;
@@ -253,6 +261,24 @@ mod tests {
             ExfatFileEntry::parse(&set),
             Err(ExfatError::InvalidStreamFlags(0))
         ));
+    }
+
+    #[test]
+    fn rejects_nonzero_padding_after_filename_length() {
+        let mut set = vec![0u8; 3 * ENTRY_SIZE];
+        set[0] = FILE_ENTRY;
+        set[1] = 2;
+        set[ENTRY_SIZE] = STREAM_ENTRY;
+        set[ENTRY_SIZE + 1] = 0x01;
+        set[ENTRY_SIZE + 3] = 1;
+        set[ENTRY_SIZE + 24..ENTRY_SIZE + 32].copy_from_slice(&1u64.to_le_bytes());
+        set[2 * ENTRY_SIZE] = NAME_ENTRY;
+        set[2 * ENTRY_SIZE + 2..2 * ENTRY_SIZE + 4]
+            .copy_from_slice(&(b'X' as u16).to_le_bytes());
+        set[2 * ENTRY_SIZE + 4..2 * ENTRY_SIZE + 6]
+            .copy_from_slice(&(b'Y' as u16).to_le_bytes());
+        ExfatFileEntry::refresh_checksum(&mut set).unwrap();
+        assert_eq!(ExfatFileEntry::parse(&set), Err(ExfatError::InvalidUtf16Name));
     }
 
     #[test]

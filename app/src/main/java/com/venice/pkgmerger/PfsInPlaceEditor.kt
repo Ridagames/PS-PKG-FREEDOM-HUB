@@ -117,7 +117,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val entries = JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
         for (i in 0 until entries.length()) {
             val entry = entries.getJSONObject(i)
-            if ((if (g.caseInsensitive) entry.optString("name").equals(name, ignoreCase = true) else entry.optString("name") == name) && entry.optInt("type") in 2..3) {
+            if (if (g.caseInsensitive) entry.optString("name").equals(name, ignoreCase = true) else entry.optString("name") == name) {
                 return entry.getLong("inode")
             }
         }

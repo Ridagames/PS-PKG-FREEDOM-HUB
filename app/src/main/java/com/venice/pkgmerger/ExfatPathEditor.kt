@@ -170,12 +170,46 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             val targetFirst=item.getLong("firstCluster")
             val targetLength=item.getLong("dataLength")
             val targetNoFatChain=item.optBoolean("noFatChain")
-            if(targetLength>0L) {
-                val targetClusters=volume.fileClusters(targetFirst,targetLength,targetNoFatChain)
+            val targetClusters=if(targetLength>0L) volume.fileClusters(targetFirst,targetLength,targetNoFatChain) else emptyList()
+            for(cluster in targetClusters) {
+                val bit=(cluster-2L).toInt()
+                val allocated=(allocationBitmap[bit/8].toInt() and (1 shl (bit%8)))!=0
+                if(!allocated) throw IOException("Le bitmap exFAT indique qu'un cluster du fichier est déjà libre : $cluster")
+            }
+            val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
+            val parentClusters=volume.fileClusters(directoryFirst,directory.size.toLong(),directoryNoFatChain).toHashSet()
+            if(targetClusters.any { it in bitmapClusters || it in parentClusters }) {
+                throw IOException("Suppression refusée : les clusters du fichier chevauchent des métadonnées exFAT")
+            }
+            val reclaimPatches=ArrayList<SourceRangePatch>()
+            // Clear allocation bits, grouping all released clusters that share one bitmap byte.
+            val bitmapByteIndexes=targetClusters.map { ((it-2L)/8L).toInt() }.distinct().sorted()
+            for(byteIndex in bitmapByteIndexes) {
+                val mask=targetClusters.filter { ((it-2L)/8L).toInt()==byteIndex }
+                    .fold(0) { value, cluster -> value or (1 shl (((cluster-2L)%8L).toInt())) }
+                val expectedByte=allocationBitmap[byteIndex]
+                val replacementByte=(expectedByte.toInt() and mask.inv()).toByte()
+                val bitmapSegments=volume.mapRange(bitmapFirst,bitmapLength,false,byteIndex.toLong(),1L)
+                if(bitmapSegments.size!=1 || bitmapSegments[0].length!=1) {
+                    throw IOException("Cartographie du bitmap exFAT incohérente")
+                }
+                val physical=bitmapSegments[0].sourceOffset
+                reclaimPatches+=SourceRangePatch(physical,byteArrayOf(expectedByte),byteArrayOf(replacementByte))
+            }
+            // FAT chains are cleared only for files whose NoFatChain flag is not set.
+            if(!targetNoFatChain) {
                 for(cluster in targetClusters) {
-                    val bit=(cluster-2L).toInt()
-                    val allocated=(allocationBitmap[bit/8].toInt() and (1 shl (bit%8)))!=0
-                    if(!allocated) throw IOException("Le bitmap exFAT indique qu'un cluster du fichier est déjà libre : $cluster")
+                    val fatAt=Math.multiplyExact(cluster,4L)
+                    if(fatAt<0L || fatAt+4L>fat.size.toLong()) throw IOException("Entrée FAT exFAT hors limites")
+                    val expectedFat=fat.copyOfRange(fatAt.toInt(),fatAt.toInt()+4)
+                    val value=u32(fat,fatAt.toInt())
+                    if(value>=0xfffffff8L || value==0xfffffff7L || value<2L || value>=clusterCount+2L) {
+                        throw IOException("Chaîne FAT exFAT incohérente pendant la libération")
+                    }
+                    reclaimPatches+=SourceRangePatch(
+                        Math.addExact(partitionOffset,Math.addExact(Math.multiplyExact(fatOffset,sectorSize),fatAt)),
+                        expectedFat,ByteArray(4)
+                    )
                 }
             }
             if(isDirectory) {
@@ -214,8 +248,8 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 covered+=segment.length
             }
             if(covered!=setLength) throw IOException("Cartographie de l'entry-set exFAT incomplète")
-            source.writeSourceSegments(patches)
-            return DeleteResult(internalPath,setLength,false)
+            source.writeSourceSegments(patches+reclaimPatches)
+            return DeleteResult(internalPath,setLength,true)
         }
         throw IOException("Chemin exFAT non résolu")
     }

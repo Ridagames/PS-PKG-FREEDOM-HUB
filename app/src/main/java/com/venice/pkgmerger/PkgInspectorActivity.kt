@@ -45,7 +45,7 @@ import javax.crypto.spec.SecretKeySpec
 import org.xmlpull.v1.XmlPullParser
 import java.util.concurrent.Executors
 
-/** Explorateur en lecture seule : l'index du package est parcouru sans extraction complète. */
+/** Explorateur de packages avec extraction sélective et opérations d'édition directe sur la source. */
 class PkgInspectorActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var metadata: TextView
@@ -702,6 +702,7 @@ class PkgInspectorActivity : Activity() {
         if(ext !in setOf("pkg","fpkg","exfat","ffpkg","ffpfs")) {
             inspectionGeneration++
             selectedUri=null
+            selectedForBatch.clear()
             inspection=null
             treeEntries=emptyList()
             childrenByParent=emptyMap()

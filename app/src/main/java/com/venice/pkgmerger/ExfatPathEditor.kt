@@ -177,16 +177,20 @@ internal class ExfatPathEditor(
     private fun markVolumeDirty(mainBoot:ByteArray,sectorSize:Long):DirtyVolumeState {
         val backupOffset=try { Math.addExact(partitionOffset,Math.multiplyExact(12L,sectorSize)) }
             catch(_:ArithmeticException) { throw IOException("Offset du boot exFAT de secours débordant") }
+        val verifiedMain=source.readSourceRange(partitionOffset,512)
+        if(!verifiedMain.contentEquals(mainBoot)) {
+            throw IOException("Le boot sector exFAT principal a changé depuis son inspection")
+        }
         val backupBoot=source.readSourceRange(backupOffset,512)
         if(backupBoot.size<512 || !backupBoot.copyOfRange(3,11).contentEquals("EXFAT   ".toByteArray()) ||
             backupBoot[510]!=0x55.toByte() || backupBoot[511]!=0xAA.toByte()) {
             throw IOException("Boot sector exFAT de secours absent ou invalide ; écriture refusée")
         }
-        if(!mainBoot.copyOfRange(64,100).contentEquals(backupBoot.copyOfRange(64,100)) ||
-            !mainBoot.copyOfRange(104,112).contentEquals(backupBoot.copyOfRange(104,112))) {
+        if(!verifiedMain.copyOfRange(64,100).contentEquals(backupBoot.copyOfRange(64,100)) ||
+            !verifiedMain.copyOfRange(104,112).contentEquals(backupBoot.copyOfRange(104,112))) {
             throw IOException("Les géométries des boot sectors exFAT principal et de secours divergent")
         }
-        val mainFlags=u16(mainBoot,106)
+        val mainFlags=u16(verifiedMain,106)
         val backupFlags=u16(backupBoot,106)
         // Single-FAT volumes must select FAT 0. Refuse dirty, media-failure or reserved flags.
         if(mainFlags!=0 || backupFlags!=0) {
@@ -196,12 +200,12 @@ internal class ExfatPathEditor(
         val backupDirty=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((backupFlags or 0x0002).toShort()).array()
         val mainOffset=partitionOffset
         source.writeSourceSegments(listOf(
-            SourceRangePatch(Math.addExact(mainOffset,106L),mainBoot.copyOfRange(106,108),mainDirty),
+            SourceRangePatch(Math.addExact(mainOffset,106L),verifiedMain.copyOfRange(106,108),mainDirty),
             SourceRangePatch(Math.addExact(backupOffset,106L),backupBoot.copyOfRange(106,108),backupDirty)
         ))
         return DirtyVolumeState(
             mainOffset,backupOffset,mainDirty,backupDirty,
-            byteArrayOf(mainBoot[112]),byteArrayOf(backupBoot[112])
+            byteArrayOf(verifiedMain[112]),byteArrayOf(backupBoot[112])
         )
     }
 

@@ -28,7 +28,7 @@ internal object EditorFormatSupport {
             )
             "ffpkg" -> listOf(
                 Capability(Operation.INSPECT, true, "Image UFS2 brute ; superbloc recherché aux offsets standards"),
-                Capability(Operation.REPLACE, true, "Par inode connu, blocs directs uniquement, taille identique, 4 Mio maximum ; superbloc et inode revérifiés dans la transaction"),
+                Capability(Operation.REPLACE, true, "Par inode connu, blocs directs et indirects simple/double/triple validés, taille identique, 4 Mio maximum ; blocs de pointeurs et données contrôlés contre les alias, superbloc et inode revérifiés dans la transaction"),
                 Capability(Operation.ADD, false, "Allocation UFS2 et groupes de cylindres non implémentés"),
                 Capability(Operation.DELETE, true, "Fichiers réguliers : entrée retirée du répertoire et compteur de liens décrémenté ; inode et blocs non libérés, dossiers refusés")
             )

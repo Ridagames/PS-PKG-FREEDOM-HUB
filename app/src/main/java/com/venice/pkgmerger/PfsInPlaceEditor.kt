@@ -25,7 +25,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     )
     private data class Inode(
         val number: Long, val mode: Int, val flags: Long, val size: Long,
-        val blockCount: Long, val direct: LongArray
+        val compressedSize: Long, val blockCount: Long, val direct: LongArray
     )
 
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
@@ -87,12 +87,12 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val direct = LongArray(DIRECT_COUNT) { i -> b.getInt(0x64 + i * 4).toLong() and 0xffffffffL }
         return Inode(number, b.getShort(0).toInt() and 0xffff, b.getInt(4).toLong() and 0xffffffffL,
-            b.getLong(8), b.getInt(0x60).toLong() and 0xffffffffL, direct)
+            b.getLong(8), b.getLong(16), b.getInt(0x60).toLong() and 0xffffffffL, direct)
     }
 
     private fun readInodeData(g: Geometry, inode: Inode): ByteArray {
         if (inode.size <= 0 || inode.size > MAX_DIRECTORY_BYTES) throw IOException("Données de répertoire PFS vides ou trop volumineuses")
-        if ((inode.flags and COMPRESSED_FLAG) != 0L) throw IOException("Répertoire PFS compressé non pris en charge")
+        if ((inode.flags and COMPRESSED_FLAG) != 0L || inode.compressedSize != inode.size) throw IOException("Répertoire PFS compressé ou de taille stockée différente non pris en charge")
         val count = (inode.size + g.blockSize - 1) / g.blockSize
         if (count > DIRECT_COUNT || inode.blockCount < count) throw IOException("Répertoire PFS utilisant des blocs indirects ou incomplets")
         val out = ByteArray(inode.size.toInt())
@@ -124,7 +124,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
 
     private fun replaceInode(g: Geometry, inode: Inode, replacementUri: Uri): ReplaceResult {
         if (inode.size > MAX_EDIT_BYTES || inode.size <= 0) throw IOException("Fichier PFS hors limite de 4 Mio")
-        if ((inode.flags and COMPRESSED_FLAG) != 0L) throw IOException("Fichier PFS compressé : remplacement refusé")
+        if ((inode.flags and COMPRESSED_FLAG) != 0L || inode.compressedSize != inode.size) throw IOException("Fichier PFS compressé ou de taille stockée différente : remplacement refusé")
         val count = (inode.size + g.blockSize - 1) / g.blockSize
         if (count > DIRECT_COUNT || inode.blockCount < count) throw IOException("Fichier PFS utilisant des blocs indirects")
         val replacement = readReplacement(replacementUri)

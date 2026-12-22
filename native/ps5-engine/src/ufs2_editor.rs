@@ -233,6 +233,7 @@ impl Ufs2Dirent{
    if bytes.len()-offset<8{return Err(Ufs2DirError::Truncated)}
    let ino=u32::from_le_bytes(bytes[offset..offset+4].try_into().unwrap());
    let reclen=u16::from_le_bytes(bytes[offset+4..offset+6].try_into().unwrap());
+   if ino==0&&reclen==0&&bytes[offset..].iter().all(|b|*b==0){break}
    let kind=bytes[offset+6];let namelen=bytes[offset+7] as usize;
    if reclen<8||reclen%4!=0||reclen as usize>bytes.len()-offset||8+namelen+1>reclen as usize{return Err(Ufs2DirError::InvalidRecord)}
    if ino==0{offset+=reclen as usize;continue}

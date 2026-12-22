@@ -95,7 +95,17 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 val count = directory[offset + 1].toInt() and 0xff
                 val length = (count + 1) * 32
                 if (offset < 0 || offset > directory.size - length) throw IOException("Entry-set exFAT hors limites")
-                return direct.replaceFile(directory.copyOfRange(offset, offset + length), partitionOffset, replacementUri)
+                val dirtyState=markVolumeDirty(boot,sectorSize)
+                val result=try {
+                    direct.replaceFile(directory.copyOfRange(offset, offset + length), partitionOffset, replacementUri)
+                } catch(failure:Exception) {
+                    throw IOException("Échec du remplacement ; le volume exFAT reste marqué comme modifié pour contrôle.",failure)
+                }
+                try { clearVolumeDirty(dirtyState,null) }
+                catch(failure:Exception) {
+                    throw IOException("Remplacement effectué, mais le bit VolumeDirty du volume exFAT n'a pas pu être effacé.",failure)
+                }
+                return result
             }
             if ((item.optInt("attributes") and 0x10) == 0) throw IOException("Un composant du chemin n'est pas un dossier")
             val first = item.getLong("firstCluster")
@@ -363,8 +373,26 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 covered+=segment.length
             }
             if(covered!=setLength) throw IOException("Cartographie de l'entry-set exFAT incomplète")
-            source.writeSourceSegments(patches+reclaimPatches)
-            return DeleteResult(internalPath,setLength,true)
+            val dirtyState=markVolumeDirty(boot,sectorSize)
+            try {
+                source.writeSourceSegments(patches+reclaimPatches)
+            } catch(failure:Exception) {
+                throw IOException("Échec de suppression ; le volume exFAT reste marqué comme modifié pour contrôle.",failure)
+            }
+            var allocatedClusters=0L
+            for(index in allocationBitmap.indices) {
+                var value=allocationBitmap[index].toInt() and 0xff
+                val remaining=clusterCount-index.toLong()*8L
+                if(remaining<8L) value=value and ((1 shl remaining.toInt())-1)
+                allocatedClusters+=Integer.bitCount(value).toLong()
+            }
+            val newAllocated=(allocatedClusters-targetClusters.size.toLong()).coerceAtLeast(0L)
+            val newPercent=((newAllocated*100L+clusterCount/2L)/clusterCount).toInt().coerceIn(0,100)
+            try { clearVolumeDirty(dirtyState,newPercent) }
+            catch(failure:Exception) {
+                throw IOException("Suppression effectuée, mais le volume exFAT reste marqué comme modifié ; une vérification du volume est nécessaire.",failure)
+            }
+            return DeleteResult(internalPath,setLength,targetClusters.isNotEmpty())
         }
         throw IOException("Chemin exFAT non résolu")
     }

@@ -14,6 +14,7 @@ pub mod pkg_editor;
 pub mod exfat_editor;
 pub mod exfat_volume;
 pub mod ufs2_editor;
+pub mod pfs_editor;
 
 static ACTIVE_JOB: OnceLock<Mutex<Option<(Jobs, u64)>>> = OnceLock::new();
 

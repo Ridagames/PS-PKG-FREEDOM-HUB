@@ -174,7 +174,7 @@ impl ExfatAllocationBitmap {
   assert_eq!(bitmap.find_free_run(3,2).unwrap(),4);
  }
  #[test]fn wraps_exfat_free_run_search_to_beginning(){
-  let bitmap=ExfatAllocationBitmap::parse(16,&[0b0000_0011,0]).unwrap();
+  let bitmap=ExfatAllocationBitmap::parse(16,&[0b0000_0011,0b0011_0000]).unwrap();
   assert_eq!(bitmap.find_free_run(3,14).unwrap(),4);
  }
  #[test]fn rejects_bitmap_cluster_outside_volume(){

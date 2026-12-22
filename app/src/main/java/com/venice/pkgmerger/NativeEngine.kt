@@ -26,6 +26,8 @@ internal object NativeEngine {
     /** Calcule les plages physiques d’un remplacement exFAT à taille identique. */
     external fun planExfatReplace(boot: ByteArray, entrySet: ByteArray, fat: ByteArray, partitionOffset: Long, sourceSize: Long, logicalOffset: Long, replacementLength: Long): String
 
+    external fun parseExfatDirectory(bytes: ByteArray): String
+
     external fun parseUfs2Superblock(bytes: ByteArray, imageOffset: Long, superblockOffset: Long): String
 
     external fun parsePfsSuperblock(bytes: ByteArray): String

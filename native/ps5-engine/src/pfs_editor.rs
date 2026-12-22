@@ -37,7 +37,10 @@ impl PfsSuperblock {
   if block_size<4096||block_size>32*1024*1024||!block_size.is_power_of_two(){return Err(PfsError::InvalidBlockSize)}
   let block_count=u64at(0x28);let inode_count=u64at(0x30);let data_block_count=u64at(0x38);
   let inode_block_count=u64at(0x40);let superroot_inode=u64at(0x48);
-  if block_count==0||inode_count==0||inode_block_count==0||superroot_inode>=inode_count{return Err(PfsError::InvalidGeometry)}
+  let inodes_per_block=(block_size as u64)/(PFS_INODE32_SIZE as u64);
+  let required_inode_blocks=inode_count.checked_add(inodes_per_block.saturating_sub(1)).ok_or(PfsError::InvalidGeometry)?/inodes_per_block;
+  if block_count==0||inode_count==0||data_block_count==0||inode_block_count==0||superroot_inode>=inode_count||
+     inodes_per_block==0||required_inode_blocks>inode_block_count{return Err(PfsError::InvalidGeometry)}
   Ok(Self{version,id:[u32at(0x10),u32at(0x14)],fmode:bytes[0x18],clean:bytes[0x19],read_only:bytes[0x1a],mode:u16at(0x1c),block_size,backup_count:u32at(0x24),block_count,inode_count,data_block_count,inode_block_count,superroot_inode})
  }
  pub fn is_signed(&self)->bool{self.mode&MODE_SIGNED!=0}

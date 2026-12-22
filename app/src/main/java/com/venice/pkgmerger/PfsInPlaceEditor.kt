@@ -121,6 +121,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val parentMap=mapInodeRange(geometry,parent,0L,directoryBytes.size.toLong())
         val patches=ArrayList<SourceRangePatch>()
         val parentPhysicalRanges=ArrayList<Pair<Long,Long>>()
+        val parentPointerRanges=parentMap.pointerGuards.map { it.offset to (it.offset+it.expected.size) }
         var covered=0L
         for(segment in parentMap.segments) {
             if(segment.logicalOffset!=covered || segment.length<=0 ||
@@ -142,14 +143,16 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             else mapInodeRange(geometry,target,0L,target.size)
         for(segment in targetMap.segments) {
             val end=segment.sourceOffset+segment.length
-            if(parentPhysicalRanges.any { segment.sourceOffset<it.second && end>it.first }) {
-                throw IOException("Les blocs du fichier PFS chevauchent son répertoire parent")
+            if(parentPhysicalRanges.any { segment.sourceOffset<it.second && end>it.first } ||
+                parentPointerRanges.any { segment.sourceOffset<it.second && end>it.first }) {
+                throw IOException("Les blocs du fichier PFS chevauchent les données ou pointeurs du répertoire parent")
             }
         }
         for(guard in targetMap.pointerGuards) {
             val end=guard.offset+guard.expected.size
-            if(parentPhysicalRanges.any { guard.offset<it.second && end>it.first }) {
-                throw IOException("Le bloc indirect du fichier PFS chevauche son répertoire parent")
+            if(parentPhysicalRanges.any { guard.offset<it.second && end>it.first } ||
+                parentPointerRanges.any { guard.offset<it.second && end>it.first }) {
+                throw IOException("Le bloc indirect du fichier PFS chevauche les données ou pointeurs du répertoire parent")
             }
         }
         patches+=parentMap.pointerGuards
@@ -258,6 +261,10 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             throw IOException("Nombre de blocs PFS incomplet ou au-delà du niveau indirect pris en charge")
         }
         val usesIndirect=requiredBlocks>DIRECT_COUNT
+        val allowedBlockCount=requiredBlocks+(if(usesIndirect) 1L else 0L)
+        if(inode.blockCount<requiredBlocks || inode.blockCount>allowedBlockCount) {
+            throw IOException("Compteur de blocs PFS incompatible avec la cartographie simple prise en charge")
+        }
         if(usesIndirect && inode.indirect[0] in setOf(0L,0xFFFF_FFFFL)) {
             throw IOException("Pointeur single-indirect PFS absent")
         }

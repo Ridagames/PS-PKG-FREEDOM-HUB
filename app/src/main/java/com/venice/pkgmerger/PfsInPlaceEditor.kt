@@ -125,6 +125,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         if (g.filesystemReadOnly) throw IOException("Cette image PFS est marquée en lecture seule ; écriture refusée")
         if (inode.size > MAX_EDIT_BYTES || inode.size <= 0) throw IOException("Fichier PFS hors limite de 4 Mio")
         if ((inode.flags and COMPRESSED_FLAG) != 0L) throw IOException("Fichier PFS compressé : remplacement refusé")
+        if ((inode.flags and READ_ONLY_FLAG) != 0L) throw IOException("Ce fichier PFS est marqué en lecture seule")
         val count = (inode.size + g.blockSize - 1) / g.blockSize
         if (count > DIRECT_COUNT || inode.blockCount < count) throw IOException("Fichier PFS utilisant des blocs indirects")
         val replacement = readReplacement(replacementUri)
@@ -167,6 +168,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         const val INODE_SIZE = 0xA8
         const val DIRECT_COUNT = 12
         const val COMPRESSED_FLAG = 1L
+        const val READ_ONLY_FLAG = 1L shl 4
         const val MAX_DIRECTORY_BYTES = 4 * 1024 * 1024
         const val MAX_EDIT_BYTES = 4 * 1024 * 1024
     }

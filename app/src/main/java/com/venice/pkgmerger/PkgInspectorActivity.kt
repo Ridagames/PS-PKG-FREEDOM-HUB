@@ -718,7 +718,7 @@ class PkgInspectorActivity : Activity() {
             onLanguage={ chooseInspectorLanguage() },
             onUpdates={ checkInspectorUpdates() },
             onBug={ showInspectorBugReportDialog() },
-            onAbout={ openMainHub("open_about") }
+            onAbout={ showStyledText("À PROPOS","PS PKG Freedom Hub v${BuildConfig.VERSION_NAME}\nPkg Inspector — inspection, extraction sélective et édition directe dans la source sélectionnée.",false) }
         )
     }
     private fun checkInspectorUpdates() {

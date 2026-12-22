@@ -188,6 +188,13 @@ mod tests {
     }
 
     #[test]
+    fn refuses_direct_overwrite_of_digest_metadata() {
+        let (header, table) = fixture();
+        let index = PkgIndex::parse(&header, &table, 0x3000).unwrap();
+        assert!(matches!(index.plan_same_size_replace(0x1, 0), Err(PkgEditError::ProtectedMetadataEntry(0x1))));
+    }
+
+    #[test]
     fn refuses_add_and_delete_until_structural_metadata_is_supported() {
         let (header, table) = fixture();
         let index = PkgIndex::parse(&header, &table, 0x3000).unwrap();

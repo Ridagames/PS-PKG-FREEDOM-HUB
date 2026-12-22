@@ -183,6 +183,14 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         return null
     }
 
+
+    private inner class Volume(
+        private val sectorSize: Long,
+        private val clusterSize: Long,
+        private val heapOffset: Long,
+        private val clusterCount: Long,
+        private val fat: ByteArray
+    ) {
         data class PhysicalSegment(val sourceOffset:Long,val length:Int,val logicalOffset:Int)
 
         fun mapRange(first:Long,length:Long,noFatChain:Boolean,logicalOffset:Long,rangeLength:Long):List<PhysicalSegment> {
@@ -241,13 +249,6 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             return result
         }
 
-    private inner class Volume(
-        private val sectorSize: Long,
-        private val clusterSize: Long,
-        private val heapOffset: Long,
-        private val clusterCount: Long,
-        private val fat: ByteArray
-    ) {
         fun readDirectory(first: Long, length: Long = 0L, noFatChain: Boolean = false): ByteArray {
             val needed = try {
                 if (length > 0) Math.addExact(length, clusterSize - 1) / clusterSize

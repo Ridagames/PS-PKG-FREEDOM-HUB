@@ -153,6 +153,6 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         const val ENTRY_SIZE = 32
         const val MAX_METADATA_BYTES = 4 * 1024 * 1024
         const val MAX_ENTRY_COUNT = 1_000_000
-        const val MAX_WRITE_BYTES = 4 * 1024 * 1024
+        const val MAX_WRITE_BYTES = 32 * 1024 * 1024
     }
 }

@@ -702,6 +702,9 @@ class PkgInspectorActivity : Activity() {
         tree.removeAllViews()
         worker.execute {
             val result=DumpForgeInspector.inspectFile(this,uri,sourceExt)
+            val otherFormatInfo=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs")) {
+                try { OtherFormatInspector(this,uri).inspect(sourceExt) } catch (_:Exception) { null }
+            } else null
             val index=result?.let { buildTreeIndex(it) }
             val classification=if(result!=null) classifyPackage(uri,sourceExt) else ""
             runOnUiThread {
@@ -710,8 +713,14 @@ class PkgInspectorActivity : Activity() {
                     inspection=null
                     treeEntries=emptyList()
                     childrenByParent=emptyMap()
-                    metadata.text=styledInfo("INSPECTION IMPOSSIBLE\nPackage chiffré, illisible ou non pris en charge.")
                     tree.removeAllViews()
+                    if(otherFormatInfo!=null) {
+                        treeStatus.text="IMAGE RECONNUE • EN-TÊTE VALIDÉ • ARBORESCENCE NON INDEXÉE"
+                        metadata.text=styledInfo("FORMAT : "+sourceExt.uppercase(Locale.ROOT)+"\nEN-TÊTE NATIF VALIDÉ\n"+otherFormatInfo.toString(2)+"\n\nL'éditeur direct reste disponible. Cette vue ne prétend pas afficher tous les fichiers internes.")
+                    } else {
+                        treeStatus.text="INSPECTION IMPOSSIBLE"
+                        metadata.text=styledInfo("Package chiffré, illisible ou non pris en charge.")
+                    }
                     return@runOnUiThread
                 }
                 inspection=result

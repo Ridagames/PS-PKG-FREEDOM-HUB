@@ -288,7 +288,7 @@ impl Ufs2Superblock {
 }
 
 #[derive(Debug,Clone,PartialEq,Eq)]
-pub struct Ufs2Dirent { pub inode:u32,pub kind:u8,pub name:String,pub record_length:u16 }
+pub struct Ufs2Dirent { pub inode:u32,pub kind:u8,pub name:String,pub record_length:u16,pub record_offset:u64 }
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub enum Ufs2DirError { Truncated,InvalidRecord,InvalidName,InodeOutOfRange }
 impl fmt::Display for Ufs2DirError{
@@ -310,7 +310,7 @@ impl Ufs2Dirent{
    let raw=&bytes[offset+8..offset+8+namelen];
    if bytes[offset+8+namelen]!=0||raw.contains(&0){return Err(Ufs2DirError::InvalidName)}
    let name=std::str::from_utf8(raw).map_err(|_|Ufs2DirError::InvalidName)?.to_string();
-   out.push(Self{inode:ino,kind,name,record_length:reclen});offset+=reclen as usize;
+   out.push(Self{inode:ino,kind,name,record_length:reclen,record_offset:offset as u64});offset+=reclen as usize;
   }Ok(out)
  }
 }
@@ -389,6 +389,6 @@ mod dirent_tests {
         bytes[7]=3;
         bytes[8..11].copy_from_slice(b"abc");
         let entries=Ufs2Dirent::parse_all(&bytes,100).unwrap();
-        assert_eq!(entries[0].inode,7);assert_eq!(entries[0].name,"abc");
+        assert_eq!(entries[0].inode,7);assert_eq!(entries[0].name,"abc");assert_eq!(entries[0].record_offset,0);
     }
 }

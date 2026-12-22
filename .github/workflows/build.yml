@@ -373,6 +373,12 @@ jobs:
           ps4.write_text(s)
           PY
 
+      - name: Tests unitaires du moteur natif
+        working-directory: native/ps5-dump-forge
+        run: |
+          set -e
+          cargo test -p ps5-engine-android --lib
+
       - name: Compiler Dump Forge pour Android ARM64
         working-directory: native/ps5-dump-forge/android-bridge
         run: |

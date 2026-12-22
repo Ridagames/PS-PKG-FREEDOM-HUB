@@ -38,8 +38,11 @@ impl PfsSuperblock {
   let inode_block_count=u64at(0x40);let superroot_inode=u64at(0x48);
   let inodes_per_block=(block_size as u64)/(PFS_INODE32_SIZE as u64);
   let required_inode_blocks=inode_count.checked_add(inodes_per_block.saturating_sub(1)).ok_or(PfsError::InvalidGeometry)?/inodes_per_block;
+  let minimum_accounted_blocks=inode_block_count.checked_add(data_block_count).ok_or(PfsError::InvalidGeometry)?;
   if block_count==0||inode_count==0||data_block_count==0||inode_block_count==0||superroot_inode>=inode_count||
-     inodes_per_block==0||required_inode_blocks>inode_block_count{return Err(PfsError::InvalidGeometry)}
+     inodes_per_block==0||required_inode_blocks>inode_block_count||minimum_accounted_blocks>block_count {
+   return Err(PfsError::InvalidGeometry)
+  }
   Ok(Self{version,id:[u32at(0x10),u32at(0x14)],fmode:bytes[0x18],clean:bytes[0x19],read_only:bytes[0x1a],mode:u16at(0x1c),block_size,backup_count:u32at(0x24),block_count,inode_count,data_block_count,inode_block_count,superroot_inode})
  }
  pub fn is_signed(&self)->bool{self.mode&MODE_SIGNED!=0}
@@ -58,6 +61,7 @@ impl PfsSuperblock {
  fn fixture()->Vec<u8>{let mut b=vec![0u8;PFS_HEADER_SIZE];b[0..8].copy_from_slice(&1u64.to_le_bytes());b[8..16].copy_from_slice(&PFS_MAGIC.to_le_bytes());b[0x1c..0x1e].copy_from_slice(&8u16.to_le_bytes());b[0x20..0x24].copy_from_slice(&65536u32.to_le_bytes());b[0x28..0x30].copy_from_slice(&1u64.to_le_bytes());b[0x30..0x38].copy_from_slice(&10u64.to_le_bytes());b[0x38..0x40].copy_from_slice(&80u64.to_le_bytes());b[0x40..0x48].copy_from_slice(&2u64.to_le_bytes());b[0x48..0x50].copy_from_slice(&0u64.to_le_bytes());b}
  #[test]fn parses_pfs_header(){let p=PfsSuperblock::parse(&fixture()).unwrap();assert_eq!(p.block_size,65536);assert!(p.is_case_insensitive());assert!(!p.is_encrypted());}
  #[test]fn rejects_non_power_of_two_pfs_block_size(){let mut b=fixture();b[0x20..0x24].copy_from_slice(&12288u32.to_le_bytes());assert_eq!(PfsSuperblock::parse(&b),Err(PfsError::InvalidBlockSize));}
+ #[test]fn rejects_inode_and_data_blocks_exceeding_total(){let mut b=fixture();b[0x28..0x30].copy_from_slice(&50u64.to_le_bytes());assert_eq!(PfsSuperblock::parse(&b),Err(PfsError::InvalidGeometry));}
  #[test]fn rejects_bad_magic(){let mut b=fixture();b[8]=0;assert_eq!(PfsSuperblock::parse(&b),Err(PfsError::InvalidMagic));}
  #[test]fn exposes_read_only_flag_without_changing_case_mode(){let mut b=fixture();b[0x1a]=1;let p=PfsSuperblock::parse(&b).unwrap();assert_eq!(p.read_only,1);assert!(p.is_case_insensitive());}
  #[test]fn refuses_unimplemented_structural_edits(){let p=PfsSuperblock::parse(&fixture()).unwrap();assert!(p.plan_add(10).is_err());assert!(p.plan_delete(1).is_err());}

@@ -832,7 +832,7 @@ class PkgInspectorActivity : Activity() {
             onLanguage={ chooseInspectorLanguage() },
             onUpdates={ checkInspectorUpdates() },
             onBug={ showInspectorBugReportDialog() },
-            onAbout={ showStyledText("À PROPOS","PS PKG Freedom Hub v${BuildConfig.VERSION_NAME}\nPkg Inspector — inspection, extraction sélective et édition directe dans la source sélectionnée.",false) }
+            onAbout={ showStyledText("À PROPOS","PS PKG Freedom Hub v${BuildConfig.VERSION_NAME}\nPkg Inspector — inspection, extraction sélective, ajout et suppression de fichiers.",false) }
         )
     }
     private fun checkInspectorUpdates() {
@@ -1936,19 +1936,9 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showFileActions(entry:TreeEntry) {
-        val actions=listOf(
-            "👁  Aperçu du fichier",
-            "ⓘ  Informations du fichier",
-            "📤  Extraire uniquement ce fichier",
-            "🗑  Supprimer ce fichier"
-        )
-        showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),actions) { which ->
-            when(which) {
-                0 -> previewFile(entry.rawPath,entry.size)
-                1 -> showFileInformation(entry)
-                2 -> requestSingleFileExport(entry)
-                3 -> deleteSelectedTreeFile(entry)
-            }
+        // Au toucher d'un fichier, l'unique action proposée est sa suppression.
+        showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),listOf("🗑  SUPPRIMER")) {
+            deleteSelectedTreeFile(entry)
         }
     }
 

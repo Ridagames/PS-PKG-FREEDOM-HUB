@@ -203,26 +203,65 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val table = source.readSourceRange(tableOffset, tableLength.toInt())
         val replacement = readReplacement(replacementUri)
 
-        val plan = NativeEngine.planPkgReplace(
-            header, table, sourceSize, entryId, replacement.size.toLong()
-        )
-        if (!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
-        val patch = JSONObject(plan.removePrefix("OK:"))
         if (!allowIntegrityInvalidation) {
             throw IOException("Attention : ce remplacement invalide les empreintes PKG et la signature. Confirme explicitement cette opération pour continuer.")
         }
-        val offset = patch.getLong("offset")
-        val length = patch.getLong("length")
-        if (length != replacement.size.toLong() || length > MAX_WRITE_BYTES) {
-            throw IOException("La taille du remplacement ne correspond pas à l'entrée PKG")
+        if (entryId == 0x1 || entryId == 0x10 || entryId == 0x20 ||
+            entryId == 0x80 || entryId == 0x100 || entryId == 0x200) {
+            throw IOException("Une entrée de métadonnées PKG protégée ne peut pas être remplacée comme un fichier ordinaire")
         }
-
-        val expected = source.readSourceRange(offset, length.toInt())
-        val result = NativeEngine.writeSourceRange(source, offset, expected, replacement)
-        if (!result.startsWith("OK:")) {
-            throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
+        val tableView = ByteBuffer.wrap(table).order(ByteOrder.BIG_ENDIAN)
+        val ranges = ArrayList<Pair<Long, Long>>()
+        var selectedRecord = -1
+        var selectedOffset = -1L
+        var selectedSize = -1L
+        for (index in 0 until entryCount) {
+            val record = index * ENTRY_SIZE
+            val id = tableView.getInt(record)
+            val flags1 = tableView.getInt(record + 8)
+            val flags2 = tableView.getInt(record + 12)
+            val offset = tableView.getInt(record + 16).toLong() and 0xFFFF_FFFFL
+            val storedSize = tableView.getInt(record + 20).toLong() and 0xFFFF_FFFFL
+            if (storedSize > 0L) {
+                val end = try { Math.addExact(offset, storedSize) }
+                    catch (_: ArithmeticException) { throw IOException("Plage d'entrée PKG débordante") }
+                if (offset < PKG_HEADER_SIZE || end > sourceSize ||
+                    (offset < tableOffset + tableLength && end > tableOffset)) {
+                    throw IOException("Une entrée PKG pointe hors du conteneur ou chevauche sa table")
+                }
+                ranges += offset to end
+            }
+            if (id == entryId) {
+                if (selectedRecord >= 0) throw IOException("Identifiant PKG dupliqué : modification refusée")
+                if (flags1 != 0 || flags2 != 0) throw IOException("Flags PKG nécessitant un déchiffrement non pris en charge")
+                selectedRecord = record
+                selectedOffset = offset
+                selectedSize = storedSize
+            }
         }
-        return ReplaceResult(entryId, offset, length.toInt(), signatureInvalidated = true, integrityDigestsUpdated = false)
+        if (selectedRecord < 0) throw IOException("Entrée PKG introuvable")
+        if (selectedSize <= 0L || replacement.size.toLong() > selectedSize) {
+            throw IOException("Le remplacement PKG doit être non vide et ne pas dépasser la taille actuellement allouée à l'entrée")
+        }
+        ranges.sortBy { it.first }
+        for (i in 1 until ranges.size) {
+            if (ranges[i].first < ranges[i - 1].second) {
+                throw IOException("Les plages de données PKG se chevauchent ; écriture refusée")
+            }
+        }
+        val sizeFieldOffset = Math.addExact(tableOffset, selectedRecord.toLong() + 20L)
+        val expectedPayload = source.readSourceRange(selectedOffset, replacement.size)
+        if (expectedPayload.size != replacement.size) throw IOException("Lecture PKG incomplète avant remplacement")
+        val expectedSizeField = source.readSourceRange(sizeFieldOffset, 4)
+        val currentSize = ByteBuffer.wrap(expectedSizeField).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFF_FFFFL
+        if (currentSize != selectedSize) throw IOException("La table PKG a changé depuis son inspection")
+        val newSizeField = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN)
+            .putInt(replacement.size).array()
+        source.writeSourceSegments(listOf(
+            SourceRangePatch(selectedOffset, expectedPayload, replacement),
+            SourceRangePatch(sizeFieldOffset, expectedSizeField, newSizeField)
+        ))
+        return ReplaceResult(entryId, selectedOffset, replacement.size, signatureInvalidated = true, integrityDigestsUpdated = false)
     }
 
     private fun readReplacement(uri: Uri): ByteArray {

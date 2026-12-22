@@ -21,7 +21,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
 
     private data class Geometry(
         val blockSize: Int, val inodeCount: Long, val dataBlockCount: Long,
-        val inodeBlockCount: Long, val superRoot: Long
+        val inodeBlockCount: Long, val superRoot: Long, val filesystemReadOnly: Boolean
     )
     private data class Inode(
         val number: Long, val mode: Int, val flags: Long, val size: Long,
@@ -62,6 +62,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val dataBlocks = json.getLong("dataBlockCount")
         val inodeCount = json.getLong("inodeCount")
         val superRoot = json.getLong("superrootInode")
+        val filesystemReadOnly = json.optBoolean("filesystemReadOnly")
         if (blockSize < 4096 || blockSize > 32 * 1024 * 1024 || inodeBlocks <= 0 ||
             dataBlocks <= 0 || inodeCount <= 0 || superRoot !in 0 until inodeCount) {
             throw IOException("Géométrie PFS incohérente")
@@ -69,7 +70,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val inodeEnd = Math.multiplyExact(1L + inodeBlocks, blockSize.toLong())
         val dataEnd = Math.addExact(inodeEnd, Math.multiplyExact(dataBlocks, blockSize.toLong()))
         if (dataEnd > source.sourceSize()) throw IOException("Les blocs PFS dépassent la taille de l'image")
-        return Geometry(blockSize, inodeCount, dataBlocks, inodeBlocks, superRoot)
+        return Geometry(blockSize, inodeCount, dataBlocks, inodeBlocks, superRoot, filesystemReadOnly)
     }
 
     private fun readInode(g: Geometry, number: Long): Inode {

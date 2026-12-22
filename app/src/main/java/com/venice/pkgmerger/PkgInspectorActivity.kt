@@ -411,7 +411,7 @@ class PkgInspectorActivity : Activity() {
         val options=mutableListOf<String>()
         if(ext=="pkg" || ext=="fpkg") options.add("REMPLACER UNE ENTRÉE PKG")
         if(ext=="ffpkg") options.add("REMPLACER UN FICHIER UFS2")
-        if(ext=="exfat") options.add("ÉTAT DE L'ÉDITION exFAT")
+        if(ext=="exfat") options.add("REMPLACER UN FICHIER exFAT")
         if(ext=="ffpfs") options.add("INSPECTION FFPFS")
         options.add("ÉDITER UN DUMP PS4 / PS5")
         options.add("CAPACITÉS ET LIMITES")
@@ -419,7 +419,7 @@ class PkgInspectorActivity : Activity() {
             when(options[choice]) {
                 "REMPLACER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg",path) }
                 "REMPLACER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG") { path -> pickDirectReplacement("ffpkg",path) }
-                "ÉTAT DE L'ÉDITION exFAT" -> showStyledText("exFAT",caps+"\n\nLe parcours complet des répertoires n'est pas encore relié.",false)
+                "REMPLACER UN FICHIER exFAT" -> promptDirectPath("CHEMIN INTERNE exFAT") { path -> pickDirectReplacement("exfat",path) }
                 "INSPECTION FFPFS" -> showStyledText("FFPFS",caps+"\n\nLe format reste en lecture seule tant que la cartographie et l'intégrité ne sont pas validées.",false)
                 "ÉDITER UN DUMP PS4 / PS5" -> {
                     val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
@@ -599,6 +599,10 @@ class PkgInspectorActivity : Activity() {
             } else if(mode=="ffpkg") runDirectEditorTask("REMPLACEMENT FFPKG") {
                 val result=FfpkgInPlaceEditor(this,source).replaceFileByPath(path,replacement)
                 "Fichier "+path+" modifié directement. Inode "+result.inodeNumber+" ; "+result.segmentCount+" segments."
+            }
+            else if(mode=="exfat") runDirectEditorTask("REMPLACEMENT exFAT") {
+                val result=ExfatPathEditor(this,source).replacePath(path,replacement)
+                "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
             }
             return
         }

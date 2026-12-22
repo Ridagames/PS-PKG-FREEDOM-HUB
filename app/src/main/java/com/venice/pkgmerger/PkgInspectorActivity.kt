@@ -215,6 +215,9 @@ class PkgInspectorActivity : Activity() {
         treeControls.addView(hubButton("－ FERMER TOUT","secondary",true) {
             expanded.clear(); renderTree()
         },LinearLayout.LayoutParams(0,dp(44),1f).apply { leftMargin=dp(6) })
+        treeControls.addView(hubButton("＋ AJOUTER","primary",true) {
+            showAddFile()
+        },LinearLayout.LayoutParams(0,dp(44),1f).apply { leftMargin=dp(6) })
         treeCard.addView(treeControls,LinearLayout.LayoutParams(-1,dp(50)))
         treeStatus=TextView(this).apply {
             text="Aucun package chargé"; textSize=10.5f; setTextColor(cfg.fourth)
@@ -771,7 +774,7 @@ class PkgInspectorActivity : Activity() {
         actionStrip.removeAllViews()
         val actions=listOf(
             Triple("📦 EXTRAIRE SÉLECTION","primary") { requestBatchExport() },
-            Triple("🛠 ÉDITEUR DIRECT","primary") { showDirectEditor() },
+            Triple("＋ AJOUTER UN FICHIER","primary") { showAddFile() },
             Triple("ℹ INFORMATIONS","secondary") { showPackageInformation() },
             Triple(tr("param"),"secondary") { showPackageParameters() },
             Triple(tr("report"),"secondary") { requestMetadataReport() },
@@ -834,56 +837,8 @@ class PkgInspectorActivity : Activity() {
         )
     }
     private fun checkInspectorUpdates() {
-        Toast.makeText(this,localizedInspectorText("Recherche des mises à jour…"),Toast.LENGTH_SHORT).show()
-        Thread {
-            var latestVersion: String? = null
-            var releaseUrl = "https://github.com/Ridagames/PS-PKG-FREEDOM-HUB/releases/latest"
-            var failure: String? = null
-            var connection: HttpURLConnection? = null
-            try {
-                connection = (URL("https://api.github.com/repos/Ridagames/PS-PKG-FREEDOM-HUB/releases/latest").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 8000
-                    readTimeout = 10000
-                    setRequestProperty("User-Agent","PS-PKG-Freedom-Hub-Inspector")
-                    setRequestProperty("Accept","application/vnd.github+json")
-                }
-                if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                    val json = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-                    latestVersion = json.optString("tag_name").removePrefix("v").takeIf { it.isNotBlank() }
-                    releaseUrl = json.optString("html_url").ifBlank { releaseUrl }
-                    if (latestVersion == null) failure = "La version publiée est introuvable."
-                } else {
-                    failure = "Serveur GitHub : HTTP "+connection.responseCode
-                }
-            } catch (error: Exception) {
-                failure = error.message ?: "Connexion impossible"
-            } finally {
-                connection?.disconnect()
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (failure != null) {
-                    showStyledText("MISES À JOUR",failure!!,false)
-                    return@runOnUiThread
-                }
-                val remote = latestVersion ?: return@runOnUiThread
-                val installedVersion = BuildConfig.VERSION_NAME
-                if (isInspectorVersionNewer(remote,installedVersion)) {
-                    showStyledChoices(
-                        "MISE À JOUR DISPONIBLE • v"+remote,
-                        listOf("OUVRIR LA PAGE DE TÉLÉCHARGEMENT","PLUS TARD")
-                    ) { choice ->
-                        if (choice == 0) {
-                            try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(releaseUrl))) }
-                            catch (_:Exception) { showStyledText("MISES À JOUR","Impossible d'ouvrir la page de téléchargement.",false) }
-                        }
-                    }
-                } else {
-                    showStyledText("MISES À JOUR","Pkg Inspector est à jour. Version installée : "+installedVersion,false)
-                }
-            }
-        }.start()
+        // Réutilise exactement le contrôle de mises à jour du Convertisseur.
+        openMainHub("open_update_check")
     }
 
     private fun isInspectorVersionNewer(remote: String, local: String): Boolean {
@@ -899,99 +854,8 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showInspectorBugReportDialog() {
-        val p=themeColors()
-        inspectorBugScreenshotUri=null
-        val dialog=Dialog(this)
-        val panel=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL
-            setPadding(dp(16),dp(14),dp(16),dp(14))
-            background=GradientDrawable().apply {
-                setColor(p.card)
-                cornerRadius=dp(12).toFloat()
-                setStroke(dp(2),Color.parseColor(p.border))
-            }
-        }
-        panel.addView(TextView(this).apply {
-            text="🐞  "+menuText("SIGNALER UN BUG","REPORT A BUG","INFORMAR DE UN ERROR","REPORTAR UM ERRO","FEHLER MELDEN")
-            textSize=15f
-            setTextColor(p.second)
-            typeface=Typeface.DEFAULT_BOLD
-            setPadding(0,0,0,dp(10))
-        })
-        panel.addView(TextView(this).apply {
-            text=menuText("DESCRIPTION DU PROBLÈME","PROBLEM DESCRIPTION","DESCRIPCIÓN DEL PROBLEMA","DESCRIÇÃO DO PROBLEMA","FEHLERBESCHREIBUNG")
-            textSize=11f
-            setTextColor(p.fourth)
-            typeface=Typeface.DEFAULT_BOLD
-            setPadding(0,0,0,dp(5))
-        })
-        val description=EditText(this).apply {
-            hint=menuText("Décris précisément le problème…","Describe the problem…","Describe el problema…","Descreva o problema…","Beschreibe das Problem…")
-            minLines=4
-            maxLines=6
-            gravity=Gravity.TOP or Gravity.START
-            textSize=13f
-            setTextColor(Color.WHITE)
-            setHintTextColor(p.fourth)
-            setPadding(dp(10),dp(9),dp(10),dp(9))
-            background=GradientDrawable().apply {
-                setColor(p.first)
-                cornerRadius=dp(7).toFloat()
-                setStroke(dp(1),Color.parseColor(p.border))
-            }
-        }
-        panel.addView(description,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) })
-        panel.addView(hubButton(
-            menuText("📎 JOINDRE UNE CAPTURE","📎 ATTACH SCREENSHOT","📎 ADJUNTAR CAPTURA","📎 ANEXAR CAPTURA","📎 SCREENSHOT ANHÄNGEN"),
-            "secondary",false
-        ) {
-            val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type="image/*"
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            }
-            startActivityForResult(intent,inspectorBugScreenshotRequestCode)
-        },LinearLayout.LayoutParams(-1,dp(42)))
-        inspectorBugScreenshotLabel=TextView(this).apply {
-            text=menuText("Aucune capture sélectionnée","No screenshot selected","No hay captura seleccionada","Nenhuma captura selecionada","Kein Screenshot ausgewählt")
-            textSize=11f
-            setTextColor(p.fourth)
-            setPadding(dp(4),dp(5),dp(4),dp(9))
-        }
-        panel.addView(inspectorBugScreenshotLabel)
-        val send=Button(this)
-        send.apply {
-            text=menuText("ENVOYER","SEND","ENVIAR","ENVIAR","SENDEN")
-            isAllCaps=false
-            textSize=12f
-            setTextColor(Color.WHITE)
-            typeface=Typeface.DEFAULT_BOLD
-            background=GradientDrawable().apply {
-                setColor(Color.parseColor(p.primary))
-                cornerRadius=dp(7).toFloat()
-                setStroke(dp(2),Color.parseColor(p.border))
-            }
-            setOnClickListener {
-                val report=description.text.toString().trim()
-                if(report.isBlank()) {
-                    description.error=menuText("Décris le problème","Describe the problem","Describe el problema","Descreva o problema","Beschreibe das Problem")
-                    return@setOnClickListener
-                }
-                isEnabled=false
-                text=menuText("ENVOI EN COURS…","SENDING…","ENVIANDO…","A ENVIAR…","WIRD GESENDET…")
-                sendInspectorBugReport(report,inspectorBugScreenshotUri,send,dialog)
-            }
-        }
-        panel.addView(send,LinearLayout.LayoutParams(-1,dp(46)).apply { topMargin=dp(4); bottomMargin=dp(6) })
-        panel.addView(hubButton(menuText("ANNULER","CANCEL","CANCELAR","CANCELAR","ABBRECHEN"),"secondary",false) {
-            inspectorBugScreenshotUri=null
-            inspectorBugScreenshotLabel=null
-            dialog.dismiss()
-        },LinearLayout.LayoutParams(-1,dp(40)))
-        dialog.setContentView(panel)
-        dialog.show()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(260)),-2)
+        // Réutilise exactement la boîte de signalement du Convertisseur.
+        openMainHub("open_bug_report")
     }
 
     private fun inspectorScreenshotName(uri:Uri):String {
@@ -1109,15 +973,12 @@ class PkgInspectorActivity : Activity() {
         val p=themeColors()
         HubSharedMenu.showLanguagePicker(this,p.card,p.border,p.third,currentLang) { selected ->
             if(selected!=currentLang) {
-                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).apply()
+                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit()
+                    .putString("lang",selected)
+                    .putBoolean("reopen_pkg_inspector_after_restart",true)
+                    .apply()
                 currentLang=selected
-                showStyledChoices(
-                    menuText("LANGUE MODIFIÉE","LANGUAGE CHANGED","IDIOMA CAMBIADO","IDIOMA ALTERADO","SPRACHE GEÄNDERT"),
-                    listOf(
-                        menuText("REDÉMARRER L'INSPECTOR","RESTART INSPECTOR","REINICIAR INSPECTOR","REINICIAR INSPECTOR","INSPECTOR NEU STARTEN"),
-                        menuText("PLUS TARD","LATER","MÁS TARDE","MAIS TARDE","SPÄTER")
-                    )
-                ) { choice -> if(choice==0) recreate() }
+                openMainHub("open_inspector_language_restart")
             }
         }
     }
@@ -2076,80 +1937,93 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showFileActions(entry:TreeEntry) {
-        val actions=mutableListOf("👁  Aperçu du fichier","ⓘ  Informations du fichier","📤  Extraire uniquement ce fichier")
-        val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-        val directMode=when(extension) {
+        val actions=listOf(
+            "👁  Aperçu du fichier",
+            "ⓘ  Informations du fichier",
+            "📤  Extraire uniquement ce fichier",
+            "🗑  Supprimer ce fichier"
+        )
+        showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),actions) { which ->
+            when(which) {
+                0 -> previewFile(entry.rawPath,entry.size)
+                1 -> showFileInformation(entry)
+                2 -> requestSingleFileExport(entry)
+                3 -> deleteSelectedTreeFile(entry)
+            }
+        }
+    }
+
+    private fun deleteSelectedTreeFile(entry:TreeEntry) {
+        val source=selectedUri ?: return
+        val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
             "pkg","fpkg" -> "pkg"
             "ffpkg" -> "ffpkg"
             "exfat" -> "exfat"
             "ffpfs" -> "ffpfs"
             else -> null
         }
-        if(directMode!=null) actions.add("🛠  Modifier directement cette entrée")
-        showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),actions) { which ->
-            when(which) {
-                0 -> previewFile(entry.rawPath,entry.size)
-                1 -> showFileInformation(entry)
-                2 -> requestSingleFileExport(entry)
-                3 -> if(directMode!=null) showDirectEntryActions(entry,directMode)
-            }
+        if(mode==null) {
+            showStyledText("SUPPRESSION","Ce format ne permet pas cette opération depuis l'arborescence.",false)
+            return
         }
-    }
-
-    private fun showDirectEntryActions(entry:TreeEntry,mode:String) {
         if(mode=="exfat") {
-            val source=selectedUri ?: return
             val partition=detectExfatPartition(source,selectedExtension)
             if(partition==null) {
-                showStyledText("ÉDITEUR exFAT","Aucun volume exFAT valide n'a été détecté dans la source sélectionnée.",false)
+                showStyledText("SUPPRESSION","Aucun volume exFAT valide n'a été détecté.",false)
                 return
             }
             selectedExfatPartitionOffset=partition.first
             selectedExfatPartitionLength=partition.second
         }
-        val actions=listOf("REMPLACER CETTE ENTRÉE","SUPPRIMER CETTE ENTRÉE")
-        showStyledChoices("ÉDITION DIRECTE • "+entry.path,actions) { choice ->
-            if(choice==0) {
-                pickDirectReplacement(mode,entry.rawPath)
-            } else {
-                val warning=when(mode) {
-                    "pkg" -> "La table du PKG sera modifiée sur place. Les données deviennent orphelines ; signature et empreintes invalidées."
-                    "ffpkg" -> "Le dirent UFS2 sera retiré. L'inode et ses blocs ne seront pas récupérés."
-                    "exfat" -> "L'entrée sera désactivée et les clusters du fichier libérés dans la FAT et le bitmap. Le volume est marqué VolumeDirty pendant l'opération ; les boot regions et PercentInUse sont mis à jour."
-                    "ffpfs" -> "Le record PFS sera compacté. L'inode et ses blocs ne seront pas récupérés ; CRC/manifestes non recalculés."
-                    else -> "Cette opération modifie directement la source sélectionnée."
-                }
-                showStyledChoices("CONFIRMER LA SUPPRESSION DIRECTE",listOf("ANNULER",warning,"CONFIRMER")) { selected ->
-                    if(selected==2) {
-                        val source=selectedUri
-                        if(source==null) {
-                            showStyledText("SUPPRESSION DIRECTE","La source n'est plus sélectionnée.",false)
-                        } else {
-                            runDirectEditorTask("SUPPRESSION DIRECTE") {
-                                when(mode) {
-                                    "pkg" -> {
-                                        val result=PkgInPlaceEditor(this,source).deleteEntryByName(entry.rawPath,true)
-                                        "Entrée "+entry.rawPath+" retirée de la table du PKG d'origine. Nouvelle table : "+result.newEntryCount+" entrées. Signature et empreintes invalidées."
-                                    }
-                                    "ffpkg" -> {
-                                        val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
-                                        "Entrée "+entry.rawPath+" retirée du répertoire UFS2. Inode "+result.targetInode+" ; compteur de liens décrémenté. Inode et blocs non libérés."
-                                    }
-                                    "exfat" -> {
-                                        val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(entry.rawPath)
-                                        "Entrée "+entry.rawPath+" supprimée directement. "+result.entrySetBytes+" octets d’entry-set traités ; clusters libérés : "+result.clustersReclaimed+". Le bitmap, la FAT et PercentInUse ont été actualisés."
-                                    }
-                                    "ffpfs" -> {
-                                        val result=PfsInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
-                                        "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+" ; liens restants "+result.linkCountAfter+". Inode et blocs non libérés."
-                                    }
-                                    else -> throw IOException("Format non pris en charge pour cette opération")
-                                }
-                            }
-                        }
+        showStyledChoices("SUPPRIMER « "+entry.path+" » ?",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { choice ->
+            if(choice==1) runDirectEditorTask("SUPPRESSION") {
+                when(mode) {
+                    "pkg" -> {
+                        val result=PkgInPlaceEditor(this,source).deleteEntryByName(entry.rawPath,true)
+                        "Entrée "+entry.rawPath+" retirée de la table du PKG. "+result.newEntryCount+" entrées restantes."
+                    }
+                    "ffpkg" -> {
+                        val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
+                        "Entrée "+entry.rawPath+" retirée du répertoire UFS2. Inode "+result.targetInode+"."
+                    }
+                    "exfat" -> {
+                        val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(entry.rawPath)
+                        "Fichier supprimé : "+entry.rawPath+" ; clusters libérés : "+result.clustersReclaimed+"."
+                    }
+                    "ffpfs" -> {
+                        val result=PfsInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
+                        "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+"."
                     }
                 }
             }
+        }
+    }
+
+    private fun showAddFile() {
+        val source=selectedUri ?: run {
+            showStyledText("AJOUTER UN FICHIER","Sélectionne d'abord un PKG ou un volume pris en charge.",false)
+            return
+        }
+        val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
+            "pkg","fpkg" -> "pkg_add"
+            "exfat" -> "exfat_add"
+            else -> null
+        }
+        if(mode==null) {
+            showStyledText("AJOUTER UN FICHIER","L'ajout depuis l'arborescence est actuellement disponible pour PKG et exFAT. Le format sélectionné ne dispose pas encore d'un moteur d'ajout compatible.",false)
+            return
+        }
+        if(mode=="exfat_add") {
+            val partition=detectExfatPartition(source,selectedExtension)
+            if(partition==null) {
+                showStyledText("AJOUTER UN FICHIER","Aucun volume exFAT valide n'a été détecté.",false)
+                return
+            }
+            selectedExfatPartitionOffset=partition.first
+            selectedExfatPartitionLength=partition.second
+        }
+        promptDirectPath("EMPLACEMENT ET NOM DU NOUVEAU FICHIER") { path ->
+            pickDirectReplacement(mode,path)
         }
     }
 

@@ -85,8 +85,8 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
             var written = 0
             try {
                 ordered.forEachIndexed { index, patch ->
-                    writeFully(fd, patch.replacement, patch.offset)
                     written = index + 1
+                    writeFully(fd, patch.replacement, patch.offset)
                 }
                 Os.fsync(fd)
                 ordered.forEach { patch ->

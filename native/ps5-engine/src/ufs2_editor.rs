@@ -1,6 +1,6 @@
-//! Read-only UFS2 superblock validation for .ffpkg filesystem images.
-//! Direct file replacement is not enabled until cylinder-group/inode/block mapping
-//! and allocation metadata updates are implemented.
+//! UFS2 superblock, inode and directory parsing for .ffpkg filesystem images.
+//! Direct replacement is limited to validated same-size ranges in non-overlapping
+//! direct data blocks. Structural add/delete and indirect-block edits remain disabled.
 
 use std::fmt;
 

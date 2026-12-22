@@ -50,6 +50,8 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
         if (entrySet.size < 96 || partitionOffset < 0L) {
             throw IOException("Métadonnées exFAT invalides")
         }
+        val attributes = ByteBuffer.wrap(entrySet, 4, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+        if ((attributes and 0x10) != 0) throw IOException("Remplacement direct d'un dossier exFAT interdit")
         val streamOffset = 32
         if ((entrySet[streamOffset].toInt() and 0xFF) != 0xC0) {
             throw IOException("Entrée stream exFAT absente")

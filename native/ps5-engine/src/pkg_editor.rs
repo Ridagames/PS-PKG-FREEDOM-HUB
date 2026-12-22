@@ -20,6 +20,7 @@ pub enum PkgEditError {
     InvalidTableRange,
     InvalidSourceRange,
     EntryNotFound(u32),
+    ProtectedMetadataEntry(u32),
     SizeMismatch { original: u64, replacement: u64 },
     UnsupportedStructuralEdit(&'static str),
 }
@@ -33,6 +34,7 @@ impl fmt::Display for PkgEditError {
             Self::InvalidTableRange => write!(f, "PKG entry table outside source bounds"),
             Self::InvalidSourceRange => write!(f, "PKG entry data outside source bounds"),
             Self::EntryNotFound(id) => write!(f, "PKG entry {id:#x} not found"),
+            Self::ProtectedMetadataEntry(id) => write!(f, "PKG integrity metadata entry {id:#x} cannot be replaced as ordinary content"),
             Self::SizeMismatch { original, replacement } =>
                 write!(f, "In-place replacement requires equal sizes ({original} != {replacement})"),
             Self::UnsupportedStructuralEdit(reason) => write!(f, "Unsupported PKG structural edit: {reason}"),
@@ -88,7 +90,7 @@ impl PkgIndex {
             .checked_mul(PKG_ENTRY_SIZE as u64)
             .ok_or(PkgEditError::InvalidTableRange)?;
         let table_end = table_offset.checked_add(table_len).ok_or(PkgEditError::InvalidTableRange)?;
-        if table_end > source_size || table.len() as u64 != table_len {
+        if table_offset < PKG_HEADER_SIZE as u64 || table_end > source_size || table.len() as u64 != table_len {
             return Err(PkgEditError::InvalidTableRange);
         }
 
@@ -101,7 +103,9 @@ impl PkgIndex {
             let offset = be_u32(record, 16)? as u64;
             let size = be_u32(record, 20)? as u64;
             let end = offset.checked_add(size).ok_or(PkgEditError::InvalidSourceRange)?;
-            if size > 0 && (offset >= source_size || end > source_size) {
+            let overlaps_header = size > 0 && offset < PKG_HEADER_SIZE as u64;
+            let overlaps_table = size > 0 && offset < table_end && end > table_offset;
+            if size > 0 && (offset >= source_size || end > source_size || overlaps_header || overlaps_table) {
                 return Err(PkgEditError::InvalidSourceRange);
             }
             entries.push(PkgEntry {
@@ -121,6 +125,7 @@ impl PkgIndex {
     /// The caller must invalidate/recompute package digests and signatures before
     /// claiming the resulting package is installable.
     pub fn plan_same_size_replace(&self, id: u32, replacement_size: u64) -> Result<InPlacePatch, PkgEditError> {
+        if matches!(id, 0x1 | 0x80 | 0x100 | 0x200) { return Err(PkgEditError::ProtectedMetadataEntry(id)); }
         let entry = self.find(id)?;
         if entry.size != replacement_size {
             return Err(PkgEditError::SizeMismatch { original: entry.size, replacement: replacement_size });

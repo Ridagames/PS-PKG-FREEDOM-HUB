@@ -260,10 +260,17 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if (currentSize != selectedSize) throw IOException("La table PKG a changé depuis son inspection")
         val newSizeField = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN)
             .putInt(replacement.size).array()
-        source.writeSourceSegments(listOf(
-            SourceRangePatch(selectedOffset, expectedPayload, replacement),
-            SourceRangePatch(sizeFieldOffset, expectedSizeField, newSizeField)
-        ))
+        val selectedRecordOffset=Math.addExact(tableOffset,selectedRecord.toLong())
+        val selectedRecordBytes=table.copyOfRange(selectedRecord,selectedRecord+ENTRY_SIZE)
+        val beforeSize=selectedRecordBytes.copyOfRange(0,20)
+        val afterSize=selectedRecordBytes.copyOfRange(24,ENTRY_SIZE)
+        val transaction=ArrayList<SourceRangePatch>(5)
+        transaction+=SourceRangePatch(selectedOffset,expectedPayload,replacement)
+        transaction+=SourceRangePatch(sizeFieldOffset,expectedSizeField,newSizeField)
+        transaction+=SourceRangePatch(0L,header,header.copyOf())
+        transaction+=SourceRangePatch(selectedRecordOffset,beforeSize,beforeSize.copyOf())
+        transaction+=SourceRangePatch(selectedRecordOffset+24L,afterSize,afterSize.copyOf())
+        source.writeSourceSegments(transaction)
         return ReplaceResult(entryId, selectedOffset, replacement.size, signatureInvalidated = true, integrityDigestsUpdated = false)
     }
 

@@ -139,8 +139,34 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val targetMode=ByteBuffer.wrap(targetBytes).order(ByteOrder.LITTLE_ENDIAN).getShort(0).toInt() and 0xF000
         if(targetMode!=0x8000) throw IOException("Suppression directe limitée aux fichiers réguliers UFS2 ; dossiers et liens spéciaux refusés")
         val recordOffset=entry.getLong("recordOffset")
-        if(recordOffset<0L || recordOffset>directoryBytes.size.toLong()-4L) {
-            throw IOException("Offset d'entrée de répertoire UFS2 hors limites")
+        val recordLength=entry.getInt("recordLength")
+        if(recordOffset<0L || recordLength<8 || recordOffset>directoryBytes.size.toLong()-recordLength.toLong()) {
+            throw IOException("Offset ou taille d'entrée de répertoire UFS2 hors limites")
+        }
+        val fullRecordPlan=NativeEngine.planUfs2InodeRange(
+            sb,parentBytes,0L,sbOffset,source.sourceSize(),recordOffset,recordLength.toLong()
+        )
+        if(!fullRecordPlan.startsWith("OK:")) throw IOException(fullRecordPlan.removePrefix("ERROR: ").ifBlank { fullRecordPlan })
+        val fullSegments=JSONObject(fullRecordPlan.removePrefix("OK:")).getJSONArray("segments")
+        val currentRecord=ByteArray(recordLength)
+        var recordCovered=0L
+        for(i in 0 until fullSegments.length()) {
+            val segment=fullSegments.getJSONObject(i)
+            val offset=segment.getLong("sourceOffset")
+            val length=segment.getLong("length")
+            val logicalOffset=segment.getLong("logicalOffset")
+            if(length<=0L || logicalOffset!=recordCovered || length>recordLength.toLong()-recordCovered ||
+                offset<0L || offset>source.sourceSize() || length>source.sourceSize()-offset || length>Int.MAX_VALUE) {
+                throw IOException("Cartographie de l'entrée UFS2 incohérente")
+            }
+            val bytes=source.readSourceRange(offset,length.toInt())
+            if(bytes.size.toLong()!=length) throw IOException("Lecture incomplète de l'entrée UFS2")
+            bytes.copyInto(currentRecord,logicalOffset.toInt())
+            recordCovered+=length
+        }
+        if(recordCovered!=recordLength.toLong() ||
+            !currentRecord.contentEquals(directoryBytes.copyOfRange(recordOffset.toInt(),recordOffset.toInt()+recordLength))) {
+            throw IOException("Le répertoire UFS2 a changé depuis son inspection")
         }
         val plan=NativeEngine.planUfs2InodeRange(
             sb,parentBytes,0L,sbOffset,source.sourceSize(),recordOffset,4L

@@ -272,3 +272,19 @@ mod inode_mapping_tests {
         assert_eq!(sb.map_direct_file_range(&inode,0,4096),Err(Ufs2Error::UnsupportedIndirectBlocks));
     }
 }
+
+#[cfg(test)]
+mod dirent_tests {
+    use super::*;
+    #[test]
+    fn parses_ufs2_directory_records() {
+        let mut bytes=vec![0u8;12];
+        bytes[0..4].copy_from_slice(&7u32.to_le_bytes());
+        bytes[4..6].copy_from_slice(&12u16.to_le_bytes());
+        bytes[6]=8;
+        bytes[7]=3;
+        bytes[8..11].copy_from_slice(b"abc");
+        let entries=Ufs2Dirent::parse_all(&bytes,100).unwrap();
+        assert_eq!(entries[0].inode,7);assert_eq!(entries[0].name,"abc");
+    }
+}

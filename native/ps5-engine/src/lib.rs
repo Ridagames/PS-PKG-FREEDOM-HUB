@@ -12,6 +12,7 @@ use ps5_dump_forge_core::remote::{self, FlinkPath, Remote, RemoteEntry, RemoteSt
 
 pub mod pkg_editor;
 pub mod exfat_editor;
+pub mod exfat_volume;
 
 static ACTIVE_JOB: OnceLock<Mutex<Option<(Jobs, u64)>>> = OnceLock::new();
 

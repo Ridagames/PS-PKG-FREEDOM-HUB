@@ -4648,7 +4648,7 @@ jobs:
                               "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
                           }
                       }
-                      else if(mode=="ffpfs") showStyledChoices("PFS : CRC / MANIFESTES / FLAGS READ-ONLY NON MIS À JOUR",listOf("ANNULER","CONFIRMER L'ÉCRITURE EXPERTE")) { selected ->
+                      else if(mode=="ffpfs") showStyledChoices("PFS : CRC / MANIFESTES NON MIS À JOUR",listOf("ANNULER","CONFIRMER L'ÉCRITURE EXPERTE")) { selected ->
                           if(selected==1) runDirectEditorTask("REMPLACEMENT FFPFS") {
                               val result=PfsInPlaceEditor(this,source).replaceFileByPath(path,replacement)
                               "Fichier "+path+" remplacé directement dans l'image PFS. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments. Indicateur read-only de l'image : "+result.filesystemReadOnly+" ; inode marqué read-only : "+result.fileReadOnly+". L'écriture experte reste autorisée ; les CRC et manifestes externes ne sont pas recalculés."

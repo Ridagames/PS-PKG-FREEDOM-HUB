@@ -140,6 +140,16 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             covered+=length
         }
         if(covered!=directoryBytes.size) throw IOException("Cartographie de répertoire PFS incomplète")
+        val targetDirectCount=((target.size+geometry.blockSize-1)/geometry.blockSize)
+            .coerceAtMost(DIRECT_COUNT.toLong()).toInt()
+        if(target.blockCount<targetDirectCount.toLong()) throw IOException("Pointeurs directs du fichier PFS incomplets")
+        val targetSeenBlocks=HashSet<Long>()
+        for(index in 0 until targetDirectCount) {
+            val block=target.direct[index]
+            if(block>=geometry.dataBlockCount || !targetSeenBlocks.add(block) || block in seenBlocks) {
+                throw IOException("Les blocs directs du fichier PFS chevauchent son répertoire ou sont invalides")
+            }
+        }
 
         val targetLinkOffset=Math.addExact(target.sourceOffset,2L)
         val expectedLink=target.rawBytes.copyOfRange(2,4)

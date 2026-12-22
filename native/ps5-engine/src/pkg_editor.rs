@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn refuses_duplicate_entry_ids() {
         let (mut header, mut table) = fixture();
-        let second = vec![0u8; PKG_ENTRY_SIZE];
+        let second = table[..PKG_ENTRY_SIZE].to_vec();
         table.extend_from_slice(&second);
         header[0x10..0x14].copy_from_slice(&2u32.to_be_bytes());
         assert_eq!(PkgIndex::parse(&header, &table, 0x3000), Err(PkgEditError::DuplicateEntryId(0x1000)));

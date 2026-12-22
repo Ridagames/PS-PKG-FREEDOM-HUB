@@ -497,7 +497,8 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_planPkgReplace(
             "length": patch.length,
             "entryId": patch.entry_id,
             "inPlace": true,
-            "requiresSignatureInvalidation": true
+            "requiresSignatureInvalidation": true,
+            "requiresDigestRebuild": true
         }))
     }));
     match result {

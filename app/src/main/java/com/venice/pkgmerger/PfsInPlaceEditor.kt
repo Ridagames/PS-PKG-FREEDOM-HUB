@@ -172,6 +172,6 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         const val COMPRESSED_FLAG = 1L
         const val READ_ONLY_FLAG = 1L shl 4
         const val MAX_DIRECTORY_BYTES = 4 * 1024 * 1024
-        const val MAX_EDIT_BYTES = 32 * 1024 * 1024
+        const val MAX_EDIT_BYTES = 4 * 1024 * 1024
     }
 }

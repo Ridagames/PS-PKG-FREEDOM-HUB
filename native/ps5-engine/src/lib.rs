@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ps5_dump_forge_core::remote::{self, FlinkPath, Remote, RemoteEntry, RemoteStat};
 
 pub mod pkg_editor;
+pub mod exfat_editor;
 
 static ACTIVE_JOB: OnceLock<Mutex<Option<(Jobs, u64)>>> = OnceLock::new();
 

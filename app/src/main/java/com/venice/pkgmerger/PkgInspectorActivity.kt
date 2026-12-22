@@ -174,11 +174,11 @@ class PkgInspectorActivity : Activity() {
                 expanded.addAll(treeEntries.filter { it.directory }.map { it.path })
                 renderTree()
             }
-        },LinearLayout.LayoutParams(0,dp(36),1f))
+        },LinearLayout.LayoutParams(0,dp(44),1f))
         treeControls.addView(hubButton("－ FERMER TOUT","secondary",true) {
             expanded.clear(); renderTree()
-        },LinearLayout.LayoutParams(0,dp(36),1f).apply { leftMargin=dp(6) })
-        treeCard.addView(treeControls,LinearLayout.LayoutParams(-1,dp(42)))
+        },LinearLayout.LayoutParams(0,dp(44),1f).apply { leftMargin=dp(6) })
+        treeCard.addView(treeControls,LinearLayout.LayoutParams(-1,dp(50)))
         treeStatus=TextView(this).apply {
             text="Aucun package chargé"; textSize=10.5f; setTextColor(cfg.fourth)
             setPadding(dp(4),dp(7),dp(4),dp(2))
@@ -345,7 +345,11 @@ class PkgInspectorActivity : Activity() {
         )
     }
     private fun openMainHub(action:String) {
-        val intent=Intent(this,MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP); putExtra(action,true) }
+        val intent=Intent(this,MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(action,true)
+            if(action=="open_bug_report" || action=="open_update_check") putExtra("return_to_inspector_after_action",true)
+        }
         startActivity(intent)
     }
     private fun chooseInspectorLanguage() {

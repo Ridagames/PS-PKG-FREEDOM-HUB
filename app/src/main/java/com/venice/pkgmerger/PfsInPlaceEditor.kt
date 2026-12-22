@@ -21,7 +21,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
 
     private data class Geometry(
         val blockSize: Int, val inodeCount: Long, val dataBlockCount: Long,
-        val inodeBlockCount: Long, val superRoot: Long, val filesystemReadOnly: Boolean
+        val inodeBlockCount: Long, val superRoot: Long, val filesystemReadOnly: Boolean, val caseInsensitive: Boolean
     )
     private data class Inode(
         val number: Long, val mode: Int, val flags: Long, val size: Long,
@@ -63,6 +63,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val inodeCount = json.getLong("inodeCount")
         val superRoot = json.getLong("superrootInode")
         val filesystemReadOnly = json.optBoolean("filesystemReadOnly")
+        val caseInsensitive = json.optBoolean("caseInsensitive")
         if (blockSize < 4096 || blockSize > 32 * 1024 * 1024 || inodeBlocks <= 0 ||
             dataBlocks <= 0 || inodeCount <= 0 || superRoot !in 0 until inodeCount) {
             throw IOException("Géométrie PFS incohérente")
@@ -70,7 +71,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val inodeEnd = Math.multiplyExact(1L + inodeBlocks, blockSize.toLong())
         val dataEnd = Math.addExact(inodeEnd, Math.multiplyExact(dataBlocks, blockSize.toLong()))
         if (dataEnd > source.sourceSize()) throw IOException("Les blocs PFS dépassent la taille de l'image")
-        return Geometry(blockSize, inodeCount, dataBlocks, inodeBlocks, superRoot, filesystemReadOnly)
+        return Geometry(blockSize, inodeCount, dataBlocks, inodeBlocks, superRoot, filesystemReadOnly, caseInsensitive)
     }
 
     private fun readInode(g: Geometry, number: Long): Inode {
@@ -114,7 +115,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val entries = JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
         for (i in 0 until entries.length()) {
             val entry = entries.getJSONObject(i)
-            if (entry.optString("name").equals(name, ignoreCase = true) && entry.optInt("type") in 2..3) {
+            if ((if (g.caseInsensitive) entry.optString("name").equals(name, ignoreCase = true) else entry.optString("name") == name) && entry.optInt("type") in 2..3) {
                 return entry.getLong("inode")
             }
         }

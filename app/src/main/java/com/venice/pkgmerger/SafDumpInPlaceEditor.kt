@@ -1,0 +1,113 @@
+package com.venice.pkgmerger
+
+import android.content.Context
+import android.net.Uri
+import android.webkit.MimeTypeMap
+import androidx.documentfile.provider.DocumentFile
+import java.io.IOException
+
+/**
+ * Éditeur direct d'un dump PS4/PS5 sélectionné comme arbre SAF.
+ * Il refuse les dossiers ordinaires et ne fabrique jamais de PKG ou de copie du dump.
+ */
+internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
+    private val app = context.applicationContext
+    private val resolver = app.contentResolver
+    private val root = DocumentFile.fromTreeUri(app, treeUri)
+        ?: throw IOException("Arbre du dump inaccessible")
+
+    enum class Platform { PS4, PS5 }
+
+    fun validateDump(): Platform {
+        if (!root.isDirectory) throw IOException("La source sélectionnée n'est pas un dump")
+        val sceSys = root.findFile("sce_sys")
+        val eboot = root.findFile("eboot.bin")
+        if (sceSys?.isDirectory != true || eboot?.isFile != true) {
+            throw IOException("Dump refusé : sce_sys/ ou eboot.bin manquant")
+        }
+        val ps5Param = sceSys.findFile("param.json")
+        val ps4Param = sceSys.findFile("param.sfo")
+        return when {
+            ps5Param?.isFile == true -> Platform.PS5
+            ps4Param?.isFile == true -> Platform.PS4
+            else -> throw IOException("Dump refusé : sce_sys/param.json ou param.sfo manquant")
+        }
+    }
+
+    fun addFile(relativePath: String, replacementUri: Uri, mimeType: String? = null) {
+        validateDump()
+        val (parent, name) = parentAndName(relativePath, createParents = true)
+        if (parent.findFile(name) != null) throw IOException("Un fichier existe déjà à cet emplacement")
+        val type = mimeType?.takeIf { it.isNotBlank() } ?: mimeFromName(name)
+        val created = parent.createFile(type, name)
+            ?: throw IOException("Le fournisseur SAF refuse la création du fichier dans le dump")
+        try {
+            copyIntoExisting(created.uri, replacementUri)
+        } catch (failure: Exception) {
+            created.delete()
+            throw failure
+        }
+    }
+
+    fun replaceFile(relativePath: String, replacementUri: Uri) {
+        validateDump()
+        val (parent, name) = parentAndName(relativePath, createParents = false)
+        val target = parent.findFile(name)
+            ?: throw IOException("Le fichier à remplacer n'existe pas dans le dump")
+        if (!target.isFile) throw IOException("La cible n'est pas un fichier")
+        copyIntoExisting(target.uri, replacementUri)
+    }
+
+    fun deleteEntry(relativePath: String) {
+        validateDump()
+        val normalized = normalize(relativePath)
+        if (normalized == "eboot.bin" || normalized == "sce_sys" ||
+            normalized == "sce_sys/param.json" || normalized == "sce_sys/param.sfo") {
+            throw IOException("Suppression refusée : élément indispensable à l'identification du dump")
+        }
+        val (parent, name) = parentAndName(normalized, createParents = false)
+        val target = parent.findFile(name) ?: throw IOException("Entrée introuvable dans le dump")
+        if (!target.delete()) throw IOException("Le fournisseur SAF refuse la suppression directe")
+    }
+
+    private fun copyIntoExisting(target: Uri, input: Uri) {
+        val source = resolver.openInputStream(input)
+            ?: throw IOException("Fichier de remplacement inaccessible")
+        val output = resolver.openOutputStream(target, "wt")
+            ?: throw IOException("Le fournisseur SAF n'autorise pas l'écriture directe dans cette entrée")
+        source.use { inputStream ->
+            output.use { outputStream -> inputStream.copyTo(outputStream, 64 * 1024); outputStream.flush() }
+        }
+    }
+
+    private fun parentAndName(path: String, createParents: Boolean): Pair<DocumentFile, String> {
+        val normalized = normalize(path)
+        val parts = normalized.split('/')
+        var current = root
+        for (part in parts.dropLast(1)) {
+            var next = current.findFile(part)
+            if (next == null && createParents) next = current.createDirectory(part)
+            if (next?.isDirectory != true) throw IOException("Dossier parent absent ou inaccessible : $part")
+            current = next
+        }
+        return current to parts.last()
+    }
+
+    private fun normalize(path: String): String {
+        val trimmed = path.trim().replace('\\', '/')
+        if (trimmed.isBlank() || trimmed.startsWith('/') || trimmed.contains(':')) {
+            throw IOException("Chemin interne au dump invalide")
+        }
+        val parts = trimmed.split('/')
+        if (parts.any { it.isBlank() || it == "." || it == ".." }) {
+            throw IOException("Chemin interne au dump invalide")
+        }
+        return parts.joinToString("/")
+    }
+
+    private fun mimeFromName(name: String): String {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: "application/octet-stream"
+    }
+}

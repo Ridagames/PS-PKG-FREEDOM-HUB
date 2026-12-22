@@ -1,0 +1,48 @@
+package com.venice.pkgmerger
+
+/** Source unique des capacités réellement disponibles pour l'éditeur. */
+internal object EditorFormatSupport {
+    enum class Operation { INSPECT, ADD, DELETE, REPLACE }
+    data class Capability(val operation: Operation, val enabled: Boolean, val limit: String)
+
+    fun forExtension(extension: String): List<Capability> {
+        return when (extension.lowercase().removePrefix(".")) {
+            "pkg", "fpkg" -> listOf(
+                Capability(Operation.INSPECT, true, "Table PKG externe"),
+                Capability(Operation.REPLACE, true, "Entrée externe, taille identique, 4 Mio maximum ; empreintes et signature invalidées"),
+                Capability(Operation.ADD, false, "Mise à jour de la table et des empreintes non implémentée"),
+                Capability(Operation.DELETE, false, "Mise à jour de la table et des empreintes non implémentée")
+            )
+            "exfat" -> listOf(
+                Capability(Operation.INSPECT, true, "Volume et entrées exFAT"),
+                Capability(Operation.REPLACE, true, "Fichier à taille identique, 4 Mio maximum"),
+                Capability(Operation.ADD, false, "Allocation clusters, bitmap et répertoire non implémentés"),
+                Capability(Operation.DELETE, false, "Libération clusters, bitmap et répertoire non implémentée")
+            )
+            "ffpkg" -> listOf(
+                Capability(Operation.INSPECT, true, "Superbloc UFS2"),
+                Capability(Operation.REPLACE, true, "Par inode connu, blocs directs uniquement, taille identique, 4 Mio maximum"),
+                Capability(Operation.ADD, false, "Allocation UFS2 et groupes de cylindres non implémentés"),
+                Capability(Operation.DELETE, false, "Allocation UFS2 et groupes de cylindres non implémentés")
+            )
+            "ffpfs" -> listOf(
+                Capability(Operation.INSPECT, true, "Superbloc, inodes 32 bits et entrées de répertoire"),
+                Capability(Operation.REPLACE, false, "Cartographie des blocs PFS et intégrité non finalisées"),
+                Capability(Operation.ADD, false, "Allocation des inodes et blocs PFS non implémentée"),
+                Capability(Operation.DELETE, false, "Allocation des inodes et blocs PFS non implémentée")
+            )
+            "ffpfsc" -> listOf(
+                Capability(Operation.INSPECT, false, "Format volontairement exclu"),
+                Capability(Operation.REPLACE, false, "Format volontairement exclu"),
+                Capability(Operation.ADD, false, "Format volontairement exclu"),
+                Capability(Operation.DELETE, false, "Format volontairement exclu")
+            )
+            else -> listOf(
+                Capability(Operation.INSPECT, false, "Format non reconnu"),
+                Capability(Operation.REPLACE, false, "Format non reconnu"),
+                Capability(Operation.ADD, false, "Format non reconnu"),
+                Capability(Operation.DELETE, false, "Format non reconnu")
+            )
+        }
+    }
+}

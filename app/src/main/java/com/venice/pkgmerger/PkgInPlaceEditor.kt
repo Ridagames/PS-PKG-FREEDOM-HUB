@@ -12,7 +12,7 @@ import java.util.Locale
 
 /**
  * Opérations directes sur la table externe du PKG source sélectionné :
- * remplacement à taille identique ou plus petit dans l'espace déjà alloué, et suppression d'une entrée ordinaire de l'index.
+ * remplacement à taille identique, réduction ou croissance dans un espace adjacent vérifié nul, et suppression d'une entrée ordinaire de l'index.
  *
  * Aucun fichier PKG temporaire n'est créé. Une suppression laisse les octets du payload
  * orphelins dans le conteneur ; signatures et empreintes ne sont pas recalculées.
@@ -243,14 +243,40 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             }
         }
         if (selectedRecord < 0) throw IOException("Entrée PKG introuvable")
-        if (selectedSize <= 0L || replacement.size.toLong() > selectedSize || replacement.size.toLong() > 0xFFFF_FFFFL) {
-            throw IOException("Le remplacement PKG doit être non vide et ne pas dépasser la taille actuellement allouée à l'entrée (taille encodée sur 32 bits)")
+        if (selectedSize <= 0L || replacement.size.toLong() > 0xFFFF_FFFFL) {
+            throw IOException("Le remplacement PKG doit être non vide et sa taille doit tenir sur 32 bits")
         }
         ranges.sortBy { it.first }
         for (i in 1 until ranges.size) {
             if (ranges[i].first < ranges[i - 1].second) {
                 throw IOException("Les plages de données PKG se chevauchent ; écriture refusée")
             }
+        }
+
+        // Une croissance n'est autorisée que dans un espace libre contigu dont chaque octet
+        // est nul. Cela évite d'écraser une autre entrée ou des données non indexées.
+        val replacementEnd = try { Math.addExact(selectedOffset, replacement.size.toLong()) }
+            catch (_: ArithmeticException) { throw IOException("Fin du remplacement PKG débordante") }
+        val selectedEnd = try { Math.addExact(selectedOffset, selectedSize) }
+            catch (_: ArithmeticException) { throw IOException("Fin de l'entrée PKG débordante") }
+        if (replacement.size.toLong() > selectedSize) {
+            val nextEntryStart = ranges.firstOrNull { it.first >= selectedEnd }?.first ?: sourceSize
+            val tableEnd = try { Math.addExact(tableOffset, tableLength) }
+                catch (_: ArithmeticException) { throw IOException("Fin de table PKG débordante") }
+            if (replacementEnd > nextEntryStart ||
+                (selectedOffset < tableEnd && replacementEnd > tableOffset)) {
+                throw IOException("Croissance PKG refusée : l'espace adjacent est occupé par une autre entrée ou la table")
+            }
+            val growthLength = replacement.size.toLong() - selectedSize
+            if (growthLength > MAX_WRITE_BYTES.toLong()) throw IOException("Espace de croissance PKG trop volumineux")
+            val gap = source.readSourceRange(selectedEnd, growthLength.toInt())
+            if (gap.any { it != 0.toByte() }) {
+                throw IOException("Croissance PKG refusée : l'espace libre adjacent n'est pas entièrement nul")
+            }
+        }
+        val transactionOverhead = PKG_HEADER_SIZE.toLong() + ENTRY_SIZE.toLong()
+        if (replacement.size.toLong() + transactionOverhead > MAX_TRANSACTION_BYTES) {
+            throw IOException("Remplacement trop volumineux pour la transaction directe sécurisée")
         }
         val sizeFieldOffset = Math.addExact(tableOffset, selectedRecord.toLong() + 20L)
         val expectedPayload = source.readSourceRange(selectedOffset, replacement.size)

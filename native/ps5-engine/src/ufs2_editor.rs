@@ -118,7 +118,7 @@ impl Ufs2Superblock {
         Err(Ufs2Error::UnsupportedWrite("UFS2 inode and allocation bitmap updates are not implemented"))
     }
     pub fn plan_delete(&self, _inode: u64) -> Result<(), Ufs2Error> {
-        Err(Ufs2Error::UnsupportedWrite("UFS2 inode and allocation bitmap updates are not implemented"))
+        Err(Ufs2Error::UnsupportedWrite("Native UFS2 inode reclamation is not implemented; Android can only unlink a regular-file dirent without freeing inode/data blocks"))
     }
 }
 

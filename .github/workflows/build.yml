@@ -3656,6 +3656,9 @@ jobs:
               private val exportRequestCode=7413
               private val reportRequestCode=7414
               private var pendingReport:String?=null
+              private val inspectorBugScreenshotRequestCode=7420
+              private var inspectorBugScreenshotUri:Uri?=null
+              private var inspectorBugScreenshotLabel:TextView?=null
               private val directEditorPick=7415
               private val directDumpTreePick=7416
               private val directDumpFilePick=7417
@@ -4127,7 +4130,7 @@ jobs:
                       onUniverse={ if(includeUniverse) chooseInspectorTheme() },
                       onLanguage={ chooseInspectorLanguage() },
                       onUpdates={ checkInspectorUpdates() },
-                      onBug={ openMainHub("open_bug_report") },
+                      onBug={ showInspectorBugReportDialog() },
                       onAbout={ openMainHub("open_about") }
                   )
               }
@@ -4193,6 +4196,204 @@ jobs:
                       if (r < l) return false
                   }
                   return false
+              }
+          
+              private fun showInspectorBugReportDialog() {
+                  val p=themeColors()
+                  inspectorBugScreenshotUri=null
+                  val dialog=Dialog(this)
+                  val panel=LinearLayout(this).apply {
+                      orientation=LinearLayout.VERTICAL
+                      setPadding(dp(16),dp(14),dp(16),dp(14))
+                      background=GradientDrawable().apply {
+                          setColor(p.card)
+                          cornerRadius=dp(12).toFloat()
+                          setStroke(dp(2),Color.parseColor(p.border))
+                      }
+                  }
+                  panel.addView(TextView(this).apply {
+                      text="🐞  "+menuText("SIGNALER UN BUG","REPORT A BUG","INFORMAR DE UN ERROR","REPORTAR UM ERRO","FEHLER MELDEN")
+                      textSize=15f
+                      setTextColor(p.second)
+                      typeface=Typeface.DEFAULT_BOLD
+                      setPadding(0,0,0,dp(10))
+                  })
+                  panel.addView(TextView(this).apply {
+                      text=menuText("DESCRIPTION DU PROBLÈME","PROBLEM DESCRIPTION","DESCRIPCIÓN DEL PROBLEMA","DESCRIÇÃO DO PROBLEMA","FEHLERBESCHREIBUNG")
+                      textSize=11f
+                      setTextColor(p.fourth)
+                      typeface=Typeface.DEFAULT_BOLD
+                      setPadding(0,0,0,dp(5))
+                  })
+                  val description=EditText(this).apply {
+                      hint=menuText("Décris précisément le problème…","Describe the problem…","Describe el problema…","Descreva o problema…","Beschreibe das Problem…")
+                      minLines=4
+                      maxLines=6
+                      gravity=Gravity.TOP or Gravity.START
+                      textSize=13f
+                      setTextColor(Color.WHITE)
+                      setHintTextColor(p.fourth)
+                      setPadding(dp(10),dp(9),dp(10),dp(9))
+                      background=GradientDrawable().apply {
+                          setColor(p.first)
+                          cornerRadius=dp(7).toFloat()
+                          setStroke(dp(1),Color.parseColor(p.border))
+                      }
+                  }
+                  panel.addView(description,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) })
+                  panel.addView(hubButton(
+                      menuText("📎 JOINDRE UNE CAPTURE","📎 ATTACH SCREENSHOT","📎 ADJUNTAR CAPTURA","📎 ANEXAR CAPTURA","📎 SCREENSHOT ANHÄNGEN"),
+                      "secondary",false
+                  ) {
+                      val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                          addCategory(Intent.CATEGORY_OPENABLE)
+                          type="image/*"
+                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                      }
+                      startActivityForResult(intent,inspectorBugScreenshotRequestCode)
+                  },LinearLayout.LayoutParams(-1,dp(42)))
+                  inspectorBugScreenshotLabel=TextView(this).apply {
+                      text=menuText("Aucune capture sélectionnée","No screenshot selected","No hay captura seleccionada","Nenhuma captura selecionada","Kein Screenshot ausgewählt")
+                      textSize=11f
+                      setTextColor(p.fourth)
+                      setPadding(dp(4),dp(5),dp(4),dp(9))
+                  }
+                  panel.addView(inspectorBugScreenshotLabel)
+                  val send=Button(this).apply {
+                      text=menuText("ENVOYER","SEND","ENVIAR","ENVIAR","SENDEN")
+                      isAllCaps=false
+                      textSize=12f
+                      setTextColor(Color.WHITE)
+                      typeface=Typeface.DEFAULT_BOLD
+                      background=GradientDrawable().apply {
+                          setColor(Color.parseColor(p.primary))
+                          cornerRadius=dp(7).toFloat()
+                          setStroke(dp(2),Color.parseColor(p.border))
+                      }
+                      setOnClickListener {
+                          val report=description.text.toString().trim()
+                          if(report.isBlank()) {
+                              description.error=menuText("Décris le problème","Describe the problem","Describe el problema","Descreva o problema","Beschreibe das Problem")
+                              return@setOnClickListener
+                          }
+                          isEnabled=false
+                          text=menuText("ENVOI EN COURS…","SENDING…","ENVIANDO…","A ENVIAR…","WIRD GESENDET…")
+                          sendInspectorBugReport(report,inspectorBugScreenshotUri,this@apply,dialog)
+                      }
+                  }
+                  panel.addView(send,LinearLayout.LayoutParams(-1,dp(46)).apply { topMargin=dp(4); bottomMargin=dp(6) })
+                  panel.addView(hubButton(menuText("ANNULER","CANCEL","CANCELAR","CANCELAR","ABBRECHEN"),"secondary",false) {
+                      inspectorBugScreenshotUri=null
+                      inspectorBugScreenshotLabel=null
+                      dialog.dismiss()
+                  },LinearLayout.LayoutParams(-1,dp(40)))
+                  dialog.setContentView(panel)
+                  dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                  dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(260)),-2)
+              }
+          
+              private fun inspectorScreenshotName(uri:Uri):String {
+                  return try {
+                      contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
+                          if(it.moveToFirst()) it.getString(0).orEmpty() else ""
+                      }.orEmpty().ifBlank { "screenshot.jpg" }
+                  } catch (_:Exception) { "screenshot.jpg" }
+              }
+          
+              private fun sendInspectorBugReport(description:String,screenshot:Uri?,sendButton:Button,dialog:Dialog) {
+                  val diagnostics=buildString {
+                      appendLine("Application : PS PKG Freedom Hub / Pkg Inspector")
+                      appendLine("Version : ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                      appendLine("Edition : ${BuildConfig.FLAVOR}")
+                      appendLine("Android : ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+                      appendLine("Device : ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                      appendLine("Source format : ${selectedExtension}")
+                      appendLine("Universe : ${currentTheme}")
+                      appendLine("Language : ${currentLang}")
+                  }
+                  Thread {
+                      var connection:HttpURLConnection?=null
+                      var responseCode=-1
+                      var responseText=""
+                      try {
+                          if(screenshot==null) {
+                              val payload=JSONObject().apply {
+                                  put("service_id","service_fgrpqil")
+                                  put("template_id","template_bchg944")
+                                  put("user_id","07lousmtZhhwtJZAG")
+                                  put("template_params",JSONObject().apply {
+                                      put("subject","Bug report - PS PKG Freedom Hub ${BuildConfig.VERSION_NAME} / Inspector")
+                                      put("message",description)
+                                      put("diagnostics",diagnostics)
+                                  })
+                              }
+                              connection=(URL("https://api.emailjs.com/api/v1.0/email/send").openConnection() as HttpURLConnection).apply {
+                                  requestMethod="POST"
+                                  connectTimeout=15000
+                                  readTimeout=30000
+                                  doOutput=true
+                                  setRequestProperty("Accept","application/json")
+                                  setRequestProperty("Content-Type","application/json; charset=utf-8")
+                              }
+                              connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                          } else {
+                              val imageBytes=contentResolver.openInputStream(screenshot)?.use { it.readBytes() }
+                                  ?: throw IllegalStateException("Impossible de lire la capture sélectionnée")
+                              if(imageBytes.isEmpty()) throw IllegalStateException("La capture sélectionnée est vide")
+                              if(imageBytes.size>5*1024*1024) throw IllegalStateException("La capture dépasse la limite de 5 Mo")
+                              val rawName=inspectorScreenshotName(screenshot)
+                              val safeName=rawName.replace("\\","_").replace("\"","").replace("\r","").replace("\n","")
+                              val payload=JSONObject().apply {
+                                  put("token","RIDA_PKG_HUB_2026_PRIVATE_TOKEN")
+                                  put("description",description)
+                                  put("diagnostics",diagnostics)
+                                  put("fileName",safeName)
+                                  put("mimeType",contentResolver.getType(screenshot) ?: "image/jpeg")
+                                  put("screenshotBase64",android.util.Base64.encodeToString(imageBytes,android.util.Base64.NO_WRAP))
+                              }
+                              connection=(URL("https://script.google.com/macros/s/AKfycbwmqwamqIUSd5eIpIHy8JBKOPk9pWzHgY1HnVl7qzyjU-6UvtpmKkLdlQu2zWYpMgo/exec").openConnection() as HttpURLConnection).apply {
+                                  requestMethod="POST"
+                                  connectTimeout=20000
+                                  readTimeout=60000
+                                  doOutput=true
+                                  instanceFollowRedirects=true
+                                  setRequestProperty("Accept","text/plain")
+                                  setRequestProperty("Content-Type","application/json; charset=utf-8")
+                              }
+                              connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                          }
+                          responseCode=connection.responseCode
+                          responseText=try {
+                              val stream=if(responseCode in 200..299) connection.inputStream else connection.errorStream
+                              stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                          } catch (_:Exception) { "" }
+                          val success=if(screenshot==null) responseCode==HttpURLConnection.HTTP_OK && responseText.trim().equals("OK",true)
+                              else responseCode in 200..299 && responseText.trim().equals("OK",true)
+                          runOnUiThread {
+                              if(isFinishing || isDestroyed) return@runOnUiThread
+                              if(success) {
+                                  inspectorBugScreenshotUri=null
+                                  inspectorBugScreenshotLabel=null
+                                  dialog.dismiss()
+                                  Toast.makeText(this,menuText("Signalement envoyé.","Report sent.","Informe enviado.","Relatório enviado.","Meldung gesendet."),Toast.LENGTH_LONG).show()
+                              } else {
+                                  sendButton.isEnabled=true
+                                  sendButton.text=menuText("ENVOYER","SEND","ENVIAR","ENVIAR","SENDEN")
+                                  Toast.makeText(this,menuText("Échec de l'envoi : ","Sending failed: ","Error al enviar: ","Falha no envio: ","Senden fehlgeschlagen: ")+responseText.take(180).ifBlank { "HTTP $responseCode" },Toast.LENGTH_LONG).show()
+                              }
+                          }
+                      } catch(error:Exception) {
+                          runOnUiThread {
+                              if(isFinishing || isDestroyed) return@runOnUiThread
+                              sendButton.isEnabled=true
+                              sendButton.text=menuText("ENVOYER","SEND","ENVIAR","ENVIAR","SENDEN")
+                              Toast.makeText(this,menuText("Échec de l'envoi : ","Sending failed: ","Error al enviar: ","Falha no envio: ","Senden fehlgeschlagen: ")+(error.message ?: "Network error"),Toast.LENGTH_LONG).show()
+                          }
+                      } finally {
+                          connection?.disconnect()
+                      }
+                  }.start()
               }
           
               private fun openMainHub(action:String) {
@@ -4284,6 +4485,17 @@ jobs:
                               val editor=SafDumpInPlaceEditor(this,treeUri)
                               if(mode=="add") editor.addFile(path,replacement) else editor.replaceFile(path,replacement)
                               (if(mode=="add") "Ajout" else "Remplacement")+" direct terminé : "+path
+                          }
+                      }
+                      return
+                  }
+                  if(requestCode==inspectorBugScreenshotRequestCode) {
+                      if(resultCode==RESULT_OK) {
+                          val screenshot=data?.data
+                          if(screenshot!=null) {
+                              try { contentResolver.takePersistableUriPermission(screenshot,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
+                              inspectorBugScreenshotUri=screenshot
+                              inspectorBugScreenshotLabel?.text=inspectorScreenshotName(screenshot)
                           }
                       }
                       return

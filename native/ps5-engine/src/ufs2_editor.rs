@@ -79,7 +79,8 @@ impl Ufs2Superblock {
             block_size % fragment_size != 0 ||
             fragments_per_block != block_size / fragment_size ||
             cylinder_groups == 0 || inodes_per_group == 0 ||
-            fragments_per_group == 0 || filesystem_fragments == 0 {
+            fragments_per_group == 0 || u32at(16) >= fragments_per_group ||
+            filesystem_fragments == 0 {
             return Err(Ufs2Error::InvalidGeometry);
         }
         filesystem_fragments.checked_mul(fragment_size as u64)

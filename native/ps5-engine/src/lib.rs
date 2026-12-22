@@ -645,3 +645,46 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseExfatDirector
         Err(_) => into_java_string(&mut env, "ERROR: Analyse du répertoire exFAT interrompue.".to_string()),
     }
 }
+
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_ufs2InodeOffset(
+    mut env: JNIEnv, _object: JObject, superblock: JByteArray,
+    image_offset: jlong, superblock_offset: jlong, inode_number: jlong,
+) -> jstring {
+    if image_offset < 0 || superblock_offset < 0 || inode_number < 0 {
+        return into_java_string(&mut env, "ERROR: Paramètres inode UFS2 invalides.".to_string());
+    }
+    let bytes=match env.convert_byte_array(superblock){Ok(v)=>v,Err(e)=>return into_java_string(&mut env,format!("ERROR: Superbloc UFS2 illisible : {e}"))};
+    let result=catch_unwind(AssertUnwindSafe(||{
+        let sb=ufs2_editor::Ufs2Superblock::parse(image_offset as u64,superblock_offset as u64,&bytes).map_err(|e|e.to_string())?;
+        sb.inode_offset(inode_number as u64).map_err(|e|e.to_string())
+    }));
+    match result{Ok(Ok(offset))=>into_java_string(&mut env,format!("OK:{offset}")),Ok(Err(e))=>into_java_string(&mut env,format!("ERROR: {e}")),Err(_)=>into_java_string(&mut env,"ERROR: Calcul d'inode UFS2 interrompu.".to_string())}
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_planUfs2Replace(
+    mut env: JNIEnv, _object: JObject, superblock: JByteArray, inode_bytes: JByteArray,
+    image_offset: jlong, superblock_offset: jlong, source_size: jlong, replacement_length: jlong,
+) -> jstring {
+    if image_offset<0||superblock_offset<0||source_size<0||replacement_length<=0{
+        return into_java_string(&mut env,"ERROR: Paramètres de remplacement UFS2 invalides.".to_string());
+    }
+    let sb_bytes=match env.convert_byte_array(superblock){Ok(v)=>v,Err(e)=>return into_java_string(&mut env,format!("ERROR: Superbloc UFS2 illisible : {e}"))};
+    let inode_data=match env.convert_byte_array(inode_bytes){Ok(v)=>v,Err(e)=>return into_java_string(&mut env,format!("ERROR: Inode UFS2 illisible : {e}"))};
+    let result=catch_unwind(AssertUnwindSafe(||{
+        let sb=ufs2_editor::Ufs2Superblock::parse(image_offset as u64,superblock_offset as u64,&sb_bytes).map_err(|e|e.to_string())?;
+        let inode=ufs2_editor::Ufs2Inode::parse(&inode_data).map_err(|e|e.to_string())?;
+        if inode.size!=replacement_length as u64{return Err("Le remplacement UFS2 doit conserver exactement la taille du fichier".to_string())}
+        let segments=sb.map_direct_file_range(&inode,0,replacement_length as u64).map_err(|e|e.to_string())?;
+        let mut total=0u64;
+        let values:Vec<serde_json::Value>=segments.into_iter().map(|s|{
+            total+=s.length;json!({"sourceOffset":s.source_offset,"length":s.length,"logicalOffset":s.logical_offset})
+        }).collect();
+        if total!=replacement_length as u64{return Err("Plage UFS2 non mappée intégralement".to_string())}
+        for v in &values{let o=v["sourceOffset"].as_u64().unwrap_or(u64::MAX);let n=v["length"].as_u64().unwrap_or(u64::MAX);if o>source_size as u64||n>source_size as u64-o{return Err("Une plage UFS2 dépasse la source".to_string())}}
+        Ok::<serde_json::Value,String>(json!({"segments":values,"length":replacement_length,"inPlace":true,"sameSizeRequired":true}))
+    }));
+    match result{Ok(Ok(v))=>into_java_string(&mut env,format!("OK:{}",v)),Ok(Err(e))=>into_java_string(&mut env,format!("ERROR: {e}")),Err(_)=>into_java_string(&mut env,"ERROR: Planification UFS2 interrompue.".to_string())}
+}

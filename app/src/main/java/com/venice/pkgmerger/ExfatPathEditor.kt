@@ -274,24 +274,33 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
             val parentClusters=volume.fileClusters(directoryFirst,directory.size.toLong(),directoryNoFatChain).toHashSet()
             ensureClustersAllocated(allocationBitmap,parentClusters)
+            val upcaseClusters=HashSet<Long>()
+            // The active up-case table is another root-level system stream.
+            var systemOffset=0
+            while(systemOffset+ENTRY_SIZE<=rootDirectory.size) {
+                val kind=rootDirectory[systemOffset].toInt() and 0xff
+                if(kind==0) break
+                if(kind==0x82) {
+                    val first=u32(rootDirectory,systemOffset+20)
+                    val length=u64(rootDirectory,systemOffset+24)
+                    if(first<2L || first>=clusterCount+2L || length<=0L) {
+                        throw IOException("Entrée de table up-case exFAT invalide")
+                    }
+                    upcaseClusters.addAll(volume.fileClusters(first,length,false))
+                }
+                systemOffset+=ENTRY_SIZE
+            }
             val protectedMetadataClusters=HashSet<Long>().apply {
                 addAll(rootClusters)
                 addAll(bitmapClusters)
-                // The active up-case table is another root-level system stream.
-                var offset=0
-                while(offset+ENTRY_SIZE<=rootDirectory.size) {
-                    val kind=rootDirectory[offset].toInt() and 0xff
-                    if(kind==0) break
-                    if(kind==0x82) {
-                        val first=u32(rootDirectory,offset+20)
-                        val length=u64(rootDirectory,offset+24)
-                        if(first<2L || first>=clusterCount+2L || length<=0L) {
-                            throw IOException("Entrée de table up-case exFAT invalide")
-                        }
-                        addAll(volume.fileClusters(first,length,false))
-                    }
-                    offset+=ENTRY_SIZE
-                }
+                addAll(upcaseClusters)
+            }
+            val metadataClusterCount=rootClusters.size+bitmapClusters.size+upcaseClusters.size
+            if(protectedMetadataClusters.size!=metadataClusterCount) {
+                throw IOException("Les flux de métadonnées exFAT partagent des clusters")
+            }
+            if(directoryFirst!=rootCluster && parentClusters.any { it in protectedMetadataClusters }) {
+                throw IOException("Le répertoire parent chevauche les métadonnées système exFAT")
             }
             ensureClustersAllocated(allocationBitmap,protectedMetadataClusters)
             if(targetClusters.any { it in protectedMetadataClusters || it in parentClusters }) {

@@ -702,6 +702,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         ByteBuffer.wrap(bytes, offset, 8).order(ByteOrder.LITTLE_ENDIAN).long
 
     private companion object {
+        const val ENTRY_SIZE = 32
         const val MAX_FAT_BYTES = 64L * 1024 * 1024
         const val MAX_DIRECTORY_BYTES = 32L * 1024 * 1024
     }

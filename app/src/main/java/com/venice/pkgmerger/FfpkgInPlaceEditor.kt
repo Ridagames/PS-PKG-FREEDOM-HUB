@@ -147,10 +147,14 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
                 offset>source.sourceSize() || blockSize>source.sourceSize()-offset) {
                 throw IOException("Bloc indirect UFS2 hors de l'image")
             }
+            val end=Math.addExact(offset,blockSize)
+            if(pointerRanges.any { offset<it.second && end>it.first }) {
+                throw IOException("Les blocs de pointeurs indirects UFS2 se chevauchent")
+            }
             val bytes=source.readSourceRange(offset,blockSize.toInt())
             if(bytes.size!=blockSize.toInt()) throw IOException("Lecture incomplète d'un bloc indirect UFS2")
             pointerBlocks[fragment]=bytes
-            pointerRanges+=offset to (offset+blockSize)
+            pointerRanges+=offset to end
             return bytes
         }
         fun indirectValue(bytes:ByteArray,index:Long):Long {

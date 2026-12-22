@@ -5605,18 +5605,38 @@ jobs:
                       var written=0L
                       var failure:String?=null
                       try {
+                          if(entry.size<0L) throw IOException("Taille de fichier négative")
+                          val sourceDigest=java.security.MessageDigest.getInstance("SHA-256")
                           contentResolver.openOutputStream(destination,"w")?.use { output ->
                               val chunkSize=1024*1024
                               while(written<entry.size) {
                                   val count=minOf(chunkSize.toLong(),entry.size-written).toInt()
                                   val bytes=DumpForgeInspector.readRange(this,source,extension,entry.rawPath,written,count)
                                       ?: throw IllegalStateException("Lecture impossible à l'offset "+written)
-                                  if(bytes.isEmpty() || bytes.size>count) throw IllegalStateException("Bloc de données invalide")
+                                  if(bytes.isEmpty() || bytes.size>count || bytes.size.toLong()>entry.size-written) throw IllegalStateException("Bloc de données invalide")
                                   output.write(bytes)
-                                  written+=bytes.size
+                                  sourceDigest.update(bytes)
+                                  written=Math.addExact(written,bytes.size.toLong())
                               }
                               output.flush()
                           } ?: throw IllegalStateException("Impossible d'écrire dans le fichier de destination")
+                          if(written!=entry.size) throw IOException("Taille écrite incorrecte")
+                          val destinationDigest=java.security.MessageDigest.getInstance("SHA-256")
+                          var verified=0L
+                          contentResolver.openInputStream(destination)?.use { input ->
+                              val buffer=ByteArray(1024*1024)
+                              while(true) {
+                                  val count=input.read(buffer)
+                                  if(count<0) break
+                                  if(count==0) continue
+                                  verified=Math.addExact(verified,count.toLong())
+                                  if(verified>entry.size) throw IOException("La destination contient plus de données que prévu")
+                                  destinationDigest.update(buffer,0,count)
+                              }
+                          } ?: throw IOException("Relecture du fichier extrait impossible")
+                          if(verified!=entry.size || !sourceDigest.digest().contentEquals(destinationDigest.digest())) {
+                              throw IOException("Vérification SHA-256 après extraction échouée")
+                          }
                       } catch (e:Exception) {
                           failure=e.message ?: "Erreur inconnue"
                       }

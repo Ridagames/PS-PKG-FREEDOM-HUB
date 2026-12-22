@@ -10,6 +10,8 @@ use std::io;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ps5_dump_forge_core::remote::{self, FlinkPath, Remote, RemoteEntry, RemoteStat};
 
+pub mod pkg_editor;
+
 static ACTIVE_JOB: OnceLock<Mutex<Option<(Jobs, u64)>>> = OnceLock::new();
 
 const SAF_KEY: &str = "8f31a9d2c4e647b0a15d9c3e7f2a6b40";

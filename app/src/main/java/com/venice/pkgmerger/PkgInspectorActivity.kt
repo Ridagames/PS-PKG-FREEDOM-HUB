@@ -652,7 +652,6 @@ class PkgInspectorActivity : Activity() {
         }
     }
 
-    /** Détecte le début réel du volume exFAT dans une image brute ou une partition MBR/GPT. */
     /** Détecte le volume exFAT et les limites de sa partition dans une image brute MBR/GPT. */
     private fun detectExfatPartition(uri:Uri,extension:String):Pair<Long,Long?>? {
         fun isBoot(bytes:ByteArray?) = bytes!=null && bytes.size>=512 &&

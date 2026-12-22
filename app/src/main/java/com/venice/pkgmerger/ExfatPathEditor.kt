@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 
 /**
  * Résolution de chemins exFAT depuis la racine d'un volume/partition exFAT brut.

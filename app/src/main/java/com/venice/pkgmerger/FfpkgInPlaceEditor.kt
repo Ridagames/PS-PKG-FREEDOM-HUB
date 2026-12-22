@@ -116,8 +116,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val filesystemFragments=geometry.getLong("filesystemFragments")
         val fragmentsPerGroup=geometry.getLong("fragmentsPerGroup")
         val cylinderGroups=geometry.getLong("cylinderGroups")
-        val cgOffset=ByteBuffer.wrap(sb).order(ByteOrder.LITTLE_ENDIAN).getInt(24).toLong() and 0xffffffffL
-        val cgMask=ByteBuffer.wrap(sb).order(ByteOrder.LITTLE_ENDIAN).getInt(28).toLong() and 0xffffffffL
+        // UFS2 cgstart() is exactly cgbase(); cgoffset/cgmask apply to UFS1 only.
         val dataStartInGroup=ByteBuffer.wrap(sb).order(ByteOrder.LITTLE_ENDIAN).getInt(20).toLong() and 0xffffffffL
         val fileSize=ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(16)
         if(blockSize !in 4096L..65536L || fragmentSize<=0L || fragmentsPerBlock<=0L ||
@@ -138,9 +137,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             val group=fragment/fragmentsPerGroup
             if(group>=cylinderGroups) throw IOException("Groupe de cylindres UFS2 hors limites")
             val groupBase=Math.multiplyExact(group,fragmentsPerGroup)
-            val skew=Math.multiplyExact(group and cgMask.inv(),cgOffset)
-            val groupStart=Math.addExact(groupBase,skew)
-            val dataStart=Math.addExact(groupStart,dataStartInGroup)
+            val dataStart=Math.addExact(groupBase,dataStartInGroup)
             val groupEnd=Math.addExact(groupBase,fragmentsPerGroup)
             val extentEnd=Math.addExact(fragment,count)
             if(fragment<dataStart || extentEnd>groupEnd) {

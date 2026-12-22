@@ -199,3 +199,22 @@ pub fn parse_directory_entries(bytes:&[u8])->Result<Vec<ExfatDirectoryEntry>,Exf
     }
     Ok(result)
 }
+
+#[cfg(test)]
+mod directory_tests {
+    use super::*;
+    #[test]
+    fn finds_active_directory_entries() {
+        let mut bytes=vec![0u8;4*ENTRY_SIZE];
+        bytes[0]=FILE_ENTRY;bytes[1]=2;
+        bytes[ENTRY_SIZE]=STREAM_ENTRY;
+        bytes[ENTRY_SIZE+3]=1;
+        bytes[ENTRY_SIZE+20..ENTRY_SIZE+24].copy_from_slice(&7u32.to_le_bytes());
+        bytes[ENTRY_SIZE+24..ENTRY_SIZE+32].copy_from_slice(&12u64.to_le_bytes());
+        bytes[2*ENTRY_SIZE]=NAME_ENTRY;
+        bytes[2*ENTRY_SIZE+2..2*ENTRY_SIZE+4].copy_from_slice(&(b'X' as u16).to_le_bytes());
+        ExfatFileEntry::refresh_checksum(&mut bytes[..3*ENTRY_SIZE]).unwrap();
+        let entries=parse_directory_entries(&bytes).unwrap();
+        assert_eq!(entries.len(),1);assert_eq!(entries[0].entry.name,"X");assert_eq!(entries[0].record_offset,0);
+    }
+}

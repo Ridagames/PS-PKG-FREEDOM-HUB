@@ -27,6 +27,54 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val integrityDigestsUpdated: Boolean
     )
 
+    fun replaceEntryByName(
+        internalPath: String,
+        replacementUri: Uri,
+        allowIntegrityInvalidation: Boolean = false
+    ): ReplaceResult {
+        val size = source.sourceSize()
+        val header = source.readSourceRange(0L, PKG_HEADER_SIZE)
+        val headerView = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
+        val count = headerView.getInt(0x10)
+        val tableOffset = headerView.getInt(0x18).toLong() and 0xFFFF_FFFFL
+        if (count < 0 || count > MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide")
+        val tableLength = count.toLong() * ENTRY_SIZE
+        if (tableLength > MAX_METADATA_BYTES || tableOffset > size || tableLength > size - tableOffset) {
+            throw IOException("Table PKG invalide")
+        }
+        val table = source.readSourceRange(tableOffset, tableLength.toInt())
+        val tableView = ByteBuffer.wrap(table).order(ByteOrder.BIG_ENDIAN)
+        var namesOffset = -1L
+        var namesLength = -1L
+        for (i in 0 until count) {
+            val record = i * ENTRY_SIZE
+            if (tableView.getInt(record) == 0x200) {
+                namesOffset = tableView.getInt(record + 16).toLong() and 0xFFFF_FFFFL
+                namesLength = tableView.getInt(record + 20).toLong() and 0xFFFF_FFFFL
+                break
+            }
+        }
+        if (namesOffset < 0L || namesLength <= 0L || namesLength > MAX_METADATA_BYTES ||
+            namesOffset > size || namesLength > size - namesOffset) {
+            throw IOException("Table des noms PKG absente ou invalide")
+        }
+        val names = source.readSourceRange(namesOffset, namesLength.toInt())
+        for (i in 0 until count) {
+            val record = i * ENTRY_SIZE
+            val id = tableView.getInt(record)
+            val nameOffset = tableView.getInt(record + 4)
+            if (nameOffset <= 0 || id == 0x1 || id == 0x10 || id == 0x20 ||
+                id == 0x80 || id == 0x100 || id == 0x200) continue
+            if (nameOffset >= names.size) continue
+            var end = nameOffset
+            while (end < names.size && names[end].toInt() != 0) end++
+            if (end == names.size) continue
+            val name = String(names, nameOffset, end - nameOffset, Charsets.UTF_8)
+            if (name == internalPath) return replaceExistingEntry(id, replacementUri, allowIntegrityInvalidation)
+        }
+        throw IOException("Entrée PKG introuvable : $internalPath")
+    }
+
     fun replaceExistingEntry(entryId: Int, replacementUri: Uri, allowIntegrityInvalidation: Boolean = false): ReplaceResult {
         val sourceSize = source.sourceSize()
         if (sourceSize < PKG_HEADER_SIZE) throw IOException("PKG incomplet")
@@ -90,6 +138,8 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
     private companion object {
         const val PKG_HEADER_SIZE = 0x1000
         const val ENTRY_SIZE = 32
+        const val MAX_METADATA_BYTES = 4 * 1024 * 1024
+        const val MAX_ENTRY_COUNT = 1_000_000
         const val MAX_ENTRY_COUNT = 1_000_000
         const val MAX_WRITE_BYTES = 4 * 1024 * 1024
     }

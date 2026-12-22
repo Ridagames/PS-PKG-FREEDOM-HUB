@@ -92,7 +92,9 @@ impl ExfatFileEntry {
         }
         let stream_flags = stream[1];
         // Bits 2..7 are reserved. A non-empty stream must declare an allocation.
-        if stream_flags & !0x03 != 0 || (le_u64(stream, 24) > 0 && stream_flags & 0x01 == 0) {
+        if stream_flags & !0x03 != 0 ||
+            (stream_flags & 0x02 != 0 && stream_flags & 0x01 == 0) ||
+            (le_u64(stream, 24) > 0 && stream_flags & 0x01 == 0) {
             return Err(ExfatError::InvalidStreamFlags(stream_flags));
         }
         let valid_data_length = le_u64(stream, 8);
@@ -242,6 +244,24 @@ mod tests {
         assert!(matches!(
             ExfatFileEntry::parse(&set),
             Err(ExfatError::InvalidDataLength { valid: 5, data: 4 })
+        ));
+    }
+
+    #[test]
+    fn rejects_no_fat_chain_without_allocation_possible() {
+        let mut set = vec![0u8; 3 * ENTRY_SIZE];
+        set[0] = FILE_ENTRY;
+        set[1] = 2;
+        set[ENTRY_SIZE] = STREAM_ENTRY;
+        set[ENTRY_SIZE + 1] = 0x02;
+        set[ENTRY_SIZE + 3] = 1;
+        set[2 * ENTRY_SIZE] = NAME_ENTRY;
+        set[2 * ENTRY_SIZE + 2..2 * ENTRY_SIZE + 4]
+            .copy_from_slice(&(b'X' as u16).to_le_bytes());
+        ExfatFileEntry::refresh_checksum(&mut set).unwrap();
+        assert!(matches!(
+            ExfatFileEntry::parse(&set),
+            Err(ExfatError::InvalidStreamFlags(0x02))
         ));
     }
 

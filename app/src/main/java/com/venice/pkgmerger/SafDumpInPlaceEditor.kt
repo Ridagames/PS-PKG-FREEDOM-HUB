@@ -197,22 +197,45 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             ?: throw IOException("Fichier de remplacement inaccessible")
         val output = resolver.openOutputStream(target, "wt")
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'écriture directe dans cette entrée")
+        val expectedDigest = java.security.MessageDigest.getInstance("SHA-256")
+        var expectedLength = 0L
         source.use { inputStream ->
             output.use { outputStream ->
                 val buffer = ByteArray(64 * 1024)
-                var total = 0L
                 while (true) {
                     val count = inputStream.read(buffer)
                     if (count < 0) break
-                    total += count
-                    if (total > MAX_REPLACE_BYTES) {
+                    expectedLength = Math.addExact(expectedLength, count.toLong())
+                    if (expectedLength > MAX_REPLACE_BYTES) {
                         throw IOException("Fichier supérieur à 32 Mio : ajout refusé")
                     }
+                    expectedDigest.update(buffer, 0, count)
                     outputStream.write(buffer, 0, count)
                 }
-                if (total == 0L) throw IOException("Le fichier à ajouter est vide")
+                if (expectedLength == 0L) throw IOException("Le fichier à ajouter est vide")
                 outputStream.flush()
             }
+        }
+
+        val verification = resolver.openInputStream(target)
+            ?: throw IOException("Impossible de relire le fichier ajouté pour vérification")
+        val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
+        var actualLength = 0L
+        verification.use { stream ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                actualLength = Math.addExact(actualLength, count.toLong())
+                if (actualLength > MAX_REPLACE_BYTES) {
+                    throw IOException("Le fichier ajouté dépasse la limite autorisée lors de la vérification")
+                }
+                actualDigest.update(buffer, 0, count)
+            }
+        }
+        if (actualLength != expectedLength ||
+            !java.security.MessageDigest.isEqual(expectedDigest.digest(), actualDigest.digest())) {
+            throw IOException("Vérification SHA-256 du fichier ajouté échouée")
         }
     }
 

@@ -103,7 +103,10 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 val result=try {
                     direct.replaceFile(directory.copyOfRange(offset, offset + length), partitionOffset, replacementUri)
                 } catch(failure:Exception) {
-                    throw IOException("Échec du remplacement ; le volume exFAT reste marqué comme modifié pour contrôle.",failure)
+                    if(!failure.message.orEmpty().contains("restauration impossible",ignoreCase=true)) {
+                        runCatching { clearVolumeDirty(dirtyState,null) }.onFailure { failure.addSuppressed(it) }
+                    }
+                    throw IOException("Échec du remplacement direct exFAT.",failure)
                 }
                 try { clearVolumeDirty(dirtyState,null) }
                 catch(failure:Exception) {
@@ -381,7 +384,10 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             try {
                 source.writeSourceSegments(patches+reclaimPatches)
             } catch(failure:Exception) {
-                throw IOException("Échec de suppression ; le volume exFAT reste marqué comme modifié pour contrôle.",failure)
+                if(!failure.message.orEmpty().contains("restauration impossible",ignoreCase=true)) {
+                    runCatching { clearVolumeDirty(dirtyState,null) }.onFailure { failure.addSuppressed(it) }
+                }
+                throw IOException("Échec de suppression directe exFAT.",failure)
             }
             val updatedAllocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
             if(updatedAllocationBitmap.size.toLong()!=bitmapLength) {

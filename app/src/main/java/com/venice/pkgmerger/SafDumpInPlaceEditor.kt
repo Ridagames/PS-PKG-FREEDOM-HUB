@@ -23,14 +23,14 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
 
     fun validateDump(): Platform {
         if (!root.isDirectory) throw IOException("La source sélectionnée n'est pas un dump")
-        val sceSys = root.findFile("sce_sys")
-        val eboot = root.findFile("eboot.bin")
+        val sceSys = findUniqueChild(root, "sce_sys")
+        val eboot = findUniqueChild(root, "eboot.bin")
         if (sceSys?.isDirectory != true || eboot?.isFile != true) {
             throw IOException("Dump refusé : sce_sys/ ou eboot.bin manquant")
         }
         if (eboot.length() <= 0L) throw IOException("Dump refusé : eboot.bin est vide")
-        val ps5Param = sceSys.findFile("param.json")
-        val ps4Param = sceSys.findFile("param.sfo")
+        val ps5Param = findUniqueChild(sceSys, "param.json")
+        val ps4Param = findUniqueChild(sceSys, "param.sfo")
         if (ps4Param?.isFile == true) {
             validateParamSfo(ps4Param.uri)
             return Platform.PS4

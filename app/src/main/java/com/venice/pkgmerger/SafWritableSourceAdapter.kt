@@ -3,6 +3,7 @@ package com.venice.pkgmerger
 import android.content.Context
 import android.net.Uri
 import android.system.Os
+import android.system.OsConstants
 import androidx.documentfile.provider.DocumentFile
 import java.io.IOException
 
@@ -32,6 +33,12 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en lecture/écriture")
         descriptor.use { pfd ->
             val fd = pfd.fileDescriptor
+            try {
+                Os.flock(fd, OsConstants.LOCK_EX)
+            } catch (failure: Exception) {
+                throw IOException("Le fournisseur SAF ne permet pas de verrouiller la source pour une édition exclusive", failure)
+            }
+            try {
             val size = Os.fstat(fd).st_size
             if (offset > size || length.toLong() > size - offset) {
                 throw IOException("Lecture refusée : la plage dépasse la taille de la source")
@@ -122,6 +129,9 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
                     throw IOException("Échec d'écriture et restauration impossible : source à vérifier immédiatement", restoreFailure)
                 }
                 throw IOException("Transaction annulée ; les octets d'origine ont été restaurés et vérifiés", failure)
+            }
+            } finally {
+                runCatching { Os.flock(fd, OsConstants.LOCK_UN) }
             }
         }
     }

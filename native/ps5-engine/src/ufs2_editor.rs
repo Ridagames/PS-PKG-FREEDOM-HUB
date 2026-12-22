@@ -15,6 +15,9 @@ pub enum Ufs2Error {
     InvalidMagic,
     InvalidGeometry,
     OffsetOverflow,
+    InvalidInode,
+    UnsupportedIndirectBlocks,
+    FileRangeOutOfBounds,
     UnsupportedWrite(&'static str),
 }
 impl fmt::Display for Ufs2Error {
@@ -24,6 +27,9 @@ impl fmt::Display for Ufs2Error {
             Self::InvalidMagic => write!(f, "UFS2 superblock magic not found"),
             Self::InvalidGeometry => write!(f, "Invalid UFS2 filesystem geometry"),
             Self::OffsetOverflow => write!(f, "UFS2 offset arithmetic overflow"),
+            Self::InvalidInode => write!(f, "Invalid UFS2 inode"),
+            Self::UnsupportedIndirectBlocks => write!(f, "UFS2 file requires indirect blocks not yet supported"),
+            Self::FileRangeOutOfBounds => write!(f, "UFS2 file range outside file size"),
             Self::UnsupportedWrite(reason) => write!(f, "UFS2 edit refused: {reason}"),
         }
     }
@@ -36,6 +42,7 @@ pub struct Ufs2Superblock {
     pub block_size: u32,
     pub fragment_size: u32,
     pub fragments_per_block: u32,
+    pub inode_start_fragment: u32,
     pub inode_size: u32,
     pub inodes_per_group: u32,
     pub fragments_per_group: u32,
@@ -72,7 +79,7 @@ impl Ufs2Superblock {
         }
         Ok(Self {
             image_offset, superblock_offset, block_size, fragment_size,
-            fragments_per_block, inode_size, inodes_per_group,
+            fragments_per_block, inode_start_fragment: u32at(16), inode_size, inodes_per_group,
             fragments_per_group, filesystem_fragments, cylinder_groups,
         })
     }
@@ -133,4 +140,100 @@ mod tests {
         let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();
         assert!(sb.plan_add(4096).is_err());assert!(sb.plan_delete(2).is_err());
     }
+}
+
+
+pub const UFS2_INODE_SIZE: usize = 256;
+pub const UFS2_DIRECT_BLOCKS: usize = 12;
+pub const UFS2_INDIRECT_BLOCKS: usize = 3;
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct Ufs2Inode {
+    pub mode:u16,
+    pub link_count:u16,
+    pub size:u64,
+    pub allocated_bytes:u64,
+    pub direct_fragments:[u64;UFS2_DIRECT_BLOCKS],
+    pub indirect_fragments:[u64;UFS2_INDIRECT_BLOCKS],
+}
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct Ufs2Segment { pub source_offset:u64,pub length:u64,pub logical_offset:u64 }
+impl Ufs2Inode {
+    pub fn parse(bytes:&[u8])->Result<Self,Ufs2Error>{
+        if bytes.len()<UFS2_INODE_SIZE{return Err(Ufs2Error::TruncatedSuperblock)}
+        let u16at=|o:usize|u16::from_le_bytes(bytes[o..o+2].try_into().unwrap());
+        let u64at=|o:usize|u64::from_le_bytes(bytes[o..o+8].try_into().unwrap());
+        let mut direct_fragments=[0u64;UFS2_DIRECT_BLOCKS];
+        let mut indirect_fragments=[0u64;UFS2_INDIRECT_BLOCKS];
+        for(i,v)in direct_fragments.iter_mut().enumerate(){*v=u64at(112+i*8);}
+        for(i,v)in indirect_fragments.iter_mut().enumerate(){*v=u64at(208+i*8);}
+        let inode=Self{mode:u16at(0),link_count:u16at(2),size:u64at(16),allocated_bytes:u64at(24),direct_fragments,indirect_fragments};
+        if inode.mode==0||inode.link_count==0{return Err(Ufs2Error::InvalidInode)}
+        Ok(inode)
+    }
+    pub fn is_directory(&self)->bool{self.mode&0xF000==0x4000}
+    pub fn is_regular_file(&self)->bool{self.mode&0xF000==0x8000}
+}
+impl Ufs2Superblock {
+    pub fn inode_offset(&self,inode_number:u64)->Result<u64,Ufs2Error>{
+        if self.inodes_per_group==0||self.fragments_per_group==0||inode_number>=self.inodes_per_group as u64*self.cylinder_groups as u64{return Err(Ufs2Error::InvalidInode)}
+        let inopb=self.block_size as u64/UFS2_INODE_SIZE as u64;
+        if inopb==0{return Err(Ufs2Error::InvalidGeometry)}
+        let cg=inode_number/self.inodes_per_group as u64;
+        let local=inode_number%self.inodes_per_group as u64;
+        let block=local/inopb;
+        let index=local%inopb;
+        let frag_index=(cg*self.fragments_per_group as u64)
+            .checked_add(self.inode_start_fragment as u64)
+            .and_then(|v|v.checked_add(block*self.fragments_per_block as u64))
+            .ok_or(Ufs2Error::OffsetOverflow)?;
+        self.image_offset.checked_add(frag_index.checked_mul(self.fragment_size as u64).ok_or(Ufs2Error::OffsetOverflow)?)
+            .and_then(|v|v.checked_add(index*UFS2_INODE_SIZE as u64)).ok_or(Ufs2Error::OffsetOverflow)
+    }
+
+    /// Map only direct-block files. Any file requiring indirect pointers is rejected.
+    pub fn map_direct_file_range(&self,inode:&Ufs2Inode,logical_offset:u64,length:u64)->Result<Vec<Ufs2Segment>,Ufs2Error>{
+        if !inode.is_regular_file()||length==0||logical_offset>inode.size||length>inode.size-logical_offset{return Err(Ufs2Error::FileRangeOutOfBounds)}
+        let direct_capacity=(UFS2_DIRECT_BLOCKS as u64).checked_mul(self.block_size as u64).ok_or(Ufs2Error::OffsetOverflow)?;
+        if inode.size>direct_capacity{return Err(Ufs2Error::UnsupportedIndirectBlocks)}
+        let end=logical_offset.checked_add(length).ok_or(Ufs2Error::OffsetOverflow)?;
+        let mut logical=logical_offset;let mut out=Vec::new();
+        while logical<end{
+            let index=(logical/self.block_size as u64) as usize;
+            let within=logical%self.block_size as u64;
+            let fragment=inode.direct_fragments[index];
+            if fragment==0||fragment>=self.filesystem_fragments{return Err(Ufs2Error::InvalidInode)}
+            let chunk=(self.block_size as u64-within).min(end-logical);
+            let source_offset=self.image_offset.checked_add(fragment.checked_mul(self.fragment_size as u64).ok_or(Ufs2Error::OffsetOverflow)?)
+                .and_then(|v|v.checked_add(within)).ok_or(Ufs2Error::OffsetOverflow)?;
+            out.push(Ufs2Segment{source_offset,length:chunk,logical_offset:logical});logical+=chunk;
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct Ufs2Dirent { pub inode:u32,pub kind:u8,pub name:String,pub record_length:u16 }
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub enum Ufs2DirError { Truncated,InvalidRecord,InvalidName,InodeOutOfRange }
+impl fmt::Display for Ufs2DirError{
+ fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{match self{Self::Truncated=>write!(f,"UFS2 directory record truncated"),Self::InvalidRecord=>write!(f,"Invalid UFS2 directory record"),Self::InvalidName=>write!(f,"Invalid UFS2 directory name"),Self::InodeOutOfRange=>write!(f,"UFS2 directory inode out of range")}}
+}
+impl Ufs2Dirent{
+ pub fn parse_all(bytes:&[u8],inode_limit:u64)->Result<Vec<Self>,Ufs2DirError>{
+  let mut out=Vec::new();let mut offset=0usize;
+  while offset<bytes.len(){
+   if bytes.len()-offset<8{return Err(Ufs2DirError::Truncated)}
+   let ino=u32::from_le_bytes(bytes[offset..offset+4].try_into().unwrap());
+   let reclen=u16::from_le_bytes(bytes[offset+4..offset+6].try_into().unwrap());
+   let kind=bytes[offset+6];let namelen=bytes[offset+7] as usize;
+   if reclen<8||reclen%4!=0||reclen as usize>bytes.len()-offset||8+namelen+1>reclen as usize{return Err(Ufs2DirError::InvalidRecord)}
+   if ino==0{offset+=reclen as usize;continue}
+   if ino as u64>=inode_limit{return Err(Ufs2DirError::InodeOutOfRange)}
+   let raw=&bytes[offset+8..offset+8+namelen];
+   if bytes[offset+8+namelen]!=0||raw.contains(&0){return Err(Ufs2DirError::InvalidName)}
+   let name=std::str::from_utf8(raw).map_err(|_|Ufs2DirError::InvalidName)?.to_string();
+   out.push(Self{inode:ino,kind,name,record_length:reclen});offset+=reclen as usize;
+  }Ok(out)
+ }
 }

@@ -77,8 +77,9 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
         if(allocationBitmap.size.toLong()!=bitmapLength) throw IOException("Lecture incomplète du bitmap exFAT")
         validateAllocationBitmap(allocationBitmap,clusterCount)
-        val rootClusters=volume.fileClusters(rootCluster,directory.size.toLong(),false)
-        val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false)
+        val rootClusters=volume.fileClusters(rootCluster,directory.size.toLong(),false).toHashSet()
+        val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
+        if(rootClusters.any { it in bitmapClusters }) throw IOException("Les clusters de la racine et du bitmap exFAT se chevauchent")
         ensureClustersAllocated(allocationBitmap,rootClusters+bitmapClusters)
         for (index in parts.indices) {
             val item = findEntry(directory, parts[index])
@@ -89,6 +90,9 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 val first=item.getLong("firstCluster")
                 val dataLength=item.getLong("dataLength")
                 val clusters=volume.fileClusters(first,dataLength,item.optBoolean("noFatChain"))
+                if(clusters.any { it in rootClusters || it in bitmapClusters }) {
+                    throw IOException("Remplacement refusé : le fichier chevauche des métadonnées système exFAT")
+                }
                 for(cluster in clusters) {
                     val bit=(cluster-2L).toInt()
                     if((allocationBitmap[bit/8].toInt() and (1 shl (bit%8)))==0) {

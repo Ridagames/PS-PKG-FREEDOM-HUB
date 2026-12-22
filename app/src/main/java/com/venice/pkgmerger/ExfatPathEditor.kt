@@ -108,6 +108,63 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
 
     data class DeleteResult(val path:String,val entrySetBytes:Int,val clustersReclaimed:Boolean)
 
+    private data class DirtyVolumeState(
+        val mainOffset:Long,
+        val backupOffset:Long,
+        val mainDirtyFlags:ByteArray,
+        val backupDirtyFlags:ByteArray,
+        val mainPercent:ByteArray,
+        val backupPercent:ByteArray
+    )
+
+    /** Set VolumeDirty in both exFAT boot regions before changing allocation metadata. */
+    private fun markVolumeDirty(mainBoot:ByteArray,sectorSize:Long):DirtyVolumeState {
+        val backupOffset=try { Math.addExact(partitionOffset,Math.multiplyExact(12L,sectorSize)) }
+            catch(_:ArithmeticException) { throw IOException("Offset du boot exFAT de secours débordant") }
+        val backupBoot=source.readSourceRange(backupOffset,512)
+        if(backupBoot.size<512 || !backupBoot.copyOfRange(3,11).contentEquals("EXFAT   ".toByteArray()) ||
+            backupBoot[510]!=0x55.toByte() || backupBoot[511]!=0xAA.toByte()) {
+            throw IOException("Boot sector exFAT de secours absent ou invalide ; écriture refusée")
+        }
+        if(!mainBoot.copyOfRange(72,100).contentEquals(backupBoot.copyOfRange(72,100)) ||
+            !mainBoot.copyOfRange(108,111).contentEquals(backupBoot.copyOfRange(108,111))) {
+            throw IOException("Les géométries des boot sectors exFAT principal et de secours divergent")
+        }
+        val mainFlags=u16(mainBoot,106)
+        val backupFlags=u16(backupBoot,106)
+        // Single-FAT volumes must select FAT 0. Refuse dirty, media-failure or reserved flags.
+        if(mainFlags!=0 || backupFlags!=0) {
+            throw IOException("Volume exFAT déjà marqué, FAT active incohérente ou flags réservés ; édition refusée")
+        }
+        val mainDirty=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((mainFlags or 0x0002).toShort()).array()
+        val backupDirty=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((backupFlags or 0x0002).toShort()).array()
+        val mainOffset=partitionOffset
+        source.writeSourceSegments(listOf(
+            SourceRangePatch(Math.addExact(mainOffset,106L),mainBoot.copyOfRange(106,108),mainDirty),
+            SourceRangePatch(Math.addExact(backupOffset,106L),backupBoot.copyOfRange(106,108),backupDirty)
+        ))
+        return DirtyVolumeState(
+            mainOffset,backupOffset,mainDirty,backupDirty,
+            byteArrayOf(mainBoot[112]),byteArrayOf(backupBoot[112])
+        )
+    }
+
+    /** Clear backup first and main last, so a crash leaves the main VolumeDirty bit set. */
+    private fun clearVolumeDirty(state:DirtyVolumeState,newPercentInUse:Int?) {
+        fun clearAt(offset:Long,dirtyFlags:ByteArray,oldPercent:ByteArray) {
+            val flags=u16(dirtyFlags,0) and 0xFFFD
+            val cleanFlags=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(flags.toShort()).array()
+            val patches=ArrayList<SourceRangePatch>(2)
+            patches+=SourceRangePatch(Math.addExact(offset,106L),dirtyFlags,cleanFlags)
+            if(newPercentInUse!=null) {
+                patches+=SourceRangePatch(Math.addExact(offset,112L),oldPercent,byteArrayOf(newPercentInUse.coerceIn(0,100).toByte()))
+            }
+            source.writeSourceSegments(patches)
+        }
+        clearAt(state.backupOffset,state.backupDirtyFlags,state.backupPercent)
+        clearAt(state.mainOffset,state.mainDirtyFlags,state.mainPercent)
+    }
+
     fun deletePath(internalPath:String):DeleteResult {
         if(partitionOffset<0L) throw IOException("Offset de partition exFAT invalide")
         val normalizedPath=internalPath.replace('\\','/').trimStart('/').lowercase(Locale.ROOT)

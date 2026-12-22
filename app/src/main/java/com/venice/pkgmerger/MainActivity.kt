@@ -107,6 +107,7 @@ class MainActivity : ConverterActivity() {
     private var currentTheme = "CLASSIC"
     private var currentLang = "fr"
     private var returnToConverterAfterAction = false
+    private var returnToInspectorAfterAction = false
 
     private var bgVideoView: AspectRatioVideoView? = null
     private var themeVideoResumePositionMs = 0
@@ -829,11 +830,16 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             }
         }
         if (intent.getBooleanExtra("open_bug_report", false)) {
+            returnToInspectorAfterAction = intent.getBooleanExtra("return_to_inspector_after_action", false)
+            returnToConverterAfterAction = false
             ui.post { showBugReportDialog(); intent.removeExtra("open_bug_report") }
         }
         if (intent.getBooleanExtra("open_update_check", false)) {
+            returnToInspectorAfterAction = intent.getBooleanExtra("return_to_inspector_after_action", false)
+            returnToConverterAfterAction = false
             ui.post { checkForUpdates(); intent.removeExtra("open_update_check") }
         }
+        intent.removeExtra("return_to_inspector_after_action")
         if (intent.getBooleanExtra("open_converter", false)) {
             ui.post { stopMainMediaForConverter(); showConverterScreen(); intent.removeExtra("open_converter") }
         }
@@ -1551,7 +1557,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        if (returnToConverterAfterAction) {
+        if (returnToConverterAfterAction || returnToInspectorAfterAction) {
             dialog.setOnDismissListener { finishAndReturnToConverter() }
         }
     }
@@ -1793,8 +1799,12 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     }
 
     private fun finishAndReturnToConverter() {
-        // Le convertisseur et le menu principal appartiennent à la même Activity.
-        // Fermer l'Activity ici fermerait toute l'application.
+        if (returnToInspectorAfterAction) {
+            returnToInspectorAfterAction = false
+            returnToConverterAfterAction = false
+            startActivity(Intent(this, PkgInspectorActivity::class.java))
+            return
+        }
         returnToConverterAfterAction = false
     }
 

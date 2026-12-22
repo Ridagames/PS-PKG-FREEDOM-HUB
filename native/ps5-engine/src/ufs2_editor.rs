@@ -115,6 +115,7 @@ mod tests {
     use super::*;
     fn fixture() -> Vec<u8> {
         let mut b = vec![0u8; SUPERBLOCK_SIZE];
+        b[16..20].copy_from_slice(&32u32.to_le_bytes());
         b[44..48].copy_from_slice(&4u32.to_le_bytes());
         b[48..52].copy_from_slice(&32768u32.to_le_bytes());
         b[52..56].copy_from_slice(&4096u32.to_le_bytes());
@@ -236,4 +237,32 @@ impl Ufs2Dirent{
    out.push(Self{inode:ino,kind,name,record_length:reclen});offset+=reclen as usize;
   }Ok(out)
  }
+}
+
+#[cfg(test)]
+mod inode_mapping_tests {
+    use super::*;
+    #[test]
+    fn computes_inode_location_and_direct_file_segments() {
+        let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();
+        assert_eq!(sb.inode_offset(0).unwrap(),32*4096);
+        let mut bytes=vec![0u8;UFS2_INODE_SIZE];
+        bytes[0..2].copy_from_slice(&0x8000u16.to_le_bytes());
+        bytes[2..4].copy_from_slice(&1u16.to_le_bytes());
+        bytes[16..24].copy_from_slice(&4096u64.to_le_bytes());
+        bytes[112..120].copy_from_slice(&16u64.to_le_bytes());
+        let inode=Ufs2Inode::parse(&bytes).unwrap();
+        let segments=sb.map_direct_file_range(&inode,0,4096).unwrap();
+        assert_eq!(segments.len(),1);assert_eq!(segments[0].source_offset,16*4096);assert_eq!(segments[0].length,4096);
+    }
+    #[test]
+    fn refuses_indirect_file_layout() {
+        let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();
+        let mut bytes=vec![0u8;UFS2_INODE_SIZE];
+        bytes[0..2].copy_from_slice(&0x8000u16.to_le_bytes());
+        bytes[2..4].copy_from_slice(&1u16.to_le_bytes());
+        bytes[16..24].copy_from_slice(&(13u64*32768).to_le_bytes());
+        let inode=Ufs2Inode::parse(&bytes).unwrap();
+        assert_eq!(sb.map_direct_file_range(&inode,0,4096),Err(Ufs2Error::UnsupportedIndirectBlocks));
+    }
 }

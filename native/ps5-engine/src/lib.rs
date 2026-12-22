@@ -651,7 +651,9 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parsePfsSuperblock
             "blockCount":sb.block_count,"inodeCount":sb.inode_count,"dataBlockCount":sb.data_block_count,
             "inodeBlockCount":sb.inode_block_count,"superrootInode":sb.superroot_inode,
             "signed":sb.is_signed(),"encrypted":sb.is_encrypted(),"inode64":sb.has_64bit_inodes(),
-            "filesystemReadOnly":sb.read_only != 0,"caseInsensitive":sb.is_case_insensitive(),"inspectionOnly":true,"addDeleteSupported":false,"reason":"Lecture et remplacement direct à taille identique sur blocs directs disponibles ; écritures refusées en lecture seule ou si blocs dupliqués ; ajout, suppression, signatures/chiffrement et blocs indirects non pris en charge."
+            "filesystemReadOnly":sb.read_only != 0,"caseInsensitive":sb.is_case_insensitive(),
+            "inspectionOnly":false,"replaceSupported":true,"addSupported":false,"deleteSupported":true,
+            "reason":"Lecture et remplacement direct à taille identique sur blocs directs ; suppression Android limitée au compactage des records de fichiers réguliers et au décrément du link count. Inodes/blocs non récupérés ; ajout, signatures/chiffrement et blocs indirects non pris en charge."
         }))
     }));
     match result {

@@ -587,7 +587,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseUfs2Superbloc
             "fragmentsPerBlock":sb.fragments_per_block,"inodeSize":sb.inode_size,
             "inodesPerGroup":sb.inodes_per_group,"fragmentsPerGroup":sb.fragments_per_group,
             "filesystemFragments":sb.filesystem_fragments,"cylinderGroups":sb.cylinder_groups,
-            "readOnly":true,"reason":"Lecture UFS2 disponible ; modification d'inodes et allocation non implémentées."
+            "inspectionOnly":true,"addDeleteSupported":false,"reason":"Lecture et remplacement direct à taille identique sur blocs directs disponibles ; ajout, suppression et blocs indirects non implémentés."
         }))
     }));
     match result {
@@ -611,7 +611,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parsePfsSuperblock
             "blockCount":sb.block_count,"inodeCount":sb.inode_count,"dataBlockCount":sb.data_block_count,
             "inodeBlockCount":sb.inode_block_count,"superrootInode":sb.superroot_inode,
             "signed":sb.is_signed(),"encrypted":sb.is_encrypted(),"inode64":sb.has_64bit_inodes(),
-            "filesystemReadOnly":sb.read_only != 0,"caseInsensitive":sb.is_case_insensitive(),"readOnly":true,"reason":"Lecture PFS disponible ; allocation, signatures et blocs indirects non modifiables."
+            "filesystemReadOnly":sb.read_only != 0,"caseInsensitive":sb.is_case_insensitive(),"inspectionOnly":true,"addDeleteSupported":false,"reason":"Lecture et remplacement direct à taille identique sur blocs directs disponibles ; ajout, suppression, signatures/chiffrement et blocs indirects non pris en charge."
         }))
     }));
     match result {

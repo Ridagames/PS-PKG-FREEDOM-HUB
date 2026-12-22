@@ -136,6 +136,23 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         var directoryFirst=rootCluster
         var directoryNoFatChain=false
         var directory=volume.readDirectory(rootCluster)
+        // Load and validate the active allocation bitmap before any destructive edit.
+        // This is a consistency check only; clusters are not yet reclaimed by deletePath.
+        val bitmapInfoText=NativeEngine.parseExfatAllocationBitmap(directory,clusterCount.toInt())
+        if(!bitmapInfoText.startsWith("OK:")) {
+            throw IOException(bitmapInfoText.removePrefix("ERROR: ").ifBlank { bitmapInfoText })
+        }
+        val bitmapInfo=JSONObject(bitmapInfoText.removePrefix("OK:"))
+        val bitmapFirst=bitmapInfo.getLong("firstCluster")
+        val bitmapLength=bitmapInfo.getLong("dataLength")
+        val expectedBitmapLength=(clusterCount+7L)/8L
+        if(bitmapLength!=expectedBitmapLength || bitmapFirst<2L || bitmapFirst>=clusterCount+2L) {
+            throw IOException("Métadonnées du bitmap d'allocation exFAT incohérentes")
+        }
+        val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
+        if(allocationBitmap.size.toLong()!=bitmapLength) {
+            throw IOException("Lecture incomplète du bitmap d'allocation exFAT")
+        }
         for(index in parts.indices) {
             val item=findEntry(directory,parts[index])
                 ?: throw IOException("Entrée exFAT introuvable : "+parts[index])
@@ -149,6 +166,17 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 continue
             }
             val isDirectory=(item.optInt("attributes") and 0x10)!=0
+            val targetFirst=item.getLong("firstCluster")
+            val targetLength=item.getLong("dataLength")
+            val targetNoFatChain=item.optBoolean("noFatChain")
+            if(targetLength>0L) {
+                val targetClusters=volume.fileClusters(targetFirst,targetLength,targetNoFatChain)
+                for(cluster in targetClusters) {
+                    val bit=(cluster-2L).toInt()
+                    val allocated=(allocationBitmap[bit/8].toInt() and (1 shl (bit%8)))!=0
+                    if(!allocated) throw IOException("Le bitmap exFAT indique qu'un cluster du fichier est déjà libre : $cluster")
+                }
+            }
             if(isDirectory) {
                 val childFirst=item.getLong("firstCluster")
                 val childLength=item.getLong("dataLength")
@@ -215,6 +243,42 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         private val fat: ByteArray
     ) {
         data class PhysicalSegment(val sourceOffset:Long,val length:Int,val logicalOffset:Int)
+
+        fun fileClusters(first:Long,length:Long,noFatChain:Boolean):List<Long> {
+            if(length<0L) throw IOException("Taille de fichier exFAT invalide")
+            if(length==0L) return emptyList()
+            val needed=try { Math.addExact(length,clusterSize-1)/clusterSize }
+                catch(_:ArithmeticException) { throw IOException("Nombre de clusters exFAT débordant") }
+            if(needed<=0L || needed>clusterCount || needed>1_000_000L || first<2L || first>=clusterCount+2L) {
+                throw IOException("Chaîne de clusters exFAT invalide")
+            }
+            val result=ArrayList<Long>(needed.toInt())
+            val visited=HashSet<Long>()
+            var current=first
+            repeat(needed.toInt()) { index ->
+                if(current<2L || current>=clusterCount+2L || !visited.add(current)) {
+                    throw IOException("Chaîne de clusters exFAT invalide ou cyclique")
+                }
+                result+=current
+                if(noFatChain) {
+                    current++
+                } else {
+                    val fatAt=try { Math.multiplyExact(current,4L) }
+                        catch(_:ArithmeticException) { throw IOException("Index FAT exFAT débordant") }
+                    if(fatAt<0L || fatAt+4L>fat.size) throw IOException("Entrée FAT exFAT hors limites")
+                    val next=u32(fat,fatAt.toInt())
+                    if(index==needed.toInt()-1) {
+                        if(next<0xfffffff8L) throw IOException("Chaîne FAT du fichier plus longue que DataLength")
+                    } else {
+                        if(next>=0xfffffff8L || next==0xfffffff7L || next<2L || next>=clusterCount+2L) {
+                            throw IOException("Chaîne FAT du fichier terminée prématurément")
+                        }
+                        current=next
+                    }
+                }
+            }
+            return result
+        }
 
         fun mapRange(first:Long,length:Long,noFatChain:Boolean,logicalOffset:Long,rangeLength:Long):List<PhysicalSegment> {
             if(length<=0L || logicalOffset<0L || rangeLength<=0L ||

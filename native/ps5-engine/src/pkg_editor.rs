@@ -78,6 +78,15 @@ pub struct InPlacePatch {
     pub entry_id: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PkgDeletePlan {
+    pub table_offset: u64,
+    pub table_length: u64,
+    pub entry_index: u32,
+    pub entry_id: u32,
+    pub new_entry_count: u32,
+}
+
 fn be_u32(data: &[u8], offset: usize) -> Result<u32, PkgEditError> {
     let bytes = data.get(offset..offset + 4).ok_or(PkgEditError::TruncatedHeader)?;
     Ok(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
@@ -181,10 +190,25 @@ impl PkgIndex {
         ))
     }
 
-    pub fn plan_delete(&self, _id: u32) -> Result<InPlacePatch, PkgEditError> {
-        Err(PkgEditError::UnsupportedStructuralEdit(
-            "deleting a PKG entry requires updating index counts, digest metadata and package layout"
-        ))
+    /// Remove one ordinary index record in place. The payload bytes remain orphaned
+    /// in the package; the caller must invalidate/rebuild package integrity metadata.
+    pub fn plan_delete(&self, id: u32) -> Result<PkgDeletePlan, PkgEditError> {
+        if matches!(id, 0x1 | 0x10 | 0x20 | 0x80 | 0x100 | 0x200) {
+            return Err(PkgEditError::ProtectedMetadataEntry(id));
+        }
+        if self.entry_count <= 1 {
+            return Err(PkgEditError::UnsupportedStructuralEdit("refusing to remove the final PKG index entry"));
+        }
+        let entry = self.find(id)?;
+        let entry_index = self.entries.iter().position(|candidate| candidate.id == id)
+            .ok_or(PkgEditError::EntryNotFound(id))? as u32;
+        Ok(PkgDeletePlan {
+            table_offset: self.table_offset,
+            table_length: (self.entry_count as u64) * PKG_ENTRY_SIZE as u64,
+            entry_index,
+            entry_id: entry.id,
+            new_entry_count: self.entry_count - 1,
+        })
     }
 }
 
@@ -279,10 +303,25 @@ mod tests {
     }
 
     #[test]
-    fn refuses_add_and_delete_until_structural_metadata_is_supported() {
-        let (header, table) = fixture();
-        let index = PkgIndex::parse(&header, &table, 0x3000).unwrap();
-        assert!(index.plan_add(64).is_err());
-        assert!(index.plan_delete(0x1000).is_err());
+    fn plans_in_place_pkg_index_delete_without_moving_payload() {
+        let (mut header, mut table) = fixture();
+        header[0x10..0x14].copy_from_slice(&2u32.to_be_bytes());
+        table.resize(PKG_ENTRY_SIZE * 2,0);
+        table[32..36].copy_from_slice(&0x1001u32.to_be_bytes());
+        table[48..52].copy_from_slice(&0x2200u32.to_be_bytes());
+        table[52..56].copy_from_slice(&0x80u32.to_be_bytes());
+        let index=PkgIndex::parse(&header,&table,0x3000).unwrap();
+        let plan=index.plan_delete(0x1001).unwrap();
+        assert_eq!(plan.table_offset,0x1000);
+        assert_eq!(plan.entry_index,1);
+        assert_eq!(plan.new_entry_count,1);
+        assert_eq!(plan.table_length,64);
+    }
+
+    #[test]
+    fn refuses_deleting_pkg_integrity_metadata() {
+        let (header,table)=fixture();
+        let index=PkgIndex::parse(&header,&table,0x3000).unwrap();
+        assert_eq!(index.plan_delete(0x1),Err(PkgEditError::ProtectedMetadataEntry(0x1)));
     }
 }

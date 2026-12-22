@@ -4035,9 +4035,11 @@ jobs:
                   showStyledChoices("DUMP "+platform,listOf("AJOUTER UN FICHIER","REMPLACER UN FICHIER","SUPPRIMER UNE ENTRÉE")) { index ->
                       val mode=listOf("add","replace","delete")[index]
                       promptDirectPath("CHEMIN RELATIF AU DUMP") { path ->
-                          if(mode=="delete") runDirectEditorTask("SUPPRESSION DIRECTE") {
-                              SafDumpInPlaceEditor(this,treeUri).deleteEntry(path)
-                              "Entrée supprimée dans le dump sélectionné : "+path
+                          if(mode=="delete") showStyledChoices("SUPPRESSION DÉFINITIVE DANS LE DUMP",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
+                              if(selected==1) runDirectEditorTask("SUPPRESSION DIRECTE") {
+                                  SafDumpInPlaceEditor(this,treeUri).deleteEntry(path)
+                                  "Entrée supprimée dans le dump sélectionné : "+path
+                              }
                           } else {
                               directDumpUri=treeUri; directDumpPath=path; directDumpMode=mode
                               val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*"; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
@@ -4192,10 +4194,12 @@ jobs:
                       val replacement=data?.data
                       if(resultCode!=RESULT_OK || treeUri==null || path==null || mode==null || replacement==null) return
                       try { contentResolver.takePersistableUriPermission(replacement,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
-                      runDirectEditorTask("ÉDITION DIRECTE DU DUMP") {
-                          val editor=SafDumpInPlaceEditor(this,treeUri)
-                          if(mode=="add") editor.addFile(path,replacement) else editor.replaceFile(path,replacement)
-                          (if(mode=="add") "Ajout" else "Remplacement")+" direct terminé : "+path
+                      showStyledChoices(if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "REMPLACEMENT DIRECT DANS LE DUMP",listOf("ANNULER","CONFIRMER L'ÉCRITURE")) { selected ->
+                          if(selected==1) runDirectEditorTask("ÉDITION DIRECTE DU DUMP") {
+                              val editor=SafDumpInPlaceEditor(this,treeUri)
+                              if(mode=="add") editor.addFile(path,replacement) else editor.replaceFile(path,replacement)
+                              (if(mode=="add") "Ajout" else "Remplacement")+" direct terminé : "+path
+                          }
                       }
                       return
                   }

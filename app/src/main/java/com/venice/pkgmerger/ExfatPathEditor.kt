@@ -161,6 +161,8 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 }
                 val expected=source.readSourceRange(segment.sourceOffset,segment.length)
                 if(expected.size!=segment.length) throw IOException("Lecture incomplète de l'entry-set exFAT")
+                val indexedBytes=directory.copyOfRange(segment.logicalOffset,segment.logicalOffset+segment.length)
+                if(!expected.contentEquals(indexedBytes)) throw IOException("Le répertoire exFAT a changé depuis son inspection")
                 val replacement=inactiveSet.copyOfRange(segment.logicalOffset,segment.logicalOffset+segment.length)
                 patches+=SourceRangePatch(segment.sourceOffset,expected,replacement)
                 covered+=segment.length

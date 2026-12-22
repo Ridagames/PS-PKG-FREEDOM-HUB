@@ -623,6 +623,30 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parsePfsSuperblock
 
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parsePfsDirectory(
+    mut env: JNIEnv, _object: JObject, bytes: JByteArray, inode_limit: jlong,
+) -> jstring {
+    if inode_limit <= 0 {
+        return into_java_string(&mut env, "ERROR: Limite d'inodes PFS invalide.".to_string());
+    }
+    let data = match env.convert_byte_array(bytes) {
+        Ok(v) => v, Err(e) => return into_java_string(&mut env, format!("ERROR: Répertoire PFS illisible : {e}")),
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let entries = pfs_editor::PfsDirent::parse_all(&data, inode_limit as u64).map_err(|e| e.to_string())?;
+        let values: Vec<serde_json::Value> = entries.into_iter().map(|entry| json!({
+            "inode": entry.inode, "type": entry.kind, "name": entry.name, "recordSize": entry.record_size
+        })).collect();
+        Ok::<serde_json::Value, String>(json!({"entries": values}))
+    }));
+    match result {
+        Ok(Ok(value)) => into_java_string(&mut env, format!("OK:{}", value)),
+        Ok(Err(error)) => into_java_string(&mut env, format!("ERROR: {error}")),
+        Err(_) => into_java_string(&mut env, "ERROR: Analyse du répertoire PFS interrompue.".to_string()),
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseExfatDirectory(
     mut env: JNIEnv, _object: JObject, bytes: JByteArray,
 ) -> jstring {

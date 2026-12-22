@@ -139,7 +139,21 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         val output = resolver.openOutputStream(target, "wt")
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'écriture directe dans cette entrée")
         source.use { inputStream ->
-            output.use { outputStream -> inputStream.copyTo(outputStream, 64 * 1024); outputStream.flush() }
+            output.use { outputStream ->
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val count = inputStream.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_REPLACE_BYTES) {
+                        throw IOException("Fichier supérieur à 32 Mio : ajout refusé")
+                    }
+                    outputStream.write(buffer, 0, count)
+                }
+                if (total == 0L) throw IOException("Le fichier à ajouter est vide")
+                outputStream.flush()
+            }
         }
     }
 
@@ -175,5 +189,9 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         val extension = name.substringAfterLast('.', "").lowercase()
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
             ?: "application/octet-stream"
+    }
+
+    private companion object {
+        const val MAX_REPLACE_BYTES = 32 * 1024 * 1024
     }
 }

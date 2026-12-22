@@ -121,6 +121,9 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             namesOffset>size || namesLength>size-namesOffset) {
             throw IOException("Table des noms PKG absente ou invalide")
         }
+        if(tableLength+PKG_HEADER_SIZE+namesLength>MAX_TRANSACTION_BYTES) {
+            throw IOException("Table PKG et table des noms trop volumineuses pour une transaction sûre")
+        }
         val names=source.readSourceRange(namesOffset,namesLength.toInt())
         var matchingEntryId:Int?=null
         var matchingIndex=-1
@@ -170,7 +173,8 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         ByteBuffer.wrap(newHeader).order(ByteOrder.BIG_ENDIAN).putInt(0x10,newCount)
         source.writeSourceSegments(listOf(
             SourceRangePatch(0L,header,newHeader),
-            SourceRangePatch(tableOffset,table,newTable)
+            SourceRangePatch(tableOffset,table,newTable),
+            SourceRangePatch(namesOffset,names,names)
         ))
         return DeleteResult(entryId,newCount,newTable.size,true,false)
     }

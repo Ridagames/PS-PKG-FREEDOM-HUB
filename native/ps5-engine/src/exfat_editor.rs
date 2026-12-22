@@ -164,7 +164,8 @@ mod tests {
         set[1] = 2;
         set[4..6].copy_from_slice(&0x20u16.to_le_bytes());
         set[ENTRY_SIZE] = STREAM_ENTRY;
-        set[ENTRY_SIZE + 1] = 0x02;
+        set[ENTRY_SIZE + 1] = 0x03;
+        set[ENTRY_SIZE + 1] = 0x01;
         set[ENTRY_SIZE + 3] = 1;
         set[ENTRY_SIZE + 20..ENTRY_SIZE + 24].copy_from_slice(&5u32.to_le_bytes());
         set[ENTRY_SIZE + 24..ENTRY_SIZE + 32].copy_from_slice(&4u64.to_le_bytes());

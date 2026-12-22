@@ -41,7 +41,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
      */
     fun deleteFileByPath(internalPath:String):DeleteResult {
         val normalized=internalPath.replace('\\','/')
-        if(normalized.isBlank() || normalized.startsWith('/') || normalized.contains(':')) {
+        if(normalized.isBlank() || normalized.startsWith('/') || normalized.endsWith('/') || normalized.contains(':')) {
             throw IOException("Chemin PFS invalide")
         }
         val parts=normalized.split('/')

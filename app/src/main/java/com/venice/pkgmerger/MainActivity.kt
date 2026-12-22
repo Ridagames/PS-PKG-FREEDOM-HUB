@@ -1793,7 +1793,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         btnLater.setOnClickListener { dialog.dismiss() }
         dialog.show()
-        if (returnToConverterAfterAction) {
+        if (returnToConverterAfterAction || returnToInspectorAfterAction) {
             dialog.setOnDismissListener { finishAndReturnToConverter() }
         }
     }

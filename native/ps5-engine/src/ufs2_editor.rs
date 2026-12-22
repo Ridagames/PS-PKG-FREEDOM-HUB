@@ -175,7 +175,8 @@ mod tests {
     #[test]
     fn rejects_inode_location_outside_filesystem_extent() {
         let mut bytes=fixture();
-        bytes[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
+        // Keep geometry valid, but place the inode table beyond the declared filesystem extent.
+        bytes[1080..1088].copy_from_slice(&16u64.to_le_bytes());
         let sb=Ufs2Superblock::parse(0,65536,&bytes).unwrap();
         assert_eq!(sb.inode_offset(0),Err(Ufs2Error::InvalidInode));
     }

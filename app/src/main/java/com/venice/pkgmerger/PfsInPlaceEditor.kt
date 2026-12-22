@@ -68,7 +68,8 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             dataBlocks <= 0 || inodeCount <= 0 || superRoot !in 0 until inodeCount) {
             throw IOException("Géométrie PFS incohérente")
         }
-        val inodeEnd = Math.multiplyExact(1L + inodeBlocks, blockSize.toLong())
+        val inodeStartBlock = Math.addExact(1L, inodeBlocks)
+        val inodeEnd = Math.multiplyExact(inodeStartBlock, blockSize.toLong())
         val dataEnd = Math.addExact(inodeEnd, Math.multiplyExact(dataBlocks, blockSize.toLong()))
         if (dataEnd > source.sourceSize()) throw IOException("Les blocs PFS dépassent la taille de l'image")
         return Geometry(blockSize, inodeCount, dataBlocks, inodeBlocks, superRoot, filesystemReadOnly, caseInsensitive)
@@ -100,7 +101,8 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         for (i in 0 until count.toInt()) {
             val block = inode.direct[i]
             if (block >= g.dataBlockCount) throw IOException("Pointeur de bloc PFS hors limites")
-            val physical = Math.addExact(Math.multiplyExact(1L + g.inodeBlockCount + block, g.blockSize.toLong()), 0L)
+            val physicalBlock = Math.addExact(Math.addExact(1L, g.inodeBlockCount), block)
+            val physical = Math.multiplyExact(physicalBlock, g.blockSize.toLong())
             val length = minOf(g.blockSize, out.size - logical)
             source.readSourceRange(physical, length).copyInto(out, logical)
             logical += length
@@ -134,7 +136,8 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         for (i in 0 until count.toInt()) {
             val block = inode.direct[i]
             if (block >= g.dataBlockCount) throw IOException("Pointeur de bloc PFS hors limites")
-            val physical = Math.multiplyExact(1L + g.inodeBlockCount + block, g.blockSize.toLong())
+            val physicalBlock = Math.addExact(Math.addExact(1L, g.inodeBlockCount), block)
+            val physical = Math.multiplyExact(physicalBlock, g.blockSize.toLong())
             val length = minOf(g.blockSize, replacement.size - logical)
             val expected = source.readSourceRange(physical, length)
             patches += SourceRangePatch(physical, expected, replacement.copyOfRange(logical, logical + length))

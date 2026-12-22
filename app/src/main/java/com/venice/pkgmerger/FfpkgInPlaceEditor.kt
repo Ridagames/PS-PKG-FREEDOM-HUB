@@ -272,62 +272,45 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(recordOffset<0L || recordLength<8 || recordOffset>directoryBytes.size.toLong()-recordLength.toLong()) {
             throw IOException("Offset ou taille d'entrée de répertoire UFS2 hors limites")
         }
-        val fullRecordPlan=NativeEngine.planUfs2InodeRange(
-            sb,parentBytes,0L,sbOffset,source.sourceSize(),recordOffset,recordLength.toLong()
-        )
-        if(!fullRecordPlan.startsWith("OK:")) throw IOException(fullRecordPlan.removePrefix("ERROR: ").ifBlank { fullRecordPlan })
-        val fullSegments=JSONObject(fullRecordPlan.removePrefix("OK:")).getJSONArray("segments")
+        val fullSegments=mapInodeRange(sb,parentBytes,sbOffset,recordOffset,recordLength.toLong())
         val currentRecord=ByteArray(recordLength)
         val recordGuardPatches=ArrayList<SourceRangePatch>()
         var recordCovered=0L
-        for(i in 0 until fullSegments.length()) {
-            val segment=fullSegments.getJSONObject(i)
-            val offset=segment.getLong("sourceOffset")
-            val length=segment.getLong("length")
-            val logicalOffset=segment.getLong("logicalOffset")
-            if(length<=0L || logicalOffset!=recordCovered || length>recordLength.toLong()-recordCovered ||
-                offset<0L || offset>source.sourceSize() || length>source.sourceSize()-offset || length>Int.MAX_VALUE) {
+        for(segment in fullSegments) {
+            if(segment.logicalOffset!=recordCovered || segment.length<=0 ||
+                segment.length.toLong()>recordLength.toLong()-recordCovered) {
                 throw IOException("Cartographie de l'entrée UFS2 incohérente")
             }
-            val bytes=source.readSourceRange(offset,length.toInt())
-            if(bytes.size.toLong()!=length) throw IOException("Lecture incomplète de l'entrée UFS2")
-            bytes.copyInto(currentRecord,logicalOffset.toInt())
-            val guardLogicalStart=maxOf(4L,logicalOffset)
-            val guardLogicalEnd=logicalOffset+length
-            if(guardLogicalStart<guardLogicalEnd) {
-                val localStart=(guardLogicalStart-logicalOffset).toInt()
-                val guardBytes=bytes.copyOfRange(localStart,length.toInt())
-                val guardOffset=Math.addExact(offset,localStart.toLong())
-                recordGuardPatches+=SourceRangePatch(guardOffset,guardBytes,guardBytes.copyOf())
+            val bytes=source.readSourceRange(segment.sourceOffset,segment.length)
+            if(bytes.size!=segment.length) throw IOException("Lecture incomplète de l'entrée UFS2")
+            bytes.copyInto(currentRecord,segment.logicalOffset.toInt())
+            val guardStart=maxOf(4L,segment.logicalOffset)
+            val guardEnd=minOf(recordLength.toLong(),segment.logicalOffset+segment.length)
+            if(guardStart<guardEnd) {
+                val localStart=(guardStart-segment.logicalOffset).toInt()
+                val localEnd=(guardEnd-segment.logicalOffset).toInt()
+                val guardBytes=bytes.copyOfRange(localStart,localEnd)
+                recordGuardPatches+=SourceRangePatch(segment.sourceOffset+localStart,guardBytes,guardBytes.copyOf())
             }
-            recordCovered+=length
+            recordCovered+=segment.length.toLong()
         }
         if(recordCovered!=recordLength.toLong() ||
             !currentRecord.contentEquals(directoryBytes.copyOfRange(recordOffset.toInt(),recordOffset.toInt()+recordLength))) {
             throw IOException("Le répertoire UFS2 a changé depuis son inspection")
         }
-        val plan=NativeEngine.planUfs2InodeRange(
-            sb,parentBytes,0L,sbOffset,source.sourceSize(),recordOffset,4L
-        )
-        if(!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
-        val segments=JSONObject(plan.removePrefix("OK:")).getJSONArray("segments")
-        val patches=ArrayList<SourceRangePatch>(segments.length())
+        val segments=mapInodeRange(sb,parentBytes,sbOffset,recordOffset,4L)
+        val patches=ArrayList<SourceRangePatch>(segments.size+recordGuardPatches.size+6)
         val currentEntryBytes=ByteArray(4)
         var covered=0L
-        for(i in 0 until segments.length()) {
-            val segment=segments.getJSONObject(i)
-            val offset=segment.getLong("sourceOffset")
-            val length=segment.getLong("length")
-            val logicalOffset=segment.getLong("logicalOffset")
-            if(length<=0L || logicalOffset!=covered || length>4L-covered ||
-                offset<0L || offset>source.sourceSize() || length>source.sourceSize()-offset || length>Int.MAX_VALUE) {
+        for(segment in segments) {
+            if(segment.length<=0 || segment.logicalOffset!=covered || segment.length.toLong()>4L-covered) {
                 throw IOException("Cartographie de suppression UFS2 incohérente")
             }
-            val expected=source.readSourceRange(offset,length.toInt())
-            if(expected.size.toLong()!=length) throw IOException("Lecture incomplète de l'entrée UFS2")
-            expected.copyInto(currentEntryBytes,logicalOffset.toInt())
-            patches+=SourceRangePatch(offset,expected,ByteArray(length.toInt()))
-            covered+=length
+            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
+            if(expected.size!=segment.length) throw IOException("Lecture incomplète de l'entrée UFS2")
+            expected.copyInto(currentEntryBytes,covered.toInt())
+            patches+=SourceRangePatch(segment.sourceOffset,expected,ByteArray(segment.length))
+            covered+=segment.length.toLong()
         }
         if(covered!=4L) throw IOException("Cartographie de l'entrée UFS2 incomplète")
         val foundInode=ByteBuffer.wrap(currentEntryBytes).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFF_FFFFL
@@ -385,27 +368,26 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             ?: throw IOException("Offset d'inode UFS2 invalide")
         val inode = source.readSourceRange(inodeOffset, INODE_SIZE)
         val replacement = readReplacement(replacementUri)
-        val plan = NativeEngine.planUfs2Replace(sb, inode, 0L, superblockOffset, size, replacement.size.toLong())
-        if (!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
-        val segments = JSONObject(plan.removePrefix("OK:")).getJSONArray("segments")
-        val patches = ArrayList<SourceRangePatch>(segments.length())
-        var covered = 0L
-        for (i in 0 until segments.length()) {
-            val segment = segments.getJSONObject(i)
-            val offset = segment.getLong("sourceOffset")
-            val segmentLength = segment.getLong("length")
-            val logicalOffset = segment.getLong("logicalOffset")
-            if (segmentLength <= 0L || logicalOffset != covered || segmentLength > replacement.size - covered ||
-                offset < 0L || offset > size || segmentLength > size - offset || segmentLength > Int.MAX_VALUE) {
+        val mode=ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getShort(0).toInt() and 0xF000
+        val linkCount=ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getShort(2).toInt() and 0xFFFF
+        val inodeSize=ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(16)
+        if(mode!=0x8000 || linkCount<=0) throw IOException("Remplacement UFS2 limité aux fichiers réguliers actifs")
+        if(inodeSize!=replacement.size.toLong()) throw IOException("Le remplacement UFS2 doit conserver exactement la taille du fichier")
+        val segments=mapInodeRange(sb,inode,superblockOffset,0L,inodeSize)
+        val patches=ArrayList<SourceRangePatch>(segments.size+2)
+        var covered=0L
+        for(segment in segments) {
+            if(segment.length<=0 || segment.logicalOffset!=covered ||
+                segment.length.toLong()>replacement.size.toLong()-covered) {
                 throw IOException("Cartographie de remplacement UFS2 incohérente")
             }
-            val length = segmentLength.toInt()
-            val expected = source.readSourceRange(offset, length)
-            if (expected.size != length) throw IOException("Lecture UFS2 incomplète avant écriture")
-            patches += SourceRangePatch(offset, expected, replacement.copyOfRange(logicalOffset.toInt(), logicalOffset.toInt() + length))
-            covered += segmentLength
+            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
+            if(expected.size!=segment.length) throw IOException("Lecture UFS2 incomplète avant écriture")
+            patches+=SourceRangePatch(segment.sourceOffset,expected,
+                replacement.copyOfRange(covered.toInt(),covered.toInt()+segment.length))
+            covered+=segment.length.toLong()
         }
-        if (covered != replacement.size.toLong()) throw IOException("Cartographie UFS2 incomplète")
+        if(covered!=replacement.size.toLong()) throw IOException("Cartographie UFS2 incomplète")
         val dataSegmentCount=patches.size
         // Keep the parsed superblock and inode pointers stable until the data transaction commits.
         patches+=SourceRangePatch(superblockOffset,sb,sb.copyOf())

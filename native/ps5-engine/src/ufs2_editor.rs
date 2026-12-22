@@ -225,8 +225,16 @@ impl Ufs2Superblock {
             .and_then(|v|v.checked_add(self.inode_start_fragment as u64))
             .and_then(|v|v.checked_add(block*self.fragments_per_block as u64))
             .ok_or(Ufs2Error::OffsetOverflow)?;
-        self.image_offset.checked_add(frag_index.checked_mul(self.fragment_size as u64).ok_or(Ufs2Error::OffsetOverflow)?)
-            .and_then(|v|v.checked_add(index*UFS2_INODE_SIZE as u64)).ok_or(Ufs2Error::OffsetOverflow)
+        let relative = frag_index.checked_mul(self.fragment_size as u64)
+            .and_then(|v|v.checked_add(index.checked_mul(UFS2_INODE_SIZE as u64)?))
+            .ok_or(Ufs2Error::OffsetOverflow)?;
+        let offset = self.image_offset.checked_add(relative).ok_or(Ufs2Error::OffsetOverflow)?;
+        let inode_end = offset.checked_add(UFS2_INODE_SIZE as u64).ok_or(Ufs2Error::OffsetOverflow)?;
+        let filesystem_end = self.image_offset
+            .checked_add(self.filesystem_fragments.checked_mul(self.fragment_size as u64).ok_or(Ufs2Error::OffsetOverflow)?)
+            .ok_or(Ufs2Error::OffsetOverflow)?;
+        if inode_end > filesystem_end { return Err(Ufs2Error::InvalidInode); }
+        Ok(offset)
     }
 
     /// Map regular files backed entirely by direct pointers.

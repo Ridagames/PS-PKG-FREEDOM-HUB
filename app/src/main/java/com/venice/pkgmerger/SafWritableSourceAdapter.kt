@@ -3,7 +3,6 @@ package com.venice.pkgmerger
 import android.content.Context
 import android.net.Uri
 import android.system.Os
-import android.system.OsConstants
 import androidx.documentfile.provider.DocumentFile
 import java.io.IOException
 
@@ -149,5 +148,5 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
         }
     }
 
-    private companion object { const val MAX_WRITE_BYTES = 32 * 1024 * 1024; const val MAX_READ_BYTES = 64 * 1024 * 1024; const val MAX_TRANSACTION_BYTES = 32L * 1024 * 1024 }
+    private companion object { val WRITE_LOCK = Any(); const val MAX_WRITE_BYTES = 32 * 1024 * 1024; const val MAX_READ_BYTES = 64 * 1024 * 1024; const val MAX_TRANSACTION_BYTES = 32L * 1024 * 1024 }
 }

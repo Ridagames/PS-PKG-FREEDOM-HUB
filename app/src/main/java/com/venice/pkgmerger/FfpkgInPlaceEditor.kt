@@ -78,6 +78,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val segments = JSONObject(plan.removePrefix("OK:")).getJSONArray("segments")
         val output = ByteArray(length.toInt())
         var covered = 0L
+        val physicalRanges = ArrayList<Pair<Long, Long>>()
         for (i in 0 until segments.length()) {
             val segment = segments.getJSONObject(i)
             val sourceOffset = segment.getLong("sourceOffset")
@@ -88,6 +89,11 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
                 segmentLength > source.sourceSize() - sourceOffset || segmentLength > Int.MAX_VALUE) {
                 throw IOException("Cartographie de répertoire UFS2 incohérente")
             }
+            val physicalEnd = sourceOffset + segmentLength
+            if (physicalRanges.any { sourceOffset < it.second && physicalEnd > it.first }) {
+                throw IOException("Les blocs du répertoire UFS2 se chevauchent")
+            }
+            physicalRanges += sourceOffset to physicalEnd
             val bytes = source.readSourceRange(sourceOffset, segmentLength.toInt())
             if (bytes.size.toLong() != segmentLength) throw IOException("Lecture UFS2 incomplète")
             bytes.copyInto(output, logicalOffset.toInt())

@@ -110,7 +110,8 @@ pub struct ExfatAllocationBitmap {
 impl ExfatAllocationBitmap {
  pub fn parse(cluster_count:u32,bytes:&[u8])->Result<Self,VolumeError>{
   if cluster_count==0{return Err(VolumeError::InvalidGeometry)}
-  let required=(cluster_count as usize).checked_add(7).ok_or(VolumeError::ArithmeticOverflow)?/8;
+  let required_u64=(cluster_count as u64+7)/8;
+  let required=usize::try_from(required_u64).map_err(|_|VolumeError::ArithmeticOverflow)?;
   if bytes.len()<required{return Err(VolumeError::InvalidAllocationBitmap)}
   Ok(Self{cluster_count,bytes:bytes[..required].to_vec()})
  }
@@ -131,8 +132,8 @@ impl ExfatAllocationBitmap {
  /// Find a contiguous run of free clusters, preferring the requested cluster hint.
  pub fn find_free_run(&self,count:u32,hint:u32)->Result<u32,VolumeError>{
   if count==0||count>self.cluster_count{return Err(VolumeError::NoFreeClusters)}
-  let first=hint.clamp(2,self.cluster_count+1);
   let last=self.cluster_count+2-count;
+  let first=hint.clamp(2,last);
   for start in (first..=last).chain(2..first){
    let mut free=true;
    for cluster in start..start+count{

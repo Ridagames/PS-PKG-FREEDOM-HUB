@@ -167,12 +167,13 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             logical += length
         }
         if (logical != replacement.size) throw IOException("Cartographie directe PFS incomplète")
+        val dataSegmentCount=patches.size
         // Guard the parsed superblock and inode record in the same write transaction.
         // This prevents stale geometry or block pointers from being used after inspection.
         patches+=SourceRangePatch(0L,g.superblockBytes,g.superblockBytes.copyOf())
         patches+=SourceRangePatch(inode.sourceOffset,inode.rawBytes,inode.rawBytes.copyOf())
         source.writeSourceSegments(patches)
-        return ReplaceResult(inode.number, replacement.size, patches.size, g.filesystemReadOnly, (inode.flags and READ_ONLY_FLAG) != 0L)
+        return ReplaceResult(inode.number, replacement.size, dataSegmentCount, g.filesystemReadOnly, (inode.flags and READ_ONLY_FLAG) != 0L)
     }
 
     private fun readReplacement(uri: Uri): ByteArray {

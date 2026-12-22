@@ -1,0 +1,99 @@
+package com.venice.pkgmerger
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Remplacement exFAT direct, sans reconstruction de l'image.
+ * La table de répertoire doit fournir l'entry-set exact du fichier sélectionné.
+ */
+internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
+    private val app = context.applicationContext
+    private val source = SafWritableSourceAdapter(app, sourceUri)
+
+    data class ReplaceResult(val length: Int, val segmentCount: Int)
+
+    fun replaceFile(
+        entrySet: ByteArray,
+        partitionOffset: Long,
+        replacementUri: Uri
+    ): ReplaceResult {
+        if (entrySet.size < 96 || partitionOffset < 0L) {
+            throw IOException("Métadonnées exFAT invalides")
+        }
+        val streamOffset = 32
+        if ((entrySet[streamOffset].toInt() and 0xFF) != 0xC0) {
+            throw IOException("Entrée stream exFAT absente")
+        }
+        val originalLength = ByteBuffer.wrap(entrySet, streamOffset + 24, 8)
+            .order(ByteOrder.LITTLE_ENDIAN).long
+        if (originalLength <= 0L || originalLength > MAX_EDIT_BYTES) {
+            throw IOException("Ce fichier dépasse la limite actuelle de remplacement direct (4 Mio)")
+        }
+        val replacement = readReplacement(replacementUri)
+        if (replacement.size.toLong() != originalLength) {
+            throw IOException("Le remplacement doit avoir exactement la même taille que le fichier exFAT")
+        }
+
+        val boot = source.readSourceRange(partitionOffset, BOOT_SECTOR_SIZE)
+        if (boot.size < 512 || !boot.copyOfRange(3, 11).contentEquals("EXFAT   ".toByteArray())) {
+            throw IOException("Signature exFAT absente à l'emplacement sélectionné")
+        }
+        val sectorSize = 1L shl (boot[108].toInt() and 0xFF)
+        val fatOffset = ByteBuffer.wrap(boot, 80, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFF_FFFFL
+        val fatLength = ByteBuffer.wrap(boot, 84, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFF_FFFFL
+        val fatBytesLength = fatLength * sectorSize
+        if (fatOffset <= 0L || fatBytesLength <= 0L || fatBytesLength > MAX_FAT_BYTES) {
+            throw IOException("Taille ou position de FAT exFAT non prise en charge")
+        }
+        val fatOffsetBytes = partitionOffset + fatOffset * sectorSize
+        val fat = source.readSourceRange(fatOffsetBytes, fatBytesLength.toInt())
+        val plan = NativeEngine.planExfatReplace(
+            boot, entrySet, fat, partitionOffset, source.sourceSize(), 0L, replacement.size.toLong()
+        )
+        if (!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
+        val segments = JSONObject(plan.removePrefix("OK:")).getJSONArray("segments")
+        val patches = ArrayList<SourceRangePatch>(segments.length())
+        for (i in 0 until segments.length()) {
+            val segment = segments.getJSONObject(i)
+            val sourceOffset = segment.getLong("sourceOffset")
+            val length = segment.getLong("length").toInt()
+            val logicalOffset = segment.getLong("logicalOffset").toInt()
+            val expected = source.readSourceRange(sourceOffset, length)
+            val replacementPart = replacement.copyOfRange(logicalOffset, logicalOffset + length)
+            patches += SourceRangePatch(sourceOffset, expected, replacementPart)
+        }
+        source.writeSourceSegments(patches)
+        return ReplaceResult(replacement.size, patches.size)
+    }
+
+    private fun readReplacement(uri: Uri): ByteArray {
+        val input = app.contentResolver.openInputStream(uri)
+            ?: throw IOException("Fichier de remplacement inaccessible")
+        input.use { stream ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                if (output.size() + count > MAX_EDIT_BYTES) {
+                    throw IOException("Remplacement supérieur à 4 Mio : aucune modification effectuée")
+                }
+                output.write(buffer, 0, count)
+            }
+            if (output.size() == 0) throw IOException("Le fichier de remplacement est vide")
+            return output.toByteArray()
+        }
+    }
+
+    private companion object {
+        const val BOOT_SECTOR_SIZE = 512
+        const val MAX_EDIT_BYTES = 4 * 1024 * 1024
+        const val MAX_FAT_BYTES = 64 * 1024 * 1024
+    }
+}

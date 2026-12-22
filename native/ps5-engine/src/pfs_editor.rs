@@ -11,12 +11,12 @@ pub const MODE_ENCRYPTED: u16 = 1 << 2;
 pub const MODE_CASE_INSENSITIVE: u16 = 1 << 3;
 
 #[derive(Debug,Clone,PartialEq,Eq)]
-pub enum PfsError { TruncatedHeader,InvalidMagic,InvalidVersion,InvalidBlockSize,InvalidGeometry,UnsupportedEdit(&'static str) }
+pub enum PfsError { TruncatedHeader,InvalidMagic,InvalidVersion,InvalidBlockSize,InvalidGeometry,UnsupportedInodeMode,UnsupportedEdit(&'static str) }
 impl fmt::Display for PfsError {
  fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result { match self {
  Self::TruncatedHeader=>write!(f,"PFS header truncated"),Self::InvalidMagic=>write!(f,"PFS magic mismatch"),
  Self::InvalidVersion=>write!(f,"Unsupported PFS version"),Self::InvalidBlockSize=>write!(f,"Invalid PFS block size"),
- Self::InvalidGeometry=>write!(f,"Invalid PFS geometry"),Self::UnsupportedEdit(s)=>write!(f,"PFS edit refused: {s}")
+ Self::InvalidGeometry=>write!(f,"Invalid PFS geometry"),Self::UnsupportedInodeMode=>write!(f,"Unsupported PFS inode encoding or encryption"),Self::UnsupportedEdit(s)=>write!(f,"PFS edit refused: {s}")
  }}
 }
 #[derive(Debug,Clone,PartialEq,Eq)]
@@ -87,6 +87,10 @@ impl PfsInode32 {
         for (i,v) in indirect_blocks.iter_mut().enumerate(){*v=u32at(0x94+i*4);}
         Ok(Self{mode:u16at(0),link_count:u16at(2),flags:u32at(4),size:u64at(8),
             compressed_size:u64at(0x10),block_count:u32at(0x60),direct_blocks,indirect_blocks})
+    }
+    pub fn parse_for_superblock(sb: &PfsSuperblock, bytes: &[u8]) -> Result<Self, PfsError> {
+        if sb.has_64bit_inodes() || sb.is_signed() || sb.is_encrypted() { return Err(PfsError::UnsupportedInodeMode); }
+        Self::parse(bytes)
     }
     pub fn is_directory(&self)->bool{self.mode&0x4000!=0}
     pub fn is_file(&self)->bool{self.mode&0x8000!=0}

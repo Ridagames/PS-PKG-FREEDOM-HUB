@@ -1531,11 +1531,22 @@ jobs:
                   if (intent.getBooleanExtra("open_about", false)) {
                       ui.post { toast("PS PKG Freedom Hub v2.2.0"); intent.removeExtra("open_about") }
                   }
+                  if (intent.getBooleanExtra("open_inspector_language_restart", false)) {
+                      ui.post {
+                          showRestartPrompt(
+                              onLater = { startActivity(Intent(this, PkgInspectorActivity::class.java)) },
+                              reopenConverter = false
+                          )
+                          intent.removeExtra("open_inspector_language_restart")
+                      }
+                  }
               }
           
               override fun onPause() {
                   super.onPause()
                   if (prefs.getBoolean("converter_active", false)) return
+                  runCatching { bgVideoView?.currentPosition?.let { if(it>0) themeVideoResumePositionMs=it } }
+                  runCatching { musicPlayer?.currentPosition?.let { if(it>0) themeMusicResumePositionMs=it } }
                   bgVideoView?.pause()
                   try { musicPlayer?.pause() } catch (_: Exception) {}
                   stopFortniteBusAnimation()
@@ -3585,7 +3596,7 @@ jobs:
           class PkgInspectorActivity : Activity() {
               private val worker = Executors.newSingleThreadExecutor()
               private lateinit var metadata: TextView
-              private lateinit var coverFrame: LinearLayout
+              private lateinit var coverFrame: FrameLayout
               private lateinit var coverImage: ImageView
               private var coverGlowAnimator: ValueAnimator? = null
               private lateinit var tree: LinearLayout
@@ -3645,19 +3656,30 @@ jobs:
                   val content=ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
                   val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                   val selectCard=hubCard()
-                  selectCard.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(-1,dp(42)))
+                  val selectRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+                  selectRow.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(0,dp(72),1f))
+                  coverFrame=FrameLayout(this).apply {
+                      visibility=View.GONE
+                      setPadding(dp(3),dp(3),dp(3),dp(3))
+                      background=GradientDrawable().apply { setColor(cfg.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(cfg.border)) }
+                      elevation=dp(5).toFloat()
+                  }
+                  coverImage=ImageView(this).apply {
+                      scaleType=ImageView.ScaleType.CENTER_CROP
+                      background=GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius=dp(9).toFloat() }
+                      clipToOutline=true
+                      outlineProvider=android.view.ViewOutlineProvider.BACKGROUND
+                      contentDescription="Jaquette du package"
+                  }
+                  coverFrame.addView(coverImage,FrameLayout.LayoutParams(dp(66),dp(66),Gravity.CENTER))
+                  selectRow.addView(coverFrame,LinearLayout.LayoutParams(dp(72),dp(72)).apply { leftMargin=dp(8) })
+                  selectCard.addView(selectRow,LinearLayout.LayoutParams(-1,dp(72)))
                   column.addView(selectCard,cardLp())
                   val infoCard=hubCard()
                   metadata=TextView(this).apply {
                       text=tr("select_hint"); textSize=12f; setTextColor(cfg.fourth)
                       typeface=Typeface.create("sans-serif",Typeface.NORMAL); letterSpacing=.015f; setLineSpacing(dp(3).toFloat(),1.04f); setPadding(dp(10),dp(10),dp(10),dp(10))
                   }
-                  coverFrame=LinearLayout(this).apply {
-                      gravity=Gravity.CENTER; visibility=View.GONE; setPadding(dp(8),dp(8),dp(8),dp(8))
-                      background=GradientDrawable().apply { setColor(cfg.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(cfg.border)) }
-                  }
-                  coverImage=ImageView(this).apply { adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; contentDescription="Jaquette du package" }
-                  coverFrame.addView(coverImage,LinearLayout.LayoutParams(-1,dp(250)))
                   infoCard.addView(metadata)
                   val infoActions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
                   infoActions.addView(hubButton("📋 COPIER LES INFORMATIONS","secondary",true) {
@@ -3669,7 +3691,6 @@ jobs:
                       }
                   },LinearLayout.LayoutParams(-1,dp(38)))
                   infoCard.addView(infoActions,LinearLayout.LayoutParams(-1,dp(42)))
-                  infoCard.addView(coverFrame,LinearLayout.LayoutParams(-1,-2))
                   column.addView(infoCard,cardLp())
                   val actionCard=hubCard()
                   actionStrip=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -3723,47 +3744,14 @@ jobs:
                   rootFrame=FrameLayout(this)
                   rootFrame.addView(rootPanel,FrameLayout.LayoutParams(-1,-1))
                   setContentView(rootFrame)
-                  setupInspectorUniverseBackground()
+                  // Les médias d'univers sont pilotés par MainActivity/ConverterActivity.
+                  // Pkg Inspector ne crée aucun lecteur indépendant.
                   styleTree()
               }
           
               private data class HubPalette(val first:Int,val second:Int,val third:Int,val fourth:Int,val card:Int,val border:String,val primary:String,val secondary:String,val press:String)
-              private fun setupInspectorUniverseBackground() {
-                  val videoName=when(currentTheme) { "FORTNITE" -> "fn_bg"; "GOW" -> "gow_bg"; else -> null }
-                  if(videoName!=null) {
-                      val videoId=resources.getIdentifier(videoName,"raw",packageName)
-                      if(videoId!=0) {
-                          val video=AspectRatioVideoView(this).apply {
-                              setVideoURI(Uri.parse("android.resource://"+packageName+"/"+videoId))
-                              setOnPreparedListener { player ->
-                                  player.isLooping=true
-                                  player.setVolume(0f,0f)
-                                  setVideoSize(player.videoWidth,player.videoHeight)
-                                  start()
-                              }
-                          }
-                          universeVideo=video
-                          rootFrame.addView(video,0,FrameLayout.LayoutParams(-1,-1))
-                      }
-                  }
-                  val musicName=when(currentTheme) { "FORTNITE" -> "fn_music"; "GOW" -> "gow_music"; else -> null }
-                  if(musicName!=null) {
-                      val musicId=resources.getIdentifier(musicName,"raw",packageName)
-                      if(musicId!=0) universeMusicPlayer=MediaPlayer.create(this,musicId)?.apply { isLooping=true; start() }
-                  }
-              }
-          
-              override fun onResume() {
-                  super.onResume()
-                  runCatching { universeVideo?.start() }
-                  runCatching { if(universeMusicPlayer?.isPlaying==false) universeMusicPlayer?.start() }
-              }
-          
-              override fun onPause() {
-                  runCatching { universeVideo?.pause() }
-                  runCatching { universeMusicPlayer?.pause() }
-                  super.onPause()
-              }
+              override fun onResume() { super.onResume() }
+              override fun onPause() { super.onPause() }
           
               private fun themeColors():HubPalette = when(currentTheme) {
                   "FORTNITE" -> HubPalette(Color.rgb(12,8,38),Color.rgb(0,217,255),Color.rgb(255,230,0),Color.rgb(157,178,245),Color.rgb(35,34,83),"#00D9FF","#1E2D6E","#4B1E6E","#123C68")
@@ -3778,7 +3766,6 @@ jobs:
                       "tree_title" to listOf("ARBORESCENCE DU PACKAGE","PACKAGE FILE TREE","ÁRBOL DE ARCHIVOS","ÁRVORE DE ARQUIVOS","PAKET-DATEIBAUM"),
                       "search" to listOf("Rechercher un fichier ou dossier…","Search files or folders…","Buscar archivos o carpetas…","Pesquisar arquivos ou pastas…","Dateien oder Ordner suchen…"),
                       "back" to listOf("RETOUR AU MENU","BACK TO MENU","VOLVER AL MENÚ","VOLTAR AO MENU","ZURÜCK ZUM MENÜ"),
-                      "art" to listOf("🖼 JAQUETTE","🖼 ARTWORK","🖼 PORTADA","🖼 CAPA","🖼 COVER"),
                       "param" to listOf("📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO"),
                       "report" to listOf("📄 RAPPORT","📄 REPORT","📄 INFORME","📄 RELATÓRIO","📄 BERICHT"),
                       "internals" to listOf("📦 INTERNES","📦 INTERNALS","📦 INTERNOS","📦 INTERNOS","📦 INTERN"),
@@ -3849,7 +3836,6 @@ jobs:
                   actionStrip.removeAllViews()
                   val actions=listOf(
                       Triple("ℹ INFORMATIONS","secondary") { showPackageInformation() },
-                      Triple(tr("art"),"primary") { showArtwork() },
                       Triple(tr("param"),"secondary") { showPackageParameters() },
                       Triple(tr("report"),"secondary") { requestMetadataReport() },
                       Triple(tr("internals"),"secondary") { showPackageInternals() },
@@ -3919,13 +3905,11 @@ jobs:
                       if(selected!=currentLang) {
                           getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).putBoolean("reopen_pkg_inspector_after_restart",true).apply()
                           currentLang=selected
-                          val msg=when(selected){"en"->"Restart the app to apply the language.";"es"->"Reinicia la aplicación para aplicar el idioma.";"pt"->"Reinicie o aplicativo para aplicar o idioma.";"de"->"Starte die App neu, um die Sprache anzuwenden.";else->"Redémarre l'application pour appliquer la langue."}
-                          showStyledChoices("🌐",listOf(msg,if(selected=="en") "Restart" else "Redémarrer",if(selected=="en") "Later" else "Plus tard")) { choice ->
-                              if(choice==1) {
-                                  val launch=packageManager.getLaunchIntentForPackage(packageName)
-                                  if(launch!=null) { launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch); finish() }
-                              }
+                          val intent=Intent(this,MainActivity::class.java).apply {
+                              addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                              putExtra("open_inspector_language_restart",true)
                           }
+                          startActivity(intent)
                       }
                   }
               }
@@ -4050,6 +4034,7 @@ jobs:
                               result.details.forEach { append("\n• ").append(it) }
                               result.findings.forEach { append("\n⚠ ").append(it) }
                           })
+                          showArtwork()
                           renderTree()
                       }
                   }
@@ -4664,18 +4649,9 @@ jobs:
           
                   private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> {
                   fun normalize(path:String)=path.replace('\\','/').trim().trim('/').replace(Regex("/+"),"/")
-                  fun logicalPath(raw:String):String {
-                      val path=normalize(raw)
-                      if(!data.platform.contains("PS4",true)) return path
-                      return when {
-                          path.startsWith("Image0/",true) -> path.substringAfter('/',"")
-                          path.equals("Sc0/sce_sys",true) -> "sce_sys"
-                          path.startsWith("Sc0/sce_sys/",true) -> "sce_sys/"+path.substringAfter("Sc0/sce_sys/", "")
-                          path.startsWith("Sc0/",true) -> "sce_sys/"+path.substringAfter("Sc0/","")
-                          path.equals("Image0",true) || path.equals("Sc0",true) -> ""
-                          else -> path
-                      }
-                  }
+                  // Conserver les chemins physiques exacts du package.
+                  // Fusionner Image0/ et Sc0/ masquait des entrées distinctes.
+                  fun logicalPath(raw:String):String = normalize(raw)
                   val byPath=linkedMapOf<String,TreeEntry>()
                   data.files.forEach { file ->
                       val raw=normalize(file.path)
@@ -5596,9 +5572,7 @@ jobs:
               }
           
               private fun showPackageInformation() {
-                  coverFrame.visibility=View.GONE
                   metadata.visibility=View.VISIBLE
-                  coverGlowAnimator?.cancel()
               }
           
               private fun showArtwork() {
@@ -5609,7 +5583,6 @@ jobs:
                       BitmapFactory.decodeByteArray(bytes,0,bytes.size)
                   }.getOrNull() else null
                   if(bitmap!=null) {
-                      metadata.visibility=View.GONE
                       coverFrame.visibility=View.VISIBLE
                       coverImage.setImageBitmap(bitmap)
                       coverGlowAnimator?.cancel()
@@ -5641,7 +5614,6 @@ jobs:
                           if(generation!=inspectionGeneration) return@runOnUiThread
                           if(decoded==null) Toast.makeText(this,"Jaquette illisible.",Toast.LENGTH_SHORT).show()
                           else {
-                              metadata.visibility=View.GONE
                               coverFrame.visibility=View.VISIBLE
                               coverImage.setImageBitmap(decoded)
                               coverGlowAnimator?.cancel()

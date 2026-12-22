@@ -17,7 +17,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     private val app = context.applicationContext
     private val source = SafWritableSourceAdapter(app, sourceUri)
 
-    data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int, val filesystemReadOnly: Boolean)
+    data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int, val filesystemReadOnly: Boolean, val fileReadOnly: Boolean)
 
     private data class Geometry(
         val blockSize: Int, val inodeCount: Long, val dataBlockCount: Long,
@@ -123,10 +123,8 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     }
 
     private fun replaceInode(g: Geometry, inode: Inode, replacementUri: Uri): ReplaceResult {
-        if (g.filesystemReadOnly) throw IOException("Cette image PFS est marquée en lecture seule ; écriture refusée")
         if (inode.size > MAX_EDIT_BYTES || inode.size <= 0) throw IOException("Fichier PFS hors limite de 4 Mio")
         if ((inode.flags and COMPRESSED_FLAG) != 0L) throw IOException("Fichier PFS compressé : remplacement refusé")
-        if ((inode.flags and READ_ONLY_FLAG) != 0L) throw IOException("Ce fichier PFS est marqué en lecture seule")
         val count = (inode.size + g.blockSize - 1) / g.blockSize
         if (count > DIRECT_COUNT || inode.blockCount < count) throw IOException("Fichier PFS utilisant des blocs indirects")
         val replacement = readReplacement(replacementUri)
@@ -143,7 +141,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             logical += length
         }
         source.writeSourceSegments(patches)
-        return ReplaceResult(inode.number, replacement.size, patches.size, g.filesystemReadOnly)
+        return ReplaceResult(inode.number, replacement.size, patches.size, g.filesystemReadOnly, (inode.flags and READ_ONLY_FLAG) != 0L)
     }
 
     private fun readReplacement(uri: Uri): ByteArray {

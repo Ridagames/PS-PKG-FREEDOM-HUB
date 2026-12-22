@@ -23,7 +23,8 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val entryId: Int,
         val offset: Long,
         val length: Int,
-        val signatureInvalidated: Boolean
+        val signatureInvalidated: Boolean,
+        val integrityDigestsUpdated: Boolean
     )
 
     fun replaceExistingEntry(entryId: Int, replacementUri: Uri): ReplaceResult {
@@ -61,7 +62,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if (!result.startsWith("OK:")) {
             throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
         }
-        return ReplaceResult(entryId, offset, length.toInt(), signatureInvalidated = true)
+        return ReplaceResult(entryId, offset, length.toInt(), signatureInvalidated = true, integrityDigestsUpdated = false)
     }
 
     private fun readReplacement(uri: Uri): ByteArray {

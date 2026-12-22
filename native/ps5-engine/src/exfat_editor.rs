@@ -1,0 +1,157 @@
+//! exFAT directory-entry parser for direct editing of PS4/PS5 dump volumes.
+//! This layer only validates metadata sets; cluster allocation and writes are handled
+//! by a separate volume transaction layer and are intentionally not guessed here.
+
+use std::fmt;
+
+pub const ENTRY_SIZE: usize = 32;
+pub const FILE_ENTRY: u8 = 0x85;
+pub const STREAM_ENTRY: u8 = 0xC0;
+pub const NAME_ENTRY: u8 = 0xC1;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExfatError {
+    TruncatedEntrySet,
+    InvalidPrimary,
+    InvalidSecondaryCount(u8),
+    InvalidSecondaryType { index: usize, kind: u8 },
+    ChecksumMismatch { expected: u16, actual: u16 },
+    InvalidUtf16Name,
+}
+
+impl fmt::Display for ExfatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TruncatedEntrySet => write!(f, "Truncated exFAT directory entry set"),
+            Self::InvalidPrimary => write!(f, "Invalid exFAT file primary entry"),
+            Self::InvalidSecondaryCount(n) => write!(f, "Invalid exFAT secondary count: {n}"),
+            Self::InvalidSecondaryType { index, kind } =>
+                write!(f, "Invalid exFAT secondary entry {index}: {kind:#04x}"),
+            Self::ChecksumMismatch { expected, actual } =>
+                write!(f, "exFAT entry-set checksum mismatch ({expected:#06x} != {actual:#06x})"),
+            Self::InvalidUtf16Name => write!(f, "Invalid UTF-16 filename in exFAT entry set"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExfatFileEntry {
+    pub attributes: u16,
+    pub first_cluster: u32,
+    pub data_length: u64,
+    pub valid_data_length: u64,
+    pub name: String,
+    pub secondary_count: u8,
+    pub checksum: u16,
+}
+
+pub fn entry_set_checksum(set: &[u8]) -> Result<u16, ExfatError> {
+    if set.is_empty() || set.len() % ENTRY_SIZE != 0 { return Err(ExfatError::TruncatedEntrySet); }
+    let mut sum = 0u16;
+    for (index, byte) in set.iter().enumerate() {
+        // The SetChecksum field in the primary entry (bytes 2 and 3) is excluded.
+        if index == 2 || index == 3 { continue; }
+        sum = sum.rotate_right(1).wrapping_add(*byte as u16);
+    }
+    Ok(sum)
+}
+
+fn le_u16(data: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([data[at], data[at + 1]])
+}
+fn le_u32(data: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+fn le_u64(data: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(data[at..at + 8].try_into().expect("fixed-width field"))
+}
+
+impl ExfatFileEntry {
+    pub fn parse(set: &[u8]) -> Result<Self, ExfatError> {
+        if set.len() < ENTRY_SIZE { return Err(ExfatError::TruncatedEntrySet); }
+        let primary = &set[..ENTRY_SIZE];
+        if primary[0] != FILE_ENTRY { return Err(ExfatError::InvalidPrimary); }
+        let secondary_count = primary[1];
+        if !(2..=18).contains(&secondary_count) {
+            return Err(ExfatError::InvalidSecondaryCount(secondary_count));
+        }
+        let required = (secondary_count as usize + 1) * ENTRY_SIZE;
+        if set.len() != required { return Err(ExfatError::TruncatedEntrySet); }
+        let expected = le_u16(primary, 2);
+        let actual = entry_set_checksum(set)?;
+        if expected != actual { return Err(ExfatError::ChecksumMismatch { expected, actual }); }
+
+        let stream = &set[ENTRY_SIZE..ENTRY_SIZE * 2];
+        if stream[0] != STREAM_ENTRY {
+            return Err(ExfatError::InvalidSecondaryType { index: 0, kind: stream[0] });
+        }
+        let mut units = Vec::new();
+        for index in 1..=secondary_count as usize {
+            let item = &set[index * ENTRY_SIZE..(index + 1) * ENTRY_SIZE];
+            if item[0] != NAME_ENTRY {
+                return Err(ExfatError::InvalidSecondaryType { index, kind: item[0] });
+            }
+            for pair in item[2..].chunks_exact(2) {
+                let unit = u16::from_le_bytes([pair[0], pair[1]]);
+                if unit != 0 { units.push(unit); }
+            }
+        }
+        let name = String::from_utf16(&units).map_err(|_| ExfatError::InvalidUtf16Name)?;
+        Ok(Self {
+            attributes: le_u16(primary, 4),
+            first_cluster: le_u32(stream, 20),
+            valid_data_length: le_u64(stream, 8),
+            data_length: le_u64(stream, 24),
+            name,
+            secondary_count,
+            checksum: expected,
+        })
+    }
+
+    /// Build a checksum-updated copy of the metadata set after an in-place metadata edit.
+    /// The caller still must update allocation bitmap/FAT and volume boot checksums as needed.
+    pub fn refresh_checksum(set: &mut [u8]) -> Result<u16, ExfatError> {
+        if set.len() < ENTRY_SIZE || set.len() % ENTRY_SIZE != 0 {
+            return Err(ExfatError::TruncatedEntrySet);
+        }
+        set[2] = 0;
+        set[3] = 0;
+        let checksum = entry_set_checksum(set)?;
+        set[2..4].copy_from_slice(&checksum.to_le_bytes());
+        Ok(checksum)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_file_entry_set_and_name() {
+        let mut set = vec![0u8; 3 * ENTRY_SIZE];
+        set[0] = FILE_ENTRY;
+        set[1] = 2;
+        set[4..6].copy_from_slice(&0x20u16.to_le_bytes());
+        set[ENTRY_SIZE] = STREAM_ENTRY;
+        set[ENTRY_SIZE + 3] = 1;
+        set[ENTRY_SIZE + 20..ENTRY_SIZE + 24].copy_from_slice(&5u32.to_le_bytes());
+        set[ENTRY_SIZE + 24..ENTRY_SIZE + 32].copy_from_slice(&4u64.to_le_bytes());
+        set[2 * ENTRY_SIZE] = NAME_ENTRY;
+        set[2 * ENTRY_SIZE + 2..2 * ENTRY_SIZE + 4].copy_from_slice(&(b'A' as u16).to_le_bytes());
+        ExfatFileEntry::refresh_checksum(&mut set).unwrap();
+        let entry = ExfatFileEntry::parse(&set).unwrap();
+        assert_eq!(entry.name, "A");
+        assert_eq!(entry.first_cluster, 5);
+        assert_eq!(entry.data_length, 4);
+    }
+
+    #[test]
+    fn rejects_bad_checksum() {
+        let mut set = vec![0u8; 3 * ENTRY_SIZE];
+        set[0] = FILE_ENTRY;
+        set[1] = 2;
+        set[ENTRY_SIZE] = STREAM_ENTRY;
+        set[2 * ENTRY_SIZE] = NAME_ENTRY;
+        assert!(matches!(ExfatFileEntry::parse(&set), Err(ExfatError::ChecksumMismatch { .. })));
+    }
+}

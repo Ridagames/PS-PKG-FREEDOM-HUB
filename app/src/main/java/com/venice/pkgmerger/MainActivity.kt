@@ -840,11 +840,22 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         if (intent.getBooleanExtra("open_about", false)) {
             ui.post { toast("PS PKG Freedom Hub v2.2.0"); intent.removeExtra("open_about") }
         }
+        if (intent.getBooleanExtra("open_inspector_language_restart", false)) {
+            ui.post {
+                showRestartPrompt(
+                    onLater = { startActivity(Intent(this, PkgInspectorActivity::class.java)) },
+                    reopenConverter = false
+                )
+                intent.removeExtra("open_inspector_language_restart")
+            }
+        }
     }
 
     override fun onPause() {
         super.onPause()
         if (prefs.getBoolean("converter_active", false)) return
+        runCatching { bgVideoView?.currentPosition?.let { if(it>0) themeVideoResumePositionMs=it } }
+        runCatching { musicPlayer?.currentPosition?.let { if(it>0) themeMusicResumePositionMs=it } }
         bgVideoView?.pause()
         try { musicPlayer?.pause() } catch (_: Exception) {}
         stopFortniteBusAnimation()

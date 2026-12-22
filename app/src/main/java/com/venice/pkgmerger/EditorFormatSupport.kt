@@ -21,8 +21,8 @@ internal object EditorFormatSupport {
                 Capability(Operation.DELETE, false, "Mise à jour de la table et des empreintes non implémentée")
             )
             "exfat" -> listOf(
-                Capability(Operation.INSPECT, true, "Volume et entrées exFAT"),
-                Capability(Operation.REPLACE, true, "Fichier à taille identique, 4 Mio maximum"),
+                Capability(Operation.INSPECT, true, "Volume exFAT, parcours des chemins et entry-sets"),
+                Capability(Operation.REPLACE, true, "Fichier interne, taille identique, 4 Mio maximum ; FAT/chaîne de clusters validées"),
                 Capability(Operation.ADD, false, "Allocation clusters, bitmap et répertoire non implémentés"),
                 Capability(Operation.DELETE, false, "Libération clusters, bitmap et répertoire non implémentée")
             )

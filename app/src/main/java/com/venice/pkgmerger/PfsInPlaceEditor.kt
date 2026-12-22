@@ -10,9 +10,9 @@ import java.nio.ByteOrder
 
 /**
  * Édition PFS directe limitée aux images simples : inode 32 bits non signé,
- * non chiffré. Remplacement sur blocs directs et retrait de fichiers réguliers
- * par compactage du répertoire ; l'inode et les blocs ne sont pas récupérés.
- * Les images signées/chiffrées et les remplacements à blocs indirects sont refusés.
+ * non chiffré. Remplacement et lecture sur blocs directs et single-indirect validés ;
+ * retrait de fichiers réguliers par compactage du répertoire, sans récupération de blocs.
+ * Les niveaux indirects multiples, images signées/chiffrées et compression sont refusés.
  */
 internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     private val app = context.applicationContext

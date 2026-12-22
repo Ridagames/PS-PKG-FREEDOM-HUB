@@ -21,7 +21,7 @@ internal object EditorFormatSupport {
                 Capability(Operation.DELETE, true, "Suppression d’une entrée ordinaire dans la table en place ; données conservées comme espace orphelin, signature et empreintes invalidées")
             )
             "exfat" -> listOf(
-                Capability(Operation.INSPECT, true, "Volume/partition exFAT brut commençant à l'offset 0 ; parcours des chemins et entry-sets"),
+                Capability(Operation.INSPECT, true, "Volume exFAT brut ou partition MBR/GPT détectée ; parcours des chemins et entry-sets à l'offset réel"),
                 Capability(Operation.REPLACE, true, "Fichier interne, taille identique, 32 Mio maximum ; chaîne FAT et bitmap d'allocation validés"),
                 Capability(Operation.ADD, false, "Allocation clusters, bitmap et répertoire non implémentés"),
                 Capability(Operation.DELETE, true, "Fichiers et dossiers vides : entry-set, bitmap et chaîne FAT mis à jour dans une transaction ; références croisées et métadonnées système protégées")

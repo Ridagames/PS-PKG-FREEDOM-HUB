@@ -28,7 +28,11 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         }
         val sectorShift = boot[108].toInt() and 0xff
         val clusterShift = boot[109].toInt() and 0xff
-        if (sectorShift !in 9..12 || clusterShift > 25) throw IOException("Géométrie exFAT non prise en charge")
+        if (sectorShift !in 9..12 || clusterShift > 25 ||
+            (boot[110].toInt() and 0xff) != 1 ||
+            !((boot[112].toInt() and 0xff) <= 100 || (boot[112].toInt() and 0xff) == 0xff)) {
+            throw IOException("Géométrie exFAT non prise en charge (TexFAT ou métadonnées réservées)")
+        }
         val sectorSize = 1L shl sectorShift
         val clusterSize = sectorSize * (1L shl clusterShift)
         if (clusterSize <= 0 || clusterSize > MAX_DIRECTORY_BYTES) throw IOException("Taille de cluster exFAT non prise en charge")

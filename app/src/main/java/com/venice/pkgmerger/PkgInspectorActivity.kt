@@ -604,9 +604,11 @@ class PkgInspectorActivity : Activity() {
                 val result=ExfatPathEditor(this,source).replacePath(path,replacement)
                 "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
             }
-            else if(mode=="ffpfs") runDirectEditorTask("REMPLACEMENT FFPFS") {
-                val result=PfsInPlaceEditor(this,source).replaceFileByPath(path,replacement)
-                "Fichier "+path+" remplacé directement dans l'image PFS. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments."
+            else if(mode=="ffpfs") showStyledChoices("AVERTISSEMENT PFS",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
+                if(selected==1) runDirectEditorTask("REMPLACEMENT FFPFS") {
+                    val result=PfsInPlaceEditor(this,source).replaceFileByPath(path,replacement)
+                    "Fichier "+path+" remplacé directement dans l'image PFS. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments. Les CRC, manifestes ou contrôles externes éventuels ne sont pas recalculés."
+                }
             }
             return
         }

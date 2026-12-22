@@ -40,6 +40,8 @@ internal object NativeEngine {
 
     external fun parsePfsSuperblock(bytes: ByteArray): String
 
+    external fun parsePfsDirectory(bytes: ByteArray, inodeLimit: Long): String
+
     external fun cancel()
 
     external fun convert(

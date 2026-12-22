@@ -119,6 +119,7 @@ impl PfsDirent {
             if bytes.len()-offset<16{return Err(PfsDirectoryError::Truncated)}
             let u32at=|o:usize|u32::from_le_bytes(bytes[o..o+4].try_into().unwrap());
             let inode=u32at(offset);let kind=u32at(offset+4);let name_len=u32at(offset+8) as usize;let record_size=u32at(offset+12);
+            if name_len == 0 { return Err(PfsDirectoryError::InvalidName); }
             let min_size=16usize.checked_add(name_len).and_then(|v|v.checked_add(1)).ok_or(PfsDirectoryError::InvalidRecordSize)?;
             if (record_size as usize)<min_size||record_size%8!=0||record_size as usize>bytes.len()-offset{return Err(PfsDirectoryError::InvalidRecordSize)}
             if inode as u64>=inode_count{return Err(PfsDirectoryError::InodeOutOfRange(inode))}
@@ -177,5 +178,15 @@ mod inode_dirent_tests {
         bytes[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
         bytes[12..16].copy_from_slice(&24u32.to_le_bytes());
         assert_eq!(PfsDirent::parse_all(&bytes,10),Err(PfsDirectoryError::InvalidRecordSize));
+    }
+
+    #[test]
+    fn rejects_empty_pfs_dirent_name() {
+        let mut bytes=vec![0u8;24];
+        bytes[0..4].copy_from_slice(&1u32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&0u32.to_le_bytes());
+        bytes[12..16].copy_from_slice(&24u32.to_le_bytes());
+        assert_eq!(PfsDirent::parse_all(&bytes,10),Err(PfsDirectoryError::InvalidName));
     }
 }

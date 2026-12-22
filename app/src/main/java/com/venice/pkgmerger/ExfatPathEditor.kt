@@ -17,8 +17,10 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
 
     fun replacePath(internalPath: String, replacementUri: Uri): ExfatInPlaceEditor.ReplaceResult {
         if (partitionOffset < 0L) throw IOException("Offset de partition exFAT invalide")
-        val parts = internalPath.replace('\\', '/').split('/').filter { it.isNotBlank() }
-        if (parts.isEmpty() || parts.any { it == "." || it == ".." }) {
+        val normalizedPath = internalPath.replace('\\', '/')
+        val parts = normalizedPath.split('/')
+        if (normalizedPath.isBlank() || normalizedPath.startsWith('/') ||
+            parts.isEmpty() || parts.any { it.isBlank() || it == "." || it == ".." }) {
             throw IOException("Chemin interne exFAT invalide")
         }
         val boot = source.readSourceRange(partitionOffset, 512)

@@ -3589,6 +3589,7 @@ jobs:
           import android.media.MediaPlayer
           import android.util.Base64
           import android.widget.Button
+          import android.widget.CheckBox
           import android.widget.EditText
           import android.widget.LinearLayout
           import android.widget.HorizontalScrollView
@@ -3596,6 +3597,8 @@ jobs:
           import android.widget.ScrollView
           import android.widget.TextView
           import android.widget.Toast
+          import androidx.documentfile.provider.DocumentFile
+          import java.io.IOException
           import java.util.Locale
           import java.nio.ByteBuffer
           import java.nio.ByteOrder
@@ -3623,6 +3626,12 @@ jobs:
               private var inspectionGeneration = 0
               private val expanded = mutableSetOf<String>()
               private var filter = ""
+              private val selectedForBatch = linkedMapOf<String,TreeEntry>()
+              private var pendingBatchEntries: List<TreeEntry>? = null
+              private var pendingBatchSource: Uri? = null
+              private var pendingBatchExtension: String? = null
+              private var pendingBatchGeneration: Int? = null
+              private val batchExportRequestCode = 7418
               private var currentTheme = "CLASSIC"
               private var currentLang = "fr"
               private lateinit var rootPanel: LinearLayout
@@ -4057,6 +4066,7 @@ jobs:
               private fun rebuildActionStrip() {
                   actionStrip.removeAllViews()
                   val actions=listOf(
+                      Triple("📦 EXTRAIRE SÉLECTION","primary") { requestBatchExport() },
                       Triple("🛠 ÉDITEUR DIRECT","primary") { showDirectEditor() },
                       Triple("ℹ INFORMATIONS","secondary") { showPackageInformation() },
                       Triple(tr("param"),"secondary") { showPackageParameters() },
@@ -4210,6 +4220,22 @@ jobs:
                       }
                       return
                   }
+                  if(requestCode==batchExportRequestCode) {
+                      val entries = pendingBatchEntries
+                      val source = pendingBatchSource
+                      val extension = pendingBatchExtension
+                      val generation = pendingBatchGeneration
+                      pendingBatchEntries = null
+                      pendingBatchSource = null
+                      pendingBatchExtension = null
+                      pendingBatchGeneration = null
+                      if (resultCode == RESULT_OK && entries != null && source != null && extension != null && generation != null) {
+                          val destinationTree = data?.data ?: return
+                          try { contentResolver.takePersistableUriPermission(destinationTree,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_:Exception) {}
+                          exportBatchToTree(destinationTree,entries,source,extension,generation)
+                      }
+                      return
+                  }
                   if(requestCode==reportRequestCode) {
                       val report=pendingReport
                       pendingReport=null
@@ -4261,6 +4287,7 @@ jobs:
                   coverImage.setImageDrawable(null)
                   val sourceExt=if(ext=="fpkg") "pkg" else ext
                   selectedUri=uri
+                  selectedForBatch.clear()
                   selectedExtension=sourceExt
                   val generation=++inspectionGeneration
                   inspection=null
@@ -5026,6 +5053,15 @@ jobs:
                           val p=themeColors()
                           background=GradientDrawable().apply { setColor(if(isDir) Color.argb(75, Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(34,255,255,255)); cornerRadius=dp(5).toFloat() }
                       }
+                      val selection=CheckBox(this).apply {
+                          isChecked = selectedForBatch.containsKey(entry.path)
+                          buttonTintList = android.content.res.ColorStateList.valueOf(themeColors().second)
+                          contentDescription = "Sélectionner "+entry.path
+                          setOnCheckedChangeListener { _, checked ->
+                              if (checked) selectedForBatch[entry.path] = entry else selectedForBatch.remove(entry.path)
+                              treeStatus.text = localizedInspectorText("Sélection pour extraction : ")+selectedForBatch.size
+                          }
+                      }
                       val icon=TextView(this).apply { text=if(isDir) (if(entry.path in expanded) "▾ 📁" else "▸ 📁") else if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼" else "📄"; textSize=13f; setPadding(0,0,dp(8),0) }
                       val name=TextView(this).apply {
                           text=entry.path.substringAfterLast('/')+(if(isDir) "" else "  ·  "+humanSize(entry.size))
@@ -5033,6 +5069,7 @@ jobs:
                           typeface=if(isDir) Typeface.DEFAULT_BOLD else Typeface.MONOSPACE
                           maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
                       }
+                      row.addView(selection,LinearLayout.LayoutParams(dp(34),dp(40)))
                       row.addView(icon)
                       row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
                       row.setOnClickListener {
@@ -5122,6 +5159,125 @@ jobs:
                           } else {
                               metadata.text=localizedInspectorText("Échec de l'extraction : ")+failure+"\n"+humanSize(written)+localizedInspectorText(" écrits sur ")+humanSize(entry.size)+"."
                               Toast.makeText(this,localizedInspectorText("Extraction incomplète : ")+failure,Toast.LENGTH_LONG).show()
+                          }
+                      }
+                  }
+              }
+          
+              private fun requestBatchExport() {
+                  val source = selectedUri
+                  val currentInspection = inspection
+                  if (source == null || currentInspection == null) {
+                      Toast.makeText(this, localizedInspectorText("Sélectionne d'abord un package indexé."), Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  if (selectedForBatch.isEmpty()) {
+                      Toast.makeText(this, localizedInspectorText("Coche au moins un fichier ou un dossier."), Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  val files = linkedMapOf<String,TreeEntry>()
+                  selectedForBatch.values.forEach { selected ->
+                      if (selected.directory) {
+                          val prefix = selected.path.trimEnd('/') + "/"
+                          treeEntries.filter { !it.directory && it.path.startsWith(prefix) }.forEach { files.putIfAbsent(it.path,it) }
+                      } else {
+                          files.putIfAbsent(selected.path,selected)
+                      }
+                  }
+                  val entries = files.values.sortedBy { it.path }
+                  if (entries.isEmpty()) {
+                      Toast.makeText(this, localizedInspectorText("La sélection ne contient aucun fichier."), Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  pendingBatchEntries = entries
+                  pendingBatchSource = source
+                  pendingBatchExtension = selectedExtension
+                  pendingBatchGeneration = inspectionGeneration
+                  val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                  }
+                  try { startActivityForResult(intent,batchExportRequestCode) }
+                  catch (_:Exception) {
+                      pendingBatchEntries = null
+                      pendingBatchSource = null
+                      pendingBatchExtension = null
+                      pendingBatchGeneration = null
+                      Toast.makeText(this,localizedInspectorText("Impossible d'ouvrir le dossier de destination."),Toast.LENGTH_LONG).show()
+                  }
+              }
+          
+              private fun exportBatchToTree(
+                  treeUri: Uri,
+                  entries: List<TreeEntry>,
+                  source: Uri,
+                  extension: String,
+                  generation: Int
+              ) {
+                  val root = DocumentFile.fromTreeUri(this,treeUri)
+                      ?: run { showStyledText("EXTRACTION GROUPÉE","Dossier de destination inaccessible.",false); return }
+                  metadata.text = localizedInspectorText("Extraction groupée en cours : ")+entries.size+" fichiers."
+                  worker.execute {
+                      var completed = 0
+                      var totalWritten = 0L
+                      var failure: String? = null
+                      try {
+                          for (entry in entries) {
+                              var parent = root
+                              val parts = entry.path.replace('\\','/').split('/')
+                              if (parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
+                                  throw IOException("Chemin interne invalide : "+entry.path)
+                              }
+                              for (directoryName in parts.dropLast(1)) {
+                                  val matches = parent.listFiles().filter { it.name == directoryName }
+                                  if (matches.size > 1) throw IOException("Dossier de destination ambigu : "+directoryName)
+                                  val directory = matches.singleOrNull() ?: parent.createDirectory(directoryName)
+                                      ?: throw IOException("Création du dossier impossible : "+directoryName)
+                                  if (!directory.isDirectory) throw IOException("Un fichier bloque le dossier : "+directoryName)
+                                  parent = directory
+                              }
+                              val fileName = parts.last()
+                              if (parent.listFiles().any { it.name == fileName }) {
+                                  throw IOException("Le fichier existe déjà dans la destination : "+entry.path)
+                              }
+                              val destination = parent.createFile("application/octet-stream",fileName)
+                                  ?: throw IOException("Création du fichier impossible : "+entry.path)
+                              var written = 0L
+                              try {
+                                  contentResolver.openOutputStream(destination.uri,"w")?.use { output ->
+                                      val chunkSize = 1024 * 1024
+                                      while (written < entry.size) {
+                                          val count = minOf(chunkSize.toLong(),entry.size-written).toInt()
+                                          val bytes = DumpForgeInspector.readRange(this,source,extension,entry.rawPath,written,count)
+                                              ?: throw IOException("Lecture impossible : "+entry.path+" à l'offset "+written)
+                                          if (bytes.isEmpty() || bytes.size > count) throw IOException("Bloc de données invalide : "+entry.path)
+                                          output.write(bytes)
+                                          written = Math.addExact(written,bytes.size.toLong())
+                                      }
+                                      output.flush()
+                                  } ?: throw IOException("Ouverture de destination impossible : "+entry.path)
+                                  if (written != entry.size || destination.length() != entry.size) {
+                                      throw IOException("Vérification de taille échouée : "+entry.path)
+                                  }
+                              } catch (failureForFile: Exception) {
+                                  if (!destination.delete()) {
+                                      throw IOException("Extraction interrompue ; fichier partiel impossible à supprimer : "+entry.path,failureForFile)
+                                  }
+                                  throw failureForFile
+                              }
+                              completed++
+                              totalWritten = Math.addExact(totalWritten,written)
+                          }
+                      } catch (error: Exception) {
+                          failure = error.message ?: error.javaClass.simpleName
+                      }
+                      runOnUiThread {
+                          if (isFinishing || isDestroyed || generation != inspectionGeneration) return@runOnUiThread
+                          if (failure == null) {
+                              metadata.text = localizedInspectorText("Extraction groupée terminée : ")+completed+"/"+entries.size+" fichiers\n"+humanSize(totalWritten)
+                              Toast.makeText(this,localizedInspectorText("Extraction groupée terminée : ")+completed+" fichiers",Toast.LENGTH_LONG).show()
+                          } else {
+                              metadata.text = localizedInspectorText("Extraction groupée interrompue : ")+failure+"\n"+completed+"/"+entries.size+" fichiers ; "+humanSize(totalWritten)
+                              Toast.makeText(this,localizedInspectorText("Extraction groupée interrompue : ")+failure,Toast.LENGTH_LONG).show()
                           }
                       }
                   }

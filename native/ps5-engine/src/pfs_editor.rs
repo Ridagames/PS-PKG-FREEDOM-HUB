@@ -120,7 +120,7 @@ impl PfsDirent {
             let u32at=|o:usize|u32::from_le_bytes(bytes[o..o+4].try_into().unwrap());
             let inode=u32at(offset);let kind=u32at(offset+4);let name_len=u32at(offset+8) as usize;let record_size=u32at(offset+12);
             let min_size=16usize.checked_add(name_len).and_then(|v|v.checked_add(1)).ok_or(PfsDirectoryError::InvalidRecordSize)?;
-            if record_size<min_size as u32||record_size%8!=0||record_size as usize>bytes.len()-offset{return Err(PfsDirectoryError::InvalidRecordSize)}
+            if record_size as usize<min_size||record_size%8!=0||record_size as usize>bytes.len()-offset{return Err(PfsDirectoryError::InvalidRecordSize)}
             if inode as u64>=inode_count{return Err(PfsDirectoryError::InodeOutOfRange(inode))}
             if !matches!(kind,2|3|4|5){return Err(PfsDirectoryError::UnsupportedType(kind))}
             let name_bytes=&bytes[offset+16..offset+16+name_len];
@@ -167,5 +167,15 @@ mod inode_dirent_tests {
         let entries=PfsDirent::parse_all(&bytes,10).unwrap();
         assert_eq!(entries.len(),1);
         assert_eq!(entries[0].name,"abc");
+    }
+
+    #[test]
+    fn rejects_pfs_dirent_name_length_larger_than_record() {
+        let mut bytes=vec![0u8;24];
+        bytes[0..4].copy_from_slice(&1u32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+        bytes[12..16].copy_from_slice(&24u32.to_le_bytes());
+        assert_eq!(PfsDirent::parse_all(&bytes,10),Err(PfsDirectoryError::InvalidRecordSize));
     }
 }

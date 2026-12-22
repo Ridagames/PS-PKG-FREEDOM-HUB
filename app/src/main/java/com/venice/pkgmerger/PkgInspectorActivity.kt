@@ -236,6 +236,28 @@ class PkgInspectorActivity : Activity() {
             "Informations du package copiées." to listOf("Package information copied.","Información del paquete copiada.","Informações do pacote copiadas.","Paketinformationen kopiert."),
             "Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS." to listOf("Unsupported format. Supported: PKG, EXFAT, FFPKG and FFPFS.","Formato no compatible. Admitidos: PKG, EXFAT, FFPKG y FFPFS.","Formato não suportado. Aceites: PKG, EXFAT, FFPKG e FFPFS.","Nicht unterstütztes Format. Unterstützt: PKG, EXFAT, FFPKG und FFPFS."),
             "Sélectionne d'abord un package." to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus."),
+            "Informations du fichier" to listOf("File information","Información del archivo","Informações do ficheiro","Dateiinformationen"),
+            "Aperçu du fichier" to listOf("File preview","Vista previa del archivo","Pré-visualização do ficheiro","Dateivorschau"),
+            "Extraire uniquement ce fichier" to listOf("Export this file only","Extraer solo este archivo","Exportar apenas este ficheiro","Nur diese Datei exportieren"),
+            "Informations copiées." to listOf("Information copied.","Información copiada.","Informação copiada.","Informationen kopiert."),
+            "Lecture impossible à cet offset." to listOf("Unable to read at this offset.","No se puede leer en este desplazamiento.","Não foi possível ler neste deslocamento.","Lesen an diesem Offset nicht möglich."),
+            "Offset " to listOf("Offset ","Desplazamiento ","Deslocamento ","Offset "),
+            "octets / " to listOf("bytes / ","bytes / ","bytes / ","Bytes / "),
+            "Arborescence volumineuse" to listOf("Large file tree","Árbol de archivos grande","Árvore de ficheiros extensa","Großer Dateibaum"),
+            "Ce package contient " to listOf("This package contains ","Este paquete contiene ","Este pacote contém ","Dieses Paket enthält "),
+            " entrées. Pour éviter de bloquer le téléphone, ouvre les dossiers progressivement ou utilise la recherche." to listOf(" entries. To avoid freezing the phone, expand folders gradually or use search."," entradas. Para evitar bloquear el teléfono, abre las carpetas poco a poco o usa la búsqueda."," entradas. Para evitar bloquear o telemóvel, abre as pastas gradualmente ou usa a pesquisa."," Einträge. Um das Telefon nicht zu blockieren, öffne Ordner schrittweise oder verwende die Suche."),
+            "FICHIER :" to listOf("FILE:","ARCHIVO:","FICHEIRO:","DATEI:"),
+            "Nom : " to listOf("Name: ","Nombre: ","Nome: ","Name: "),
+            "Chemin dans le package : " to listOf("Package path: ","Ruta del paquete: ","Caminho no pacote: ","Paketpfad: "),
+            "Chemin source : " to listOf("Source path: ","Ruta de origen: ","Caminho de origem: ","Quellpfad: "),
+            "Extension : " to listOf("Extension: ","Extensión: ","Extensão: ","Erweiterung: "),
+            "Taille exacte : " to listOf("Exact size: ","Tamaño exacto: ","Tamanho exato: ","Exakte Größe: "),
+            "Taille lisible : " to listOf("Readable size: ","Tamaño legible: ","Tamanho legível: ","Lesbare Größe: "),
+            "Taille hexadécimale : " to listOf("Hex size: ","Tamaño hexadecimal: ","Tamanho hexadecimal: ","Hexadezimale Größe: "),
+            "Type : fichier" to listOf("Type: file","Tipo: archivo","Tipo: ficheiro","Typ: Datei"),
+            "Source : lecture directe dans le package" to listOf("Source: direct read from package","Origen: lectura directa del paquete","Origem: leitura direta do pacote","Quelle: direktes Lesen aus dem Paket"),
+            "Aucun fichier " to listOf("No ","Ningún archivo ","Nenhum ficheiro ","Keine Datei "),
+            "détecté dans l’index du package." to listOf("detected in the package index.","detectado en el índice del paquete.","detetado no índice do pacote.","im Paketindex erkannt."),
             "Ce fichier est vide." to listOf("This file is empty.","Este archivo está vacío.","Este ficheiro está vazio.","Diese Datei ist leer."),
             "Aperçu impossible." to listOf("Preview unavailable.","Vista previa no disponible.","Pré-visualização indisponível.","Vorschau nicht verfügbar."),
             "Rapport exporté." to listOf("Report exported.","Informe exportado.","Relatório exportado.","Bericht exportiert."),
@@ -2588,14 +2610,16 @@ class PkgInspectorActivity : Activity() {
             orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+            addView(TextView(this@PkgInspectorActivity).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
         }
-        val text=TextView(this).apply { this.text=content; textSize=11.5f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setTextIsSelectable(true); setPadding(dp(10),dp(10),dp(10),dp(10)) }
+        val text=TextView(this).apply { this.text=shownContent; textSize=11.5f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setTextIsSelectable(true); setPadding(dp(10),dp(10),dp(10),dp(10)) }
         panel.addView(ScrollView(this).apply { addView(text); isFillViewport=false },LinearLayout.LayoutParams(-1,dp(340)))
         val buttons=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        val shownTitle=localizedInspectorText(title)
+        val shownContent=localizedInspectorText(content)
         if(copy) buttons.addView(hubButton("📋 COPIER","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cb.setPrimaryClip(android.content.ClipData.newPlainText(title,content))
+            cb.setPrimaryClip(android.content.ClipData.newPlainText(shownTitle,shownContent))
             Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Informations copiées."),Toast.LENGTH_SHORT).show()
         },LinearLayout.LayoutParams(0,dp(42),1f))
         buttons.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
@@ -2607,18 +2631,20 @@ class PkgInspectorActivity : Activity() {
 
     private fun showStyledChoices(title:String,items:List<String>,onSelect:(Int)->Unit) {
         val dialog=Dialog(this)
+        val shownTitle=localizedInspectorText(title)
+        val shownItems=items.map(::localizedInspectorText)
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+            addView(TextView(this@PkgInspectorActivity).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
         }
         val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         val scroll=ScrollView(this).apply { addView(list) }
-        items.forEachIndexed { index,label ->
+        shownItems.forEachIndexed { index,label ->
             list.addView(hubButton(label,"secondary",false) { dialog.dismiss(); onSelect(index) },LinearLayout.LayoutParams(-1,dp(42)).apply { bottomMargin=dp(6) })
         }
-        panel.addView(scroll,LinearLayout.LayoutParams(-1,dp((items.size.coerceAtMost(7)*48).coerceIn(100,336))))
+        panel.addView(scroll,LinearLayout.LayoutParams(-1,dp((shownItems.size.coerceAtMost(7)*48).coerceIn(100,336))))
         panel.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(-1,dp(40)))
         dialog.setContentView(panel); dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)

@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.charset.CodingErrorAction
 
 /**
  * Première opération réelle de l'éditeur PKG : remplacement à taille strictement identique
@@ -70,7 +71,14 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             var end = nameOffset
             while (end < names.size && names[end].toInt() != 0) end++
             if (end == names.size) continue
-            val name = String(names, nameOffset, end - nameOffset, Charsets.UTF_8)
+            val name = try {
+                Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(names, nameOffset, end - nameOffset)).toString()
+            } catch (_: Exception) {
+                throw IOException("Nom UTF-8 invalide dans la table des noms PKG")
+            }
             if (name == internalPath) {
                 if (matchingEntryId != null) throw IOException("Chemin PKG ambigu : plusieurs entrées portent ce nom")
                 matchingEntryId = id

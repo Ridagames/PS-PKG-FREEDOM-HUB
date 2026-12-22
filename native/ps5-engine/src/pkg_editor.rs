@@ -21,6 +21,7 @@ pub enum PkgEditError {
     DuplicateEntryId(u32),
     InvalidTableRange,
     InvalidSourceRange,
+    OverlappingEntries(u32, u32),
     EntryNotFound(u32),
     ProtectedMetadataEntry(u32),
     InvalidEntryName(u32),
@@ -38,6 +39,7 @@ impl fmt::Display for PkgEditError {
             Self::DuplicateEntryId(v) => write!(f, "Duplicate PKG entry ID: {v:#x}"),
             Self::InvalidTableRange => write!(f, "PKG entry table outside source bounds"),
             Self::InvalidSourceRange => write!(f, "PKG entry data outside source bounds"),
+            Self::OverlappingEntries(a, b) => write!(f, "PKG entries {a:#x} and {b:#x} overlap"),
             Self::EntryNotFound(id) => write!(f, "PKG entry {id:#x} not found"),
             Self::ProtectedMetadataEntry(id) => write!(f, "PKG integrity metadata entry {id:#x} cannot be replaced as ordinary content"),
             Self::InvalidEntryName(id) => write!(f, "Invalid filename-table offset for PKG entry {id:#x}"),
@@ -103,6 +105,7 @@ impl PkgIndex {
         }
 
         let mut entries = Vec::with_capacity(entry_count as usize);
+        let mut ranges: Vec<(u64, u64, u32)> = Vec::with_capacity(entry_count as usize);
         let mut seen_ids = HashSet::with_capacity(entry_count as usize);
         for (index, record) in table.chunks_exact(PKG_ENTRY_SIZE).enumerate() {
             let id = be_u32(record, 0)?;
@@ -118,12 +121,19 @@ impl PkgIndex {
             if size > 0 && (offset >= source_size || end > source_size || overlaps_header || overlaps_table) {
                 return Err(PkgEditError::InvalidSourceRange);
             }
+            if size > 0 { ranges.push((offset, end, id)); }
             entries.push(PkgEntry {
                 id, name_offset, flags1, flags2, offset, size,
                 table_offset: table_offset + (index as u64 * PKG_ENTRY_SIZE as u64), name: None,
             });
         }
 
+        ranges.sort_unstable_by_key(|range| range.0);
+        for pair in ranges.windows(2) {
+            if pair[1].0 < pair[0].1 {
+                return Err(PkgEditError::OverlappingEntries(pair[0].2, pair[1].2));
+            }
+        }
         Ok(Self { entry_count, table_offset, source_size, entries })
     }
 
@@ -192,6 +202,18 @@ mod tests {
         table[16..20].copy_from_slice(&0x2000u32.to_be_bytes());
         table[20..24].copy_from_slice(&0x100u32.to_be_bytes());
         (header, table)
+    }
+
+    #[test]
+    fn rejects_overlapping_pkg_entry_payloads() {
+        let (mut header, mut table) = fixture();
+        header[0x10..0x14].copy_from_slice(&2u32.to_be_bytes());
+        table.resize(PKG_ENTRY_SIZE * 2, 0);
+        table[32..36].copy_from_slice(&0x1001u32.to_be_bytes());
+        table[48..52].copy_from_slice(&0x2080u32.to_be_bytes());
+        table[52..56].copy_from_slice(&0x100u32.to_be_bytes());
+        assert_eq!(PkgIndex::parse(&header, &table, 0x3000),
+            Err(PkgEditError::OverlappingEntries(0x1000, 0x1001)));
     }
 
     #[test]

@@ -964,6 +964,8 @@ internal class ExfatPathEditor(
     }
 
 
+    private data class PhysicalSegment(val sourceOffset:Long,val length:Int,val logicalOffset:Int)
+
     private inner class Volume(
         private val sectorSize: Long,
         private val clusterSize: Long,
@@ -971,8 +973,6 @@ internal class ExfatPathEditor(
         private val clusterCount: Long,
         private val fat: ByteArray
     ) {
-        data class PhysicalSegment(val sourceOffset:Long,val length:Int,val logicalOffset:Int)
-
         fun fileClusters(first:Long,length:Long,noFatChain:Boolean):List<Long> {
             if(length<0L) throw IOException("Taille de fichier exFAT invalide")
             if(length==0L) return emptyList()
@@ -1034,7 +1034,7 @@ internal class ExfatPathEditor(
                     catch(_:ArithmeticException) { throw IOException("Index FAT exFAT débordant") }
                 if(fatAt<0L || fatAt+4L>fat.size.toLong()) throw IOException("Entrée FAT exFAT hors limites")
                 val next=u32(fat,fatAt.toInt())
-                if(index==needed-1) {
+                if(index.toLong()==needed-1L) {
                     if(next<0xfffffff8L) throw IOException("Chaîne FAT du répertoire plus longue que DataLength")
                 } else {
                     if(next>=0xfffffff8L || next==0xfffffff7L || next<2L || next>=clusterCount+2L) {

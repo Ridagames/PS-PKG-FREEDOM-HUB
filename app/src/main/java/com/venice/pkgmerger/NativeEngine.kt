@@ -20,6 +20,15 @@ internal object NativeEngine {
     /** Écrase une plage existante après vérification des octets attendus ; ne redimensionne jamais la source. */
     external fun writeSourceRange(adapter: SafWritableSourceAdapter, offset: Long, expected: ByteArray, replacement: ByteArray): String
 
+    /**
+     * Applique une transaction multi-plages au fichier source sélectionné.
+     * Les plages sont vérifiées puis écrites/restaurées par l'adaptateur SAF ;
+     * aucune sortie ou copie de package n'est créée.
+     */
+    fun writeSourceSegments(adapter: SafWritableSourceAdapter, patches: List<SourceRangePatch>) {
+        adapter.writeSourceSegments(patches)
+    }
+
     /** Prépare une plage de remplacement de même taille dans un PKG existant. */
     external fun planPkgReplace(header: ByteArray, table: ByteArray, sourceSize: Long, entryId: Int, replacementSize: Long): String
 

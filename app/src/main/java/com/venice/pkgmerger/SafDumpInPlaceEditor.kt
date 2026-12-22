@@ -5,6 +5,8 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 
 /**
@@ -30,10 +32,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         val ps5Param = sceSys.findFile("param.json")
         val ps4Param = sceSys.findFile("param.sfo")
         if (ps4Param?.isFile == true) {
-            val magic = readPrefix(ps4Param.uri, 4)
-            if (!magic.contentEquals(byteArrayOf(0x00, 0x50, 0x53, 0x46))) {
-                throw IOException("Dump PS4 refusé : signature param.sfo invalide")
-            }
+            validateParamSfo(ps4Param.uri)
             return Platform.PS4
         }
         if (ps5Param?.isFile == true) {
@@ -108,6 +107,42 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             throw IOException("Suppression d'un dossier non vide refusée : supprime d'abord son contenu explicitement")
         }
         if (!target.delete()) throw IOException("Le fournisseur SAF refuse la suppression directe")
+    }
+
+    private fun validateParamSfo(uri: Uri) {
+        val bytes = readUriBounded(uri, 1024 * 1024)
+        if (bytes.size < 20 || !bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x00, 0x50, 0x53, 0x46))) {
+            throw IOException("Dump PS4 refusé : en-tête param.sfo invalide")
+        }
+        val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val keyTable = data.getInt(8).toLong() and 0xffffffffL
+        val dataTable = data.getInt(12).toLong() and 0xffffffffL
+        val count = data.getInt(16).toLong() and 0xffffffffL
+        val entriesEnd = try { Math.addExact(20L, Math.multiplyExact(count, 16L)) }
+            catch (_: ArithmeticException) { throw IOException("Dump PS4 refusé : table param.sfo débordante") }
+        if (count == 0L || count > 4096L || entriesEnd > keyTable ||
+            keyTable >= dataTable || dataTable > bytes.size.toLong()) {
+            throw IOException("Dump PS4 refusé : offsets ou nombre d'entrées param.sfo invalides")
+        }
+        val keyTableLength = dataTable - keyTable
+        for (index in 0 until count.toInt()) {
+            val entry = 20 + index * 16
+            val keyOffset = data.getShort(entry).toInt() and 0xffff
+            val valueLength = data.getInt(entry + 4).toLong() and 0xffffffffL
+            val valueOffset = data.getInt(entry + 12).toLong() and 0xffffffffL
+            if (keyOffset.toLong() >= keyTableLength ||
+                valueOffset > bytes.size.toLong() ||
+                valueLength > bytes.size.toLong() - valueOffset) {
+                throw IOException("Dump PS4 refusé : entrée param.sfo hors limites")
+            }
+            val keyStart = keyTable.toInt() + keyOffset
+            var terminator = keyStart
+            val keyEnd = dataTable.toInt()
+            while (terminator < keyEnd && bytes[terminator] != 0.toByte()) terminator++
+            if (terminator == keyStart || terminator == keyEnd) {
+                throw IOException("Dump PS4 refusé : clé param.sfo invalide")
+            }
+        }
     }
 
     private fun readPrefix(uri: Uri, length: Int): ByteArray {

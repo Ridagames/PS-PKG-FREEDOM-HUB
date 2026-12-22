@@ -9,20 +9,20 @@ internal object EditorFormatSupport {
         Capability(Operation.INSPECT, true, "Dump PS4/PS5 validé par sce_sys et eboot.bin"),
         Capability(Operation.ADD, true, "Création directe dans le dump sélectionné"),
         Capability(Operation.DELETE, true, "Suppression directe ; fichiers d'identité protégés"),
-        Capability(Operation.REPLACE, true, "Remplacement direct à taille variable, sauvegarde mémoire et restauration vérifiée, 4 Mio maximum")
+        Capability(Operation.REPLACE, true, "Remplacement direct à taille variable, sauvegarde mémoire et restauration vérifiée, 32 Mio maximum")
     )
 
     fun forExtension(extension: String): List<Capability> {
         return when (extension.lowercase().removePrefix(".")) {
             "pkg", "fpkg" -> listOf(
                 Capability(Operation.INSPECT, true, "Table PKG externe"),
-                Capability(Operation.REPLACE, true, "Entrée externe, taille identique, 4 Mio maximum ; empreintes et signature invalidées"),
+                Capability(Operation.REPLACE, true, "Entrée externe, taille identique, 32 Mio maximum ; empreintes et signature invalidées"),
                 Capability(Operation.ADD, false, "Mise à jour de la table et des empreintes non implémentée"),
                 Capability(Operation.DELETE, false, "Mise à jour de la table et des empreintes non implémentée")
             )
             "exfat" -> listOf(
                 Capability(Operation.INSPECT, true, "Volume exFAT, parcours des chemins et entry-sets"),
-                Capability(Operation.REPLACE, true, "Fichier interne, taille identique, 4 Mio maximum ; FAT/chaîne de clusters validées"),
+                Capability(Operation.REPLACE, true, "Fichier interne, taille identique, 32 Mio maximum ; FAT/chaîne de clusters validées"),
                 Capability(Operation.ADD, false, "Allocation clusters, bitmap et répertoire non implémentés"),
                 Capability(Operation.DELETE, false, "Libération clusters, bitmap et répertoire non implémentée")
             )

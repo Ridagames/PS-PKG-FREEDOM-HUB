@@ -9,7 +9,7 @@ internal object EditorFormatSupport {
         Capability(Operation.INSPECT, true, "Dump PS4/PS5 validé par sce_sys et eboot.bin"),
         Capability(Operation.ADD, true, "Création directe dans le dump sélectionné"),
         Capability(Operation.DELETE, true, "Suppression directe ; fichiers d'identité protégés"),
-        Capability(Operation.REPLACE, true, "Remplacement direct à taille identique, 4 Mio maximum")
+        Capability(Operation.REPLACE, true, "Remplacement direct à taille variable, sauvegarde mémoire et restauration vérifiée, 4 Mio maximum")
     )
 
     fun forExtension(extension: String): List<Capability> {

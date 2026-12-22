@@ -10,11 +10,11 @@ import java.nio.ByteOrder
 import java.nio.charset.CodingErrorAction
 
 /**
- * Première opération réelle de l'éditeur PKG : remplacement à taille strictement identique
- * d'une entrée de la table externe, directement dans le PKG source sélectionné.
+ * Opérations directes sur la table externe du PKG source sélectionné :
+ * remplacement à taille identique et suppression d'une entrée ordinaire de l'index.
  *
- * Aucun fichier PKG temporaire n'est créé. Les entrées d'intégrité et les modifications
- * structurelles restent refusées tant que leur recalcul n'est pas implémenté.
+ * Aucun fichier PKG temporaire n'est créé. Une suppression laisse les octets du payload
+ * orphelins dans le conteneur ; signatures et empreintes ne sont pas recalculées.
  */
 internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
     private val app = context.applicationContext

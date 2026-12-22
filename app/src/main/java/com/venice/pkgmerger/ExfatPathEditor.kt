@@ -111,6 +111,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 val chunk = source.readSourceRange(offset, clusterSize.toInt())
                 out.write(chunk)
                 index++
+                if (index >= needed) break
                 if (noFatChain) {
                     cluster++
                 } else {

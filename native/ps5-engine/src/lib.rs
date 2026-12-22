@@ -611,7 +611,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parsePfsSuperblock
             "blockCount":sb.block_count,"inodeCount":sb.inode_count,"dataBlockCount":sb.data_block_count,
             "inodeBlockCount":sb.inode_block_count,"superrootInode":sb.superroot_inode,
             "signed":sb.is_signed(),"encrypted":sb.is_encrypted(),"inode64":sb.has_64bit_inodes(),
-            "filesystemReadOnly":sb.read_only != 0,"readOnly":true,"reason":"Lecture PFS disponible ; allocation, signatures et blocs indirects non modifiables."
+            "filesystemReadOnly":sb.read_only != 0,"caseInsensitive":sb.is_case_insensitive(),"readOnly":true,"reason":"Lecture PFS disponible ; allocation, signatures et blocs indirects non modifiables."
         }))
     }));
     match result {

@@ -178,11 +178,15 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         val result = NativeEngine.parseExfatDirectory(bytes)
         if (!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
         val entries = JSONObject(result.removePrefix("OK:")).getJSONArray("entries")
+        var match:JSONObject?=null
         for (i in 0 until entries.length()) {
             val entry = entries.getJSONObject(i)
-            if (entry.optString("name").equals(name, ignoreCase = true)) return entry
+            if (entry.optString("name").equals(name, ignoreCase = true)) {
+                if(match!=null) throw IOException("Chemin exFAT ambigu : plusieurs entrées correspondent à '$name'")
+                match=entry
+            }
         }
-        return null
+        return match
     }
 
 

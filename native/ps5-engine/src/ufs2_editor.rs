@@ -45,6 +45,8 @@ pub struct Ufs2Superblock {
     pub fragment_size: u32,
     pub fragments_per_block: u32,
     pub inode_start_fragment: u32,
+    pub cylinder_group_offset: u32,
+    pub cylinder_group_mask: u32,
     pub inode_size: u32,
     pub inodes_per_group: u32,
     pub fragments_per_group: u32,
@@ -85,7 +87,9 @@ impl Ufs2Superblock {
             .ok_or(Ufs2Error::OffsetOverflow)?;
         Ok(Self {
             image_offset, superblock_offset, block_size, fragment_size,
-            fragments_per_block, inode_start_fragment: u32at(16), inode_size, inodes_per_group,
+            fragments_per_block, inode_start_fragment: u32at(16),
+            cylinder_group_offset: u32at(24), cylinder_group_mask: u32at(28),
+            inode_size, inodes_per_group,
             fragments_per_group, filesystem_fragments, cylinder_groups,
         })
     }
@@ -160,6 +164,15 @@ mod tests {
         let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();
         assert!(sb.plan_add(4096).is_err());assert!(sb.plan_delete(2).is_err());
     }
+    #[test]
+    fn applies_ufs2_cylinder_group_skew_when_locating_inodes() {
+        let mut bytes=fixture();
+        bytes[24..28].copy_from_slice(&5u32.to_le_bytes());
+        bytes[28..32].copy_from_slice(&0xffff_fffeu32.to_le_bytes());
+        let sb=Ufs2Superblock::parse(0,65536,&bytes).unwrap();
+        // Inode 1024 is the first inode of group 1.
+        assert_eq!(sb.inode_offset(1024).unwrap(), (8192u64 + 5 + 32) * 4096);
+    }
 }
 
 
@@ -203,8 +216,13 @@ impl Ufs2Superblock {
         let local=inode_number%self.inodes_per_group as u64;
         let block=local/inopb;
         let index=local%inopb;
+        // UFS2 cylinder groups can have a skewed start. cgstart() is
+        // cgbase() + cgoffset * (cg & ~cgmask); omitting this adjustment
+        // silently resolves inodes in later groups to the wrong physical bytes.
+        let cg_skew = cg & !(self.cylinder_group_mask as u64);
         let frag_index=(cg*self.fragments_per_group as u64)
-            .checked_add(self.inode_start_fragment as u64)
+            .checked_add(cg_skew.checked_mul(self.cylinder_group_offset as u64).ok_or(Ufs2Error::OffsetOverflow)?)
+            .and_then(|v|v.checked_add(self.inode_start_fragment as u64))
             .and_then(|v|v.checked_add(block*self.fragments_per_block as u64))
             .ok_or(Ufs2Error::OffsetOverflow)?;
         self.image_offset.checked_add(frag_index.checked_mul(self.fragment_size as u64).ok_or(Ufs2Error::OffsetOverflow)?)

@@ -134,6 +134,19 @@ mod tests {
         let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();
         assert_eq!(sb.block_size,32768);assert_eq!(sb.fragment_size,4096);assert_eq!(sb.inode_size,256);
     }
+    #[test]
+    fn rejects_non_power_of_two_ufs2_block_geometry() {
+        let mut bytes=fixture();
+        bytes[48..52].copy_from_slice(&12288u32.to_le_bytes());
+        bytes[56..60].copy_from_slice(&3u32.to_le_bytes());
+        assert_eq!(Ufs2Superblock::parse(0,65536,&bytes),Err(Ufs2Error::InvalidGeometry));
+    }
+    #[test]
+    fn rejects_ufs2_filesystem_size_overflow() {
+        let mut bytes=fixture();
+        bytes[1080..1088].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert_eq!(Ufs2Superblock::parse(0,65536,&bytes),Err(Ufs2Error::OffsetOverflow));
+    }
     #[test] fn scans_standard_superblock_offsets() {
         let bytes=fixture();
         let sb=Ufs2Superblock::scan(0,200000,|offset,len| {

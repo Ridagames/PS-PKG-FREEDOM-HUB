@@ -590,6 +590,7 @@ class PkgInspectorActivity : Activity() {
         }
         val options=mutableListOf<String>()
         if(ext=="pkg" || ext=="fpkg") {
+            options.add("AJOUTER UNE ENTRÉE PKG")
             options.add("REMPLACER UNE ENTRÉE PKG")
             options.add("SUPPRIMER UNE ENTRÉE PKG")
         }
@@ -610,6 +611,7 @@ class PkgInspectorActivity : Activity() {
         options.add("CAPACITÉS ET LIMITES")
         showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
             when(options[choice]) {
+                "AJOUTER UNE ENTRÉE PKG" -> promptDirectPath("NOUVEAU CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg_add",path) }
                 "AJOUTER UN FICHIER exFAT" -> promptDirectPath("CHEMIN DE DESTINATION exFAT") { path -> pickDirectReplacement("exfat_add",path) }
                 "REMPLACER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg",path) }
                 "SUPPRIMER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG À SUPPRIMER") { path ->
@@ -1138,7 +1140,13 @@ class PkgInspectorActivity : Activity() {
             if(resultCode!=RESULT_OK || mode==null || path==null || replacement==null) return
             try { contentResolver.takePersistableUriPermission(replacement,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
             val source=selectedUri ?: return
-            if(mode=="pkg") showStyledChoices("PKG : REMPLACEMENT DIRECT — CROISSANCE UNIQUEMENT DANS UN ESPACE ADJACENT NUL — SIGNATURE INVALIDÉE",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
+            if(mode=="pkg_add") showStyledChoices("AJOUT PKG DIRECT — ESPACE PRÉALLOUÉ NUL OBLIGATOIRE — SOURCE NON REDIMENSIONNÉE — SIGNATURE INVALIDÉE",listOf("ANNULER","CONFIRMER L'AJOUT EXPERT")) { selected ->
+                if(selected==1) runDirectEditorTask("AJOUT PKG") {
+                    val result=PkgInPlaceEditor(this,source).addEntry(path,replacement,true)
+                    "Entrée "+path+" ajoutée directement au PKG source. ID "+result.entryId+" ; "+result.length+" octets ; "+result.newEntryCount+" entrées. Aucun fichier PKG secondaire créé ; signature et empreintes invalidées."
+                }
+            }
+            else if(mode=="pkg") showStyledChoices("PKG : REMPLACEMENT DIRECT — CROISSANCE UNIQUEMENT DANS UN ESPACE ADJACENT NUL — SIGNATURE INVALIDÉE",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT PKG") {
                     val result=PkgInPlaceEditor(this,source).replaceEntryByName(path,replacement,true)
                     "Entrée "+path+" modifiée directement dans le PKG d'origine (taille identique, réduite ou agrandie uniquement dans un espace adjacent vérifié nul). Signature et empreintes invalidées, non recalculées. "+result.length+" octets."

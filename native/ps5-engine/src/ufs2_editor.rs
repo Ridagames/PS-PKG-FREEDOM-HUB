@@ -336,22 +336,18 @@ mod inode_mapping_tests {
     fn skips_unused_ufs2_records_and_preserves_following_record_offset() {
         let mut bytes=vec![0u8;24];
         bytes[4..6].copy_from_slice(&12u16.to_le_bytes());
-        bytes[16..20].copy_from_slice(&7u32.to_le_bytes());
-        bytes[20..22].copy_from_slice(&12u16.to_le_bytes());
-        bytes[22]=8;
-        bytes[23]=0;
-        // The second record has a one-byte name and its terminating NUL.
-        bytes.resize(32,0);
-        bytes[23]=1;
-        bytes[24]=b'x';
-        bytes[25]=0;
+        bytes[12..16].copy_from_slice(&7u32.to_le_bytes());
+        bytes[16..18].copy_from_slice(&12u16.to_le_bytes());
+        bytes[18]=8;
+        bytes[19]=1;
+        bytes[20]=b'x';
+        bytes[21]=0;
         let entries=Ufs2Dirent::parse_all(&bytes,10).unwrap();
         assert_eq!(entries.len(),1);
         assert_eq!(entries[0].inode,7);
         assert_eq!(entries[0].name,"x");
         assert_eq!(entries[0].record_offset,12);
     }
-
     #[test]
     fn rejects_empty_ufs2_directory_name() {
         let mut bytes=vec![0u8;12];

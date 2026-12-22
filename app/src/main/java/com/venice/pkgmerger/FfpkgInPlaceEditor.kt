@@ -62,6 +62,8 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
     }
 
     private fun readInodeData(sb: ByteArray, sbOffset: Long, inode: ByteArray): ByteArray {
+        val mode = ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getShort(0).toInt() and 0xF000
+        if (mode != 0x4000) throw IOException("Un composant du chemin UFS2 n'est pas un dossier")
         val length = ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(16)
         if (length <= 0L || length > MAX_DIRECTORY_BYTES) throw IOException("Répertoire UFS2 trop volumineux ou vide")
         val plan = NativeEngine.planUfs2InodeRange(sb, inode, 0L, sbOffset, source.sourceSize(), 0L, length)

@@ -62,7 +62,7 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
             throw IOException("Fichier exFAT à données partiellement valides : remplacement direct refusé")
         }
         if (originalLength <= 0L || originalLength > MAX_EDIT_BYTES) {
-            throw IOException("Ce fichier dépasse la limite actuelle de remplacement direct (4 Mio)")
+            throw IOException("Ce fichier dépasse la limite actuelle de remplacement direct (32 Mio)")
         }
         val replacement = readReplacement(replacementUri)
         if (replacement.size.toLong() != originalLength) {

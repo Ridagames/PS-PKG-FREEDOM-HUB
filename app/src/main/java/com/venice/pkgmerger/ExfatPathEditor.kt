@@ -86,7 +86,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
     fun deletePath(internalPath:String):DeleteResult {
         if(partitionOffset<0L) throw IOException("Offset de partition exFAT invalide")
         val normalizedPath=internalPath.replace('\\','/').trimStart('/').lowercase(Locale.ROOT)
-        if(normalizedPath in setOf("sce_sys/param.sfo","sce_sys/param.json","sce_sys/eboot.bin","eboot.bin")) {
+        if(normalizedPath in setOf("sce_sys","sce_sys/param.sfo","sce_sys/param.json","sce_sys/eboot.bin","eboot.bin")) {
             throw IOException("Suppression refusée pour un fichier d'identité ou d'exécution essentiel")
         }
         val parts=internalPath.replace('\\','/').split('/')
@@ -145,7 +145,17 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 directory=volume.readDirectory(directoryFirst,directoryLength,directoryNoFatChain)
                 continue
             }
-            if((item.optInt("attributes") and 0x10)!=0) throw IOException("Suppression directe limitée aux fichiers ; les dossiers sont refusés")
+            val isDirectory=(item.optInt("attributes") and 0x10)!=0
+            if(isDirectory) {
+                val childFirst=item.getLong("firstCluster")
+                val childLength=item.getLong("dataLength")
+                if(childFirst<2L || childLength<=0L) throw IOException("Dossier exFAT invalide")
+                val childBytes=volume.readDirectory(childFirst,childLength,item.optBoolean("noFatChain"))
+                val parsedChildren=NativeEngine.parseExfatDirectory(childBytes)
+                if(!parsedChildren.startsWith("OK:")) throw IOException(parsedChildren.removePrefix("ERROR: ").ifBlank { parsedChildren })
+                val children=JSONObject(parsedChildren.removePrefix("OK:")).getJSONArray("entries")
+                if(children.length()!=0) throw IOException("Seuls les dossiers exFAT vides peuvent être supprimés")
+            }
             val recordOffset=item.getLong("recordOffset")
             if(recordOffset<0L || recordOffset>directory.size.toLong()-ENTRY_SIZE) throw IOException("Entry-set exFAT hors limites")
             val secondaryCount=directory[recordOffset.toInt()+1].toInt() and 0xff

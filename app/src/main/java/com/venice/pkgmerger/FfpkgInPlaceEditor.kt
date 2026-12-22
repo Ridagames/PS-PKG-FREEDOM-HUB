@@ -3,6 +3,8 @@ package com.venice.pkgmerger
 import android.content.Context
 import android.net.Uri
 import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -12,6 +14,70 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
     private val source = SafWritableSourceAdapter(app, sourceUri)
 
     data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int)
+
+    fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
+        val parts = internalPath.replace('\\\\', '/').split('/')
+        if (parts.isEmpty() || parts.any { it.isBlank() || it == "." || it == ".." }) {
+            throw IOException("Chemin interne UFS2 invalide")
+        }
+        val (sb, sbOffset, inodeLimit) = loadSuperblock()
+        var currentInode = 2L
+        for (part in parts) {
+            val inode = readInode(sb, sbOffset, currentInode)
+            val directoryBytes = readInodeData(sb, sbOffset, inode)
+            val parsed = NativeEngine.parseUfs2Directory(directoryBytes, inodeLimit)
+            if (!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
+            val entries = JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
+            var found = -1L
+            for (i in 0 until entries.length()) {
+                val entry = entries.getJSONObject(i)
+                if (entry.optString("name") == part) { found = entry.getLong("inode"); break }
+            }
+            if (found < 0L) throw IOException("Entrée UFS2 introuvable : $part")
+            currentInode = found
+        }
+        return replaceInode(currentInode, replacementUri)
+    }
+
+    private fun loadSuperblock(): Triple<ByteArray, Long, Long> {
+        val size = source.sourceSize()
+        for (candidate in SUPERBLOCK_CANDIDATES) {
+            if (candidate > size || SUPERBLOCK_SIZE > size - candidate) continue
+            val bytes = try { source.readSourceRange(candidate, SUPERBLOCK_SIZE) } catch (_: Exception) { continue }
+            val result = NativeEngine.parseUfs2Superblock(bytes, 0L, candidate)
+            if (result.startsWith("OK:")) {
+                val json = JSONObject(result.removePrefix("OK:"))
+                val inodeLimit = json.getLong("inodesPerGroup") * json.getLong("cylinderGroups")
+                return Triple(bytes, candidate, inodeLimit)
+            }
+        }
+        throw IOException("Superbloc UFS2 introuvable")
+    }
+
+    private fun readInode(sb: ByteArray, sbOffset: Long, inodeNumber: Long): ByteArray {
+        val result = NativeEngine.ufs2InodeOffset(sb, 0L, sbOffset, inodeNumber)
+        if (!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
+        val offset = result.removePrefix("OK:").toLongOrNull() ?: throw IOException("Offset d'inode UFS2 invalide")
+        return source.readSourceRange(offset, INODE_SIZE)
+    }
+
+    private fun readInodeData(sb: ByteArray, sbOffset: Long, inode: ByteArray): ByteArray {
+        val length = ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(16)
+        if (length <= 0L || length > MAX_DIRECTORY_BYTES) throw IOException("Répertoire UFS2 trop volumineux ou vide")
+        val plan = NativeEngine.planUfs2InodeRange(sb, inode, 0L, sbOffset, source.sourceSize(), 0L, length)
+        if (!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
+        val segments = JSONObject(plan.removePrefix("OK:")).getJSONArray("segments")
+        val output = ByteArray(length.toInt())
+        for (i in 0 until segments.length()) {
+            val segment = segments.getJSONObject(i)
+            val sourceOffset = segment.getLong("sourceOffset")
+            val segmentLength = segment.getLong("length").toInt()
+            val logicalOffset = segment.getLong("logicalOffset").toInt()
+            val bytes = source.readSourceRange(sourceOffset, segmentLength)
+            bytes.copyInto(output, logicalOffset)
+        }
+        return output
+    }
 
     fun replaceInode(inodeNumber: Long, replacementUri: Uri): ReplaceResult {
         if (inodeNumber < 0L) throw IOException("Numéro d'inode UFS2 invalide")
@@ -78,6 +144,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
     private companion object {
         const val SUPERBLOCK_SIZE = 8192
         const val INODE_SIZE = 256
+        const val MAX_DIRECTORY_BYTES = 4 * 1024 * 1024
         const val MAX_EDIT_BYTES = 4 * 1024 * 1024
         val SUPERBLOCK_CANDIDATES = longArrayOf(65536L, 8192L, 0L, 262144L)
     }

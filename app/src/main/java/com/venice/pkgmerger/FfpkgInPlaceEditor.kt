@@ -206,7 +206,8 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             if(fragment<=0L || fragment%fragmentsPerBlock!=0L ||
                 fragment>filesystemFragments) throw IOException("Pointeur de données UFS2 invalide")
             val chunk=minOf(blockSize-within,requestedEnd-logical)
-            val fragmentCount=Math.addExact(chunk,fragmentSize-1L)/fragmentSize
+            val blockExtent=Math.addExact(within,chunk)
+            val fragmentCount=Math.addExact(blockExtent,fragmentSize-1L)/fragmentSize
             if(fragmentCount>filesystemFragments-fragment) throw IOException("Plage de données UFS2 hors du système de fichiers")
             val offset=Math.addExact(Math.multiplyExact(fragment,fragmentSize),within)
             if(offset<0L || offset>filesystemBytes || chunk>filesystemBytes-offset ||

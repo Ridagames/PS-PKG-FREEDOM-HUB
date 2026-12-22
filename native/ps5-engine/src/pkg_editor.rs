@@ -151,7 +151,7 @@ impl PkgIndex {
     /// The caller must invalidate/recompute package digests and signatures before
     /// claiming the resulting package is installable.
     pub fn plan_same_size_replace(&self, id: u32, replacement_size: u64) -> Result<InPlacePatch, PkgEditError> {
-        if matches!(id, 0x1 | 0x80 | 0x100 | 0x200) { return Err(PkgEditError::ProtectedMetadataEntry(id)); }
+        if matches!(id, 0x1 | 0x10 | 0x20 | 0x80 | 0x100 | 0x200) { return Err(PkgEditError::ProtectedMetadataEntry(id)); }
         let entry = self.find(id)?;
         if entry.flags1 != 0 || entry.flags2 != 0 { return Err(PkgEditError::UnsupportedEntryFlags(id)); }
         if entry.size != replacement_size {
@@ -228,6 +228,18 @@ mod tests {
         let (header, table) = fixture();
         let index = PkgIndex::parse(&header, &table, 0x3000).unwrap();
         assert!(matches!(index.plan_same_size_replace(0x1, 0), Err(PkgEditError::ProtectedMetadataEntry(0x1))));
+    }
+
+    #[test]
+    fn refuses_direct_overwrite_of_all_known_metadata_entries() {
+        let (header, mut table) = fixture();
+        let mut index = PkgIndex::parse(&header, &table, 0x3000).unwrap();
+        for id in [0x10u32, 0x20, 0x80, 0x100, 0x200] {
+            table[0..4].copy_from_slice(&id.to_be_bytes());
+            index = PkgIndex::parse(&header, &table, 0x3000).unwrap();
+            assert!(matches!(index.plan_same_size_replace(id, 0x100),
+                Err(PkgEditError::ProtectedMetadataEntry(found)) if found == id));
+        }
     }
 
     #[test]

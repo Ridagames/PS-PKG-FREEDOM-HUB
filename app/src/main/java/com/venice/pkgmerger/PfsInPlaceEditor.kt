@@ -132,6 +132,8 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     }
 
     private fun replaceInode(g: Geometry, inode: Inode, replacementUri: Uri): ReplaceResult {
+        if (g.filesystemReadOnly) throw IOException("Le système de fichiers PFS est marqué en lecture seule")
+        if ((inode.flags and READ_ONLY_FLAG) != 0L) throw IOException("Le fichier PFS est marqué en lecture seule")
         if (inode.size > MAX_EDIT_BYTES || inode.size <= 0) throw IOException("Fichier PFS hors limite de 4 Mio")
         if ((inode.flags and COMPRESSED_FLAG) != 0L || inode.compressedSize != inode.size) throw IOException("Fichier PFS compressé ou de taille stockée différente : remplacement refusé")
         val count = (inode.size + g.blockSize - 1) / g.blockSize
@@ -139,17 +141,21 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val replacement = readReplacement(replacementUri)
         if (replacement.size.toLong() != inode.size) throw IOException("Le remplacement PFS doit avoir exactement la même taille")
         val patches = ArrayList<SourceRangePatch>()
+        val seenBlocks = HashSet<Long>()
         var logical = 0
         for (i in 0 until count.toInt()) {
             val block = inode.direct[i]
             if (block >= g.dataBlockCount) throw IOException("Pointeur de bloc PFS hors limites")
+            if (!seenBlocks.add(block)) throw IOException("Le fichier PFS référence deux fois le même bloc ; écriture refusée")
             val physicalBlock = Math.addExact(Math.addExact(1L, g.inodeBlockCount), block)
             val physical = Math.multiplyExact(physicalBlock, g.blockSize.toLong())
             val length = minOf(g.blockSize, replacement.size - logical)
             val expected = source.readSourceRange(physical, length)
+            if (expected.size != length) throw IOException("Lecture PFS incomplète avant écriture")
             patches += SourceRangePatch(physical, expected, replacement.copyOfRange(logical, logical + length))
             logical += length
         }
+        if (logical != replacement.size) throw IOException("Cartographie directe PFS incomplète")
         source.writeSourceSegments(patches)
         return ReplaceResult(inode.number, replacement.size, patches.size, g.filesystemReadOnly, (inode.flags and READ_ONLY_FLAG) != 0L)
     }

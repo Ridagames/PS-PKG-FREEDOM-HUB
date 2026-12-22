@@ -76,6 +76,10 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         }
         val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
         if(allocationBitmap.size.toLong()!=bitmapLength) throw IOException("Lecture incomplète du bitmap exFAT")
+        validateAllocationBitmap(allocationBitmap,clusterCount)
+        val rootClusters=volume.fileClusters(rootCluster,directory.size.toLong(),false)
+        val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false)
+        ensureClustersAllocated(allocationBitmap,rootClusters+bitmapClusters)
         for (index in parts.indices) {
             val item = findEntry(directory, parts[index])
                 ?: throw IOException("Entrée exFAT introuvable : ${parts[index]}")
@@ -244,6 +248,8 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         if(allocationBitmap.size.toLong()!=bitmapLength) {
             throw IOException("Lecture incomplète du bitmap d'allocation exFAT")
         }
+        validateAllocationBitmap(allocationBitmap,clusterCount)
+        ensureClustersAllocated(allocationBitmap,rootClusters+volume.fileClusters(bitmapFirst,bitmapLength,false))
         for(index in parts.indices) {
             val item=findEntry(directory,parts[index])
                 ?: throw IOException("Entrée exFAT introuvable : "+parts[index])
@@ -261,13 +267,10 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             val targetLength=item.getLong("dataLength")
             val targetNoFatChain=item.optBoolean("noFatChain")
             val targetClusters=if(targetLength>0L) volume.fileClusters(targetFirst,targetLength,targetNoFatChain) else emptyList()
-            for(cluster in targetClusters) {
-                val bit=(cluster-2L).toInt()
-                val allocated=(allocationBitmap[bit/8].toInt() and (1 shl (bit%8)))!=0
-                if(!allocated) throw IOException("Le bitmap exFAT indique qu'un cluster du fichier est déjà libre : $cluster")
-            }
+            ensureClustersAllocated(allocationBitmap,targetClusters)
             val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
             val parentClusters=volume.fileClusters(directoryFirst,directory.size.toLong(),directoryNoFatChain).toHashSet()
+            ensureClustersAllocated(allocationBitmap,parentClusters)
             val protectedMetadataClusters=HashSet<Long>().apply {
                 addAll(rootClusters)
                 addAll(bitmapClusters)
@@ -287,6 +290,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                     offset+=ENTRY_SIZE
                 }
             }
+            ensureClustersAllocated(allocationBitmap,protectedMetadataClusters)
             if(targetClusters.any { it in protectedMetadataClusters || it in parentClusters }) {
                 throw IOException("Suppression refusée : les clusters du fichier chevauchent des métadonnées exFAT")
             }
@@ -398,6 +402,29 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             return DeleteResult(internalPath,setLength,targetClusters.isNotEmpty())
         }
         throw IOException("Chemin exFAT non résolu")
+    }
+
+    private fun validateAllocationBitmap(bitmap:ByteArray,clusterCount:Long) {
+        val expected=(clusterCount+7L)/8L
+        if(clusterCount<=0L || bitmap.size.toLong()!=expected) throw IOException("Taille du bitmap d'allocation exFAT invalide")
+        val usedBits=(clusterCount%8L).toInt()
+        if(usedBits!=0) {
+            val invalidMask=(0xff shl usedBits) and 0xff
+            if((bitmap.last().toInt() and 0xff and invalidMask)!=0) {
+                throw IOException("Bits hors volume définis dans le bitmap d'allocation exFAT")
+            }
+        }
+    }
+
+    private fun ensureClustersAllocated(bitmap:ByteArray,clusters:Collection<Long>) {
+        for(cluster in clusters) {
+            if(cluster<2L) throw IOException("Cluster exFAT système invalide")
+            val bit=cluster-2L
+            val byteIndex=(bit/8L).toInt()
+            if(byteIndex !in bitmap.indices || (bitmap[byteIndex].toInt() and (1 shl (bit%8L).toInt()))==0) {
+                throw IOException("Le bitmap exFAT indique qu'un cluster nécessaire est libre : $cluster")
+            }
+        }
     }
 
     /**

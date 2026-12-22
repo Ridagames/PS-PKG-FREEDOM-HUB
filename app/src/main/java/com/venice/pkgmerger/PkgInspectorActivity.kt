@@ -582,7 +582,7 @@ class PkgInspectorActivity : Activity() {
 
     private fun showPackageInternals() {
         val uri = selectedUri ?: run {
-            Toast.makeText(this, "Sélectionne d'abord un package.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, localizedInspectorText("Sélectionne d'abord un package."), Toast.LENGTH_SHORT).show()
             return
         }
         val ext = selectedExtension
@@ -2398,7 +2398,7 @@ class PkgInspectorActivity : Activity() {
             if(busy || requested<0L || requested>=fileSize && fileSize>0L) Unit
             else {
                 busy=true; currentOffset=requested; previous.isEnabled=false; next.isEnabled=false
-                status.text="Lecture "+humanSize(requested)+" / "+humanSize(fileSize)+"…"
+                status.text=localizedInspectorText("Lecture ")+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                 worker.execute {
                     val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
                     val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount) } catch (_:Exception) { null }

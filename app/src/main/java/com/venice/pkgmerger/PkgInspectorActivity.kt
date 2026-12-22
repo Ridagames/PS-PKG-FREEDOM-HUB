@@ -582,7 +582,7 @@ class PkgInspectorActivity : Activity() {
                 }
                 if (connection.responseCode == HttpURLConnection.HTTP_OK) {
                     val json = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-                    latestVersion = json.optString("tag_name").removePrefix("v").ifBlank { null }
+                    latestVersion = json.optString("tag_name").removePrefix("v").takeIf { it.isNotBlank() }
                     releaseUrl = json.optString("html_url").ifBlank { releaseUrl }
                     if (latestVersion == null) failure = "La version publiée est introuvable."
                 } else {

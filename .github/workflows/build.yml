@@ -3685,7 +3685,8 @@ jobs:
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   val prefs=getSharedPreferences("pkg_prefs", MODE_PRIVATE)
-                  currentTheme=if(BuildConfig.FLAVOR=="lite") "CLASSIC" else (prefs.getString("theme","CLASSIC") ?: "CLASSIC")
+                  val savedTheme=prefs.getString("theme","CLASSIC") ?: "CLASSIC"
+                  currentTheme=if(BuildConfig.FLAVOR=="lite" || savedTheme !in setOf("CLASSIC","FORTNITE","GOW")) "CLASSIC" else savedTheme
                   currentLang=prefs.getString("lang","fr") ?: "fr"
                   val cfg=themeColors()
                   window.statusBarColor=cfg.first

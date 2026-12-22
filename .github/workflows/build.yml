@@ -4179,7 +4179,7 @@ jobs:
                       else if(mode=="ffpfs") showStyledChoices("PFS : CRC / MANIFESTES / FLAGS READ-ONLY NON MIS À JOUR",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
                           if(selected==1) runDirectEditorTask("REMPLACEMENT FFPFS") {
                               val result=PfsInPlaceEditor(this,source).replaceFileByPath(path,replacement)
-                              "Fichier "+path+" remplacé directement dans l'image PFS. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments. Indicateur read-only de l'image : "+result.filesystemReadOnly+". Les CRC, manifestes ou contrôles externes éventuels ne sont pas recalculés."
+                              "Fichier "+path+" remplacé directement dans l'image PFS. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments. Indicateur read-only de l'image : "+result.filesystemReadOnly+" ; inode marqué read-only : "+result.fileReadOnly+". L'écriture experte reste autorisée ; les CRC et manifestes externes ne sont pas recalculés."
                           }
                       }
                       return

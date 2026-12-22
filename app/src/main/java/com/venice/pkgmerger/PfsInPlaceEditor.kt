@@ -9,9 +9,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Édition PFS directe strictement limitée aux images PFS simples :
- * inode 32 bits non signé, non chiffré, non compressé, blocs directs.
- * Les images signées/chiffrées et les fichiers à blocs indirects sont refusés.
+ * Édition PFS directe limitée aux images simples : inode 32 bits non signé,
+ * non chiffré. Remplacement sur blocs directs et retrait de fichiers réguliers
+ * par compactage du répertoire ; l'inode et les blocs ne sont pas récupérés.
+ * Les images signées/chiffrées et les remplacements à blocs indirects sont refusés.
  */
 internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     private val app = context.applicationContext

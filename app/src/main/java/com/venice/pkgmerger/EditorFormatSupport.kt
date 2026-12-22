@@ -6,7 +6,7 @@ internal object EditorFormatSupport {
     data class Capability(val operation: Operation, val enabled: Boolean, val limit: String)
 
     fun forDump(): List<Capability> = listOf(
-        Capability(Operation.INSPECT, true, "Dump PS4/PS5 validé par eboot.bin et param.sfo/param.json (signature/contenu contrôlés)"),
+        Capability(Operation.INSPECT, true, "Dump PS4/PS5 validé par eboot.bin et structure param.sfo/param.json contrôlée (signature cryptographique non vérifiée)"),
         Capability(Operation.ADD, true, "Création directe dans le dump sélectionné"),
         Capability(Operation.DELETE, true, "Suppression directe ; fichiers d'identité protégés"),
         Capability(Operation.REPLACE, true, "Remplacement direct à taille variable, sauvegarde mémoire et restauration vérifiée, 32 Mio maximum")

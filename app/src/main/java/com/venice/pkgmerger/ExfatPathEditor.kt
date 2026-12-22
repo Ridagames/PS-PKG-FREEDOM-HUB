@@ -32,16 +32,28 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         val sectorSize = 1L shl sectorShift
         val clusterSize = sectorSize * (1L shl clusterShift)
         if (clusterSize <= 0 || clusterSize > MAX_DIRECTORY_BYTES) throw IOException("Taille de cluster exFAT non prise en charge")
+        val volumeLength = u64(boot, 72)
         val fatOffset = u32(boot, 80)
         val fatLength = u32(boot, 84)
         val heapOffset = u32(boot, 88)
         val clusterCount = u32(boot, 92)
         val rootCluster = u32(boot, 96).toLong()
-        if (fatOffset == 0L || fatLength == 0L || clusterCount == 0L || rootCluster < 2 ||
-            rootCluster >= clusterCount + 2 || fatLength * sectorSize > MAX_FAT_BYTES) {
+        val sectorsPerCluster = 1L shl clusterShift
+        val fatBytesLength = Math.multiplyExact(fatLength, sectorSize)
+        val fatEnd = Math.addExact(fatOffset, fatLength)
+        val heapEnd = Math.addExact(heapOffset, Math.multiplyExact(clusterCount, sectorsPerCluster))
+        val volumeBytes = Math.multiplyExact(volumeLength, sectorSize)
+        if (fatOffset == 0L || fatLength == 0L || clusterCount == 0L || volumeLength == 0L ||
+            rootCluster < 2 || rootCluster >= clusterCount + 2 || fatBytesLength > MAX_FAT_BYTES ||
+            fatEnd > volumeLength || heapEnd > volumeLength ||
+            fatBytesLength < Math.multiplyExact(clusterCount + 2, 4L) ||
+            volumeBytes > source.sourceSize() - partitionOffset) {
             throw IOException("Géométrie FAT/cluster exFAT invalide ou trop volumineuse")
         }
-        val fat = source.readSourceRange(partitionOffset + fatOffset * sectorSize, (fatLength * sectorSize).toInt())
+        val fat = source.readSourceRange(
+            Math.addExact(partitionOffset, Math.multiplyExact(fatOffset, sectorSize)),
+            fatBytesLength.toInt()
+        )
         val volume = Volume(sectorSize, clusterSize, heapOffset, clusterCount, fat)
         var directory = volume.readDirectory(rootCluster)
         for (index in parts.indices) {
@@ -118,6 +130,9 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
 
     private fun u32(bytes: ByteArray, offset: Int): Long =
         ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL
+
+    private fun u64(bytes: ByteArray, offset: Int): Long =
+        ByteBuffer.wrap(bytes, offset, 8).order(ByteOrder.LITTLE_ENDIAN).long
 
     private companion object {
         const val MAX_FAT_BYTES = 64L * 1024 * 1024

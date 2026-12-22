@@ -217,7 +217,8 @@ internal class ExfatPathEditor(
             val cleanFlags=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN)
                 .putShort((u16(dirtyFlags,0) and 0xFFFD).toShort()).array()
             val oldPercent=byteArrayOf(dirtyBoot[112])
-            val percent=byteArrayOf((newPercentInUse ?: (oldPercent[0].toInt() and 0xff)).toByte())
+            val percentValue=newPercentInUse?.coerceIn(0,100) ?: (oldPercent[0].toInt() and 0xff)
+            val percent=byteArrayOf(percentValue.toByte())
             source.writeSourceSegments(listOf(
                 SourceRangePatch(offset,dirtyBoot.copyOfRange(0,106),dirtyBoot.copyOfRange(0,106)),
                 SourceRangePatch(offset+106L,dirtyFlags,cleanFlags),

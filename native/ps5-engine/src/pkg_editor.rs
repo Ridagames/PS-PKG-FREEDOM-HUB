@@ -21,6 +21,7 @@ pub enum PkgEditError {
     InvalidSourceRange,
     EntryNotFound(u32),
     ProtectedMetadataEntry(u32),
+    InvalidEntryName(u32),
     SizeMismatch { original: u64, replacement: u64 },
     UnsupportedStructuralEdit(&'static str),
 }
@@ -51,6 +52,7 @@ pub struct PkgEntry {
     pub offset: u64,
     pub size: u64,
     pub table_offset: u64,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,11 +112,32 @@ impl PkgIndex {
             }
             entries.push(PkgEntry {
                 id, name_offset, flags1, flags2, offset, size,
-                table_offset: table_offset + (index as u64 * PKG_ENTRY_SIZE as u64),
+                table_offset: table_offset + (index as u64 * PKG_ENTRY_SIZE as u64), name: None,
             });
         }
 
         Ok(Self { entry_count, table_offset, source_size, entries })
+    }
+
+    /// Attach the optional ID 0x200 filename table to entries using their name offsets.
+    pub fn attach_names(&mut self, names: &[u8]) -> Result<(), PkgEditError> {
+        for entry in &mut self.entries {
+            if entry.name_offset == 0 || matches!(entry.id, 0x1 | 0x10 | 0x20 | 0x80 | 0x100 | 0x200) {
+                continue;
+            }
+            let start = entry.name_offset as usize;
+            if start >= names.len() { return Err(PkgEditError::InvalidEntryName(entry.id)); }
+            let tail = &names[start..];
+            let end = tail.iter().position(|byte| *byte == 0).ok_or(PkgEditError::InvalidEntryName(entry.id))?;
+            let value = std::str::from_utf8(&tail[..end]).map_err(|_| PkgEditError::InvalidEntryName(entry.id))?;
+            if value.is_empty() { return Err(PkgEditError::InvalidEntryName(entry.id)); }
+            entry.name = Some(value.to_string());
+        }
+        Ok(())
+    }
+
+    pub fn find_by_name(&self, name: &str) -> Option<&PkgEntry> {
+        self.entries.iter().find(|entry| entry.name.as_deref() == Some(name))
     }
 
     pub fn find(&self, id: u32) -> Result<&PkgEntry, PkgEditError> {

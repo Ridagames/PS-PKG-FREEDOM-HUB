@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn refuses_duplicate_entry_ids() {
-        let (header, mut table) = fixture();
+        let (mut header, mut table) = fixture();
         let second = vec![0u8; PKG_ENTRY_SIZE];
         table.extend_from_slice(&second);
         header[0x10..0x14].copy_from_slice(&2u32.to_be_bytes());

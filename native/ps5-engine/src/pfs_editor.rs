@@ -58,7 +58,7 @@ impl PfsSuperblock {
 }
 #[cfg(test)]mod tests{
  use super::*;
- fn fixture()->Vec<u8>{let mut b=vec![0u8;PFS_HEADER_SIZE];b[0..8].copy_from_slice(&1u64.to_le_bytes());b[8..16].copy_from_slice(&PFS_MAGIC.to_le_bytes());b[0x1c..0x1e].copy_from_slice(&8u16.to_le_bytes());b[0x20..0x24].copy_from_slice(&65536u32.to_le_bytes());b[0x28..0x30].copy_from_slice(&1u64.to_le_bytes());b[0x30..0x38].copy_from_slice(&10u64.to_le_bytes());b[0x38..0x40].copy_from_slice(&80u64.to_le_bytes());b[0x40..0x48].copy_from_slice(&2u64.to_le_bytes());b[0x48..0x50].copy_from_slice(&0u64.to_le_bytes());b}
+ fn fixture()->Vec<u8>{let mut b=vec![0u8;PFS_HEADER_SIZE];b[0..8].copy_from_slice(&1u64.to_le_bytes());b[8..16].copy_from_slice(&PFS_MAGIC.to_le_bytes());b[0x1c..0x1e].copy_from_slice(&8u16.to_le_bytes());b[0x20..0x24].copy_from_slice(&65536u32.to_le_bytes());b[0x28..0x30].copy_from_slice(&100u64.to_le_bytes());b[0x30..0x38].copy_from_slice(&10u64.to_le_bytes());b[0x38..0x40].copy_from_slice(&80u64.to_le_bytes());b[0x40..0x48].copy_from_slice(&2u64.to_le_bytes());b[0x48..0x50].copy_from_slice(&0u64.to_le_bytes());b}
  #[test]fn parses_pfs_header(){let p=PfsSuperblock::parse(&fixture()).unwrap();assert_eq!(p.block_size,65536);assert!(p.is_case_insensitive());assert!(!p.is_encrypted());}
  #[test]fn rejects_non_power_of_two_pfs_block_size(){let mut b=fixture();b[0x20..0x24].copy_from_slice(&12288u32.to_le_bytes());assert_eq!(PfsSuperblock::parse(&b),Err(PfsError::InvalidBlockSize));}
  #[test]fn rejects_inode_and_data_blocks_exceeding_total(){let mut b=fixture();b[0x28..0x30].copy_from_slice(&50u64.to_le_bytes());assert_eq!(PfsSuperblock::parse(&b),Err(PfsError::InvalidGeometry));}

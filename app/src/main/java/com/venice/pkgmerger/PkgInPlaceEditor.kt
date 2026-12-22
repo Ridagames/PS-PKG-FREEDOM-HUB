@@ -90,6 +90,197 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         return replaceExistingEntry(entryId, replacementUri, allowIntegrityInvalidation)
     }
 
+
+    data class AddResult(val entryId:Int,val offset:Long,val length:Int,val newEntryCount:Int)
+
+    /**
+     * Adds one ordinary entry without resizing or copying the selected PKG.
+     * It succeeds only when the source already contains zero-filled room for the
+     * extra index record, name string, and payload. Otherwise it fails unchanged.
+     */
+    fun addEntry(internalPath:String,replacementUri:Uri,allowIntegrityInvalidation:Boolean=false):AddResult {
+        if(!allowIntegrityInvalidation) throw IOException("L'ajout invalide les signatures et empreintes PKG ; confirmation experte requise")
+        val normalized=internalPath.replace('\\','/').trimStart('/')
+        if(normalized.isBlank() || normalized.length>1024 || normalized.contains('\u0000') ||
+            normalized.split('/').any { it.isBlank() || it=="." || it==".." }) {
+            throw IOException("Chemin interne PKG invalide")
+        }
+        val replacement=readReplacement(replacementUri)
+        val size=source.sourceSize()
+        if(size<PKG_HEADER_SIZE) throw IOException("PKG incomplet")
+        val header=source.readSourceRange(0L,PKG_HEADER_SIZE)
+        val headerView=ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
+        if(headerView.getInt(0)!=0x7F434E54) throw IOException("Signature PKG invalide")
+        val count=headerView.getInt(0x10)
+        val tableOffset=headerView.getInt(0x18).toLong() and 0xFFFF_FFFFL
+        if(count<=0 || count>=MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide pour un ajout")
+        val tableLength=Math.multiplyExact(count.toLong(),ENTRY_SIZE.toLong())
+        if(tableLength>MAX_TABLE_BYTES || tableOffset<PKG_HEADER_SIZE ||
+            tableOffset>size || tableLength>size-tableOffset) {
+            throw IOException("Table PKG invalide ou trop volumineuse")
+        }
+        val expandedTableLength=Math.addExact(tableLength,ENTRY_SIZE.toLong())
+        val tableEnd=Math.addExact(tableOffset,expandedTableLength)
+        if(tableEnd>size || expandedTableLength>MAX_TABLE_BYTES) {
+            throw IOException("Aucun emplacement préalloué après la table PKG ; la source ne sera pas redimensionnée")
+        }
+        val table=source.readSourceRange(tableOffset,tableLength.toInt())
+        val extendedTable=source.readSourceRange(tableOffset,expandedTableLength.toInt())
+        val emptySlot=extendedTable.copyOfRange(tableLength.toInt(),expandedTableLength.toInt())
+        if(emptySlot.any { it!=0.toByte() }) {
+            throw IOException("Aucun emplacement d'index PKG nul après la table ; ajout refusé sans déplacement")
+        }
+        val view=ByteBuffer.wrap(table).order(ByteOrder.BIG_ENDIAN)
+        val seenIds=HashSet<Int>(count)
+        val payloadRanges=ArrayList<Triple<Long,Long,Int>>()
+        var namesIndex=-1
+        var namesOffset=-1L
+        var namesLength=-1L
+        for(index in 0 until count) {
+            val record=index*ENTRY_SIZE
+            val id=view.getInt(record)
+            if(!seenIds.add(id)) throw IOException("Identifiant PKG dupliqué : conteneur incohérent")
+            val offset=view.getInt(record+16).toLong() and 0xFFFF_FFFFL
+            val storedLength=view.getInt(record+20).toLong() and 0xFFFF_FFFFL
+            if(storedLength>0L) {
+                val end=Math.addExact(offset,storedLength)
+                if(offset<PKG_HEADER_SIZE || end>size ||
+                    (offset<tableOffset+tableLength && end>tableOffset)) {
+                    throw IOException("Une entrée PKG pointe hors du conteneur ou chevauche sa table")
+                }
+                payloadRanges+=Triple(offset,end,id)
+            }
+            if(id==0x200) {
+                if(namesIndex>=0) throw IOException("Plusieurs tables de noms PKG actives")
+                namesIndex=index
+                namesOffset=offset
+                namesLength=storedLength
+            }
+        }
+        if(namesIndex<0 || namesLength<=0L || namesLength>MAX_METADATA_BYTES ||
+            namesOffset<PKG_HEADER_SIZE || namesOffset>size || namesLength>size-namesOffset) {
+            throw IOException("Table des noms PKG absente ou invalide")
+        }
+        val nameBytes=normalized.toByteArray(Charsets.UTF_8)+byteArrayOf(0)
+        if(nameBytes.size>4096 || namesLength+nameBytes.size>MAX_METADATA_BYTES ||
+            namesLength+nameBytes.size>0xFFFF_FFFFL) {
+            throw IOException("Nom PKG trop volumineux pour la table existante")
+        }
+        val names=source.readSourceRange(namesOffset,namesLength.toInt())
+        for(index in 0 until count) {
+            val record=index*ENTRY_SIZE
+            val nameOffset=view.getInt(record+4).toLong() and 0xFFFF_FFFFL
+            if(nameOffset==0L || index==namesIndex) continue
+            if(nameOffset>=names.size.toLong()) throw IOException("Offset de nom PKG hors de la table")
+            var end=nameOffset.toInt()
+            while(end<names.size && names[end].toInt()!=0) end++
+            if(end==names.size) throw IOException("Chaîne de nom PKG non terminée")
+            val existing=try {
+                Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(names,nameOffset.toInt(),end-nameOffset.toInt())).toString()
+            } catch(_:Exception) { throw IOException("Nom UTF-8 invalide dans la table PKG") }
+            if(existing==normalized) throw IOException("Une entrée PKG porte déjà ce chemin")
+        }
+        val namesEnd=Math.addExact(namesOffset,Math.addExact(namesLength,nameBytes.size.toLong()))
+        val nameAppendOffset=Math.addExact(namesOffset,namesLength)
+        if(namesEnd>size) throw IOException("La table des noms PKG ne possède pas assez d'espace préalloué")
+        val nameGap=source.readSourceRange(nameAppendOffset,nameBytes.size)
+        if(nameGap.any { it!=0.toByte() }) {
+            throw IOException("La table des noms PKG ne possède pas de zone nulle contiguë pour ce nom")
+        }
+        val newNamesRange=namesOffset to namesEnd
+        val expandedTableRange=tableOffset to tableEnd
+        val occupied=ArrayList<Pair<Long,Long>>()
+        occupied+=0L to PKG_HEADER_SIZE.toLong()
+        occupied+=expandedTableRange
+        for((start,end,id) in payloadRanges) {
+            val range=if(id==0x200) newNamesRange else start to end
+            if(range.first<tableEnd && range.second>tableOffset) {
+                throw IOException("L'extension de la table PKG chevauche un payload existant")
+            }
+            if(id!=0x200 && range.first<namesEnd && range.second>nameAppendOffset) {
+                throw IOException("L'extension de la table des noms PKG chevauche un payload existant")
+            }
+            occupied+=range
+        }
+        occupied.sortBy { it.first }
+        for(index in 1 until occupied.size) {
+            if(occupied[index].first<occupied[index-1].second) {
+                throw IOException("Plages PKG existantes chevauchantes ; ajout refusé")
+            }
+        }
+        val required=replacement.size.toLong()
+        var scanBudget=0L
+        fun findZeroRun(start:Long,end:Long):Long? {
+            var runStart=-1L
+            var runLength=0L
+            var cursor=start
+            while(cursor<end) {
+                val chunkLength=minOf(256L*1024L,end-cursor).toInt()
+                scanBudget=Math.addExact(scanBudget,chunkLength.toLong())
+                if(scanBudget>MAX_ADD_SCAN_BYTES) throw IOException("Recherche d'espace libre PKG limitée à 256 Mio ; aucune écriture effectuée")
+                val bytes=source.readSourceRange(cursor,chunkLength)
+                for(index in bytes.indices) {
+                    if(bytes[index]==0.toByte()) {
+                        if(runLength==0L) runStart=cursor+index
+                        runLength++
+                        val aligned=(runStart+15L) and -16L
+                        if(aligned+required<=cursor+index+1L) return aligned
+                    } else {
+                        runStart=-1L
+                        runLength=0L
+                    }
+                }
+                cursor+=chunkLength
+            }
+            return null
+        }
+        var dataOffset:Long?=null
+        var cursor=PKG_HEADER_SIZE.toLong()
+        for((rangeStart,rangeEnd) in occupied) {
+            if(rangeStart>cursor && rangeStart-cursor>=required) {
+                dataOffset=findZeroRun(cursor,rangeStart)
+                if(dataOffset!=null) break
+            }
+            cursor=maxOf(cursor,rangeEnd)
+        }
+        if(dataOffset==null && size>cursor && size-cursor>=required) dataOffset=findZeroRun(cursor,size)
+        val allocatedOffset=dataOffset ?: throw IOException("Aucun espace libre contigu entièrement nul trouvé dans le PKG ; source inchangée")
+        if(allocatedOffset>0xFFFF_FFFFL || replacement.size.toLong()>0xFFFF_FFFFL ||
+            allocatedOffset>size || required>size-allocatedOffset) {
+            throw IOException("Offset ou taille du nouveau payload PKG hors limites 32 bits")
+        }
+        val newId=(1..MAX_ENTRY_COUNT).firstOrNull { it !in seenIds && it !in setOf(0x1,0x10,0x20,0x80,0x100,0x200) }
+            ?: throw IOException("Aucun identifiant libre dans la table PKG")
+        val updatedTable=extendedTable.copyOf()
+        val updated=ByteBuffer.wrap(updatedTable).order(ByteOrder.BIG_ENDIAN)
+        val newRecord=count*ENTRY_SIZE
+        updated.putInt(newRecord,newId)
+        updated.putInt(newRecord+4,namesLength.toInt())
+        updated.putInt(newRecord+8,0)
+        updated.putInt(newRecord+12,0)
+        updated.putInt(newRecord+16,allocatedOffset.toInt())
+        updated.putInt(newRecord+20,replacement.size)
+        updated.putInt(namesIndex*ENTRY_SIZE+20,(namesLength+nameBytes.size).toInt())
+        val updatedHeader=header.copyOf()
+        ByteBuffer.wrap(updatedHeader).order(ByteOrder.BIG_ENDIAN).putInt(0x10,count+1)
+        val transactionBytes=Math.addExact(required,Math.addExact(nameBytes.size.toLong(),
+            Math.addExact(expandedTableLength,PKG_HEADER_SIZE.toLong())))
+        if(transactionBytes>MAX_TRANSACTION_BYTES) {
+            throw IOException("Ajout PKG trop volumineux pour une transaction directe sécurisée")
+        }
+        val expectedData=source.readSourceRange(allocatedOffset,replacement.size)
+        if(expectedData.any { it!=0.toByte() }) throw IOException("L'espace de payload PKG a changé depuis sa sélection")
+        source.writeSourceSegments(listOf(
+            SourceRangePatch(allocatedOffset,expectedData,replacement),
+            SourceRangePatch(nameAppendOffset,nameGap,nameBytes),
+            SourceRangePatch(tableOffset,extendedTable,updatedTable),
+            SourceRangePatch(0L,header,updatedHeader)
+        ))
+        return AddResult(newId,allocatedOffset,replacement.size,count+1)
+    }
+
     data class DeleteResult(val entryId:Int,val newEntryCount:Int,val tableBytesWritten:Int,val signatureInvalidated:Boolean,val payloadReclaimed:Boolean)
 
     fun deleteEntryByName(internalPath:String,allowIntegrityInvalidation:Boolean=false):DeleteResult {

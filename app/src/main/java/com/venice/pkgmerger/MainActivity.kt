@@ -847,6 +847,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             ui.post { toast("PS PKG Freedom Hub v2.2.0"); intent.removeExtra("open_about") }
         }
         if (intent.getBooleanExtra("open_inspector_language_restart", false)) {
+            currentLang = prefs.getString("lang", "fr") ?: "fr"
+            currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC" else (prefs.getString("theme", "CLASSIC") ?: "CLASSIC")
             ui.post {
                 showRestartPrompt(
                     onLater = { startActivity(Intent(this, PkgInspectorActivity::class.java)) },

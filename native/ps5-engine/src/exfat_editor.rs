@@ -114,6 +114,10 @@ impl ExfatFileEntry {
         for index in 1..=secondary_count as usize {
             let item = &set[index * ENTRY_SIZE..(index + 1) * ENTRY_SIZE];
             match item[0] {
+                STREAM_ENTRY if index == 1 => {
+                    // The stream extension is the mandatory first secondary entry;
+                    // it was already validated above and is not part of the filename.
+                }
                 NAME_ENTRY => {
                     name_entry_count += 1;
                     for pair in item[2..].chunks_exact(2) {

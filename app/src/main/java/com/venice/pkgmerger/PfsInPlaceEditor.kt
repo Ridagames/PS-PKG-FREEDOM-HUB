@@ -148,7 +148,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         if (inode.size > MAX_EDIT_BYTES || inode.size <= 0) throw IOException("Fichier PFS hors limite de 4 Mio")
         if ((inode.flags and COMPRESSED_FLAG) != 0L || inode.compressedSize != inode.size) throw IOException("Fichier PFS compressé ou de taille stockée différente : remplacement refusé")
         val count = (inode.size + g.blockSize - 1) / g.blockSize
-        if (count > DIRECT_COUNT || inode.blockCount < count) throw IOException("Fichier PFS utilisant des blocs indirects")
+        if (count > DIRECT_COUNT || inode.blockCount != count) throw IOException("Fichier PFS préalloué ou utilisant des blocs indirects")
         val replacement = readReplacement(replacementUri)
         if (replacement.size.toLong() != inode.size) throw IOException("Le remplacement PFS doit avoir exactement la même taille")
         val patches = ArrayList<SourceRangePatch>()

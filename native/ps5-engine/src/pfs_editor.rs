@@ -1,6 +1,5 @@
-//! PFS superblock validation for .ffpfs images.
-//! This is an independent format reader. File mutation stays gated until inode,
-//! dirent, indirect-block and optional signature/hash updates are fully implemented.
+//! PFS reader and conservative direct-block replacement support for .ffpfs images.
+//! Structural add/delete, indirect-block allocation, and signature/hash updates remain disabled.
 
 use std::fmt;
 pub const PFS_MAGIC: u64 = 20_130_315;

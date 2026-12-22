@@ -466,3 +466,41 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_writeSourceRange(
         }
     }
 }
+
+
+/// Validates a PKG table and returns a same-size in-place replacement range.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_planPkgReplace(
+    mut env: JNIEnv, _object: JObject, header: JByteArray, table: JByteArray,
+    source_size: jlong, entry_id: jint, replacement_size: jlong,
+) -> jstring {
+    if source_size < 0 || entry_id < 0 || replacement_size < 0 {
+        return into_java_string(&mut env, "ERROR: Paramètres de planification PKG invalides.".to_string());
+    }
+    let header_bytes = match env.convert_byte_array(header) {
+        Ok(value) => value,
+        Err(error) => return into_java_string(&mut env, format!("ERROR: En-tête PKG illisible : {error}")),
+    };
+    let table_bytes = match env.convert_byte_array(table) {
+        Ok(value) => value,
+        Err(error) => return into_java_string(&mut env, format!("ERROR: Table PKG illisible : {error}")),
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let index = pkg_editor::PkgIndex::parse(&header_bytes, &table_bytes, source_size as u64)
+            .map_err(|error| error.to_string())?;
+        let patch = index.plan_same_size_replace(entry_id as u32, replacement_size as u64)
+            .map_err(|error| error.to_string())?;
+        Ok::<serde_json::Value, String>(json!({
+            "offset": patch.offset,
+            "length": patch.length,
+            "entryId": patch.entry_id,
+            "inPlace": true,
+            "requiresSignatureInvalidation": true
+        }))
+    }));
+    match result {
+        Ok(Ok(value)) => into_java_string(&mut env, format!("OK:{}", value)),
+        Ok(Err(error)) => into_java_string(&mut env, format!("ERROR: {error}")),
+        Err(_) => into_java_string(&mut env, "ERROR: Planification PKG interrompue.".to_string()),
+    }
+}

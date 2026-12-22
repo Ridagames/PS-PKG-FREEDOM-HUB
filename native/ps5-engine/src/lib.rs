@@ -509,6 +509,46 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_planPkgReplace(
 }
 
 
+/// Plans deletion of one ordinary PKG index entry without relocating payload bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_planPkgDelete(
+    mut env: JNIEnv, _object: JObject, header: JByteArray, table: JByteArray,
+    source_size: jlong, entry_id: jint,
+) -> jstring {
+    if source_size < 0 || entry_id < 0 {
+        return into_java_string(&mut env, "ERROR: Paramètres de suppression PKG invalides.".to_string());
+    }
+    let header_bytes = match env.convert_byte_array(header) {
+        Ok(value) => value,
+        Err(error) => return into_java_string(&mut env, format!("ERROR: En-tête PKG illisible : {error}")),
+    };
+    let table_bytes = match env.convert_byte_array(table) {
+        Ok(value) => value,
+        Err(error) => return into_java_string(&mut env, format!("ERROR: Table PKG illisible : {error}")),
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let index = pkg_editor::PkgIndex::parse(&header_bytes, &table_bytes, source_size as u64)
+            .map_err(|error| error.to_string())?;
+        let plan = index.plan_delete(entry_id as u32).map_err(|error| error.to_string())?;
+        Ok::<serde_json::Value, String>(json!({
+            "tableOffset": plan.table_offset,
+            "tableLength": plan.table_length,
+            "entryIndex": plan.entry_index,
+            "entryId": plan.entry_id,
+            "newEntryCount": plan.new_entry_count,
+            "inPlace": true,
+            "payloadBytesReclaimed": false,
+            "requiresSignatureInvalidation": true,
+            "requiresDigestRebuild": true
+        }))
+    }));
+    match result {
+        Ok(Ok(value)) => into_java_string(&mut env, format!("OK:{}", value)),
+        Ok(Err(error)) => into_java_string(&mut env, format!("ERROR: {error}")),
+        Err(_) => into_java_string(&mut env, "ERROR: Planification de suppression PKG interrompue.".to_string()),
+    }
+}
+
 /// Maps a same-size exFAT file replacement to physical source ranges.
 /// The caller performs the actual multi-range transaction on the selected source.
 #[unsafe(no_mangle)]

@@ -240,9 +240,30 @@ class PkgInspectorActivity : Activity() {
             "Aperçu impossible." to listOf("Preview unavailable.","Vista previa no disponible.","Pré-visualização indisponível.","Vorschau nicht verfügbar."),
             "Rapport exporté." to listOf("Report exported.","Informe exportado.","Relatório exportado.","Bericht exportiert."),
             "Aucune jaquette reconnue dans ce package." to listOf("No artwork found in this package.","No se encontró carátula en este paquete.","Nenhuma capa encontrada neste pacote.","Kein Cover in diesem Paket gefunden."),
-            "Jaquette illisible." to listOf("Artwork could not be read.","No se pudo leer la carátula.","Não foi possível ler a capa.","Cover konnte nicht gelesen werden.")
+            "Jaquette illisible." to listOf("Artwork could not be read.","No se pudo leer la carátula.","Não foi possível ler a capa.","Cover konnte nicht gelesen werden."),
+            "Impossible d'ouvrir le sélecteur d'enregistrement." to listOf("Unable to open the save picker.","No se puede abrir el selector de guardado.","Não foi possível abrir o seletor de gravação.","Dateiauswahl kann nicht geöffnet werden."),
+            "Échec de l'export :" to listOf("Export failed:","Error de exportación:","Falha na exportação:","Export fehlgeschlagen:"),
+            "FICHIER :" to listOf("FILE:","ARCHIVO:","FICHEIRO:","DATEI:"),
+            "TYPE :" to listOf("TYPE:","TIPO:","TIPO:","TYP:"),
+            "PLATEFORME :" to listOf("PLATFORM:","PLATAFORMA:","PLATAFORMA:","PLATTFORM:"),
+            "JEU :" to listOf("GAME:","JUEGO:","JOGO:","SPIEL:"),
+            "TITLE ID :" to listOf("TITLE ID:","TITLE ID:","TITLE ID:","TITLE-ID:"),
+            "CONTENT ID :" to listOf("CONTENT ID:","CONTENT ID:","CONTENT ID:","CONTENT-ID:"),
+            "RÉGION :" to listOf("REGION:","REGIÓN:","REGIÃO:","REGION:"),
+            "VERSION :" to listOf("VERSION:","VERSIÓN:","VERSÃO:","VERSION:"),
+            "FIRMWARE :" to listOf("FIRMWARE:","FIRMWARE:","FIRMWARE:","FIRMWARE:"),
+            "SDK :" to listOf("SDK:","SDK:","SDK:","SDK:"),
+            "TYPE PS4 :" to listOf("PS4 TYPE:","TIPO PS4:","TIPO PS4:","PS4-TYP:"),
+            "FICHIERS :" to listOf("FILES:","ARCHIVOS:","FICHEIROS:","DATEIEN:"),
+            "TAILLE DES DONNÉES :" to listOf("DATA SIZE:","TAMAÑO DE DATOS:","TAMANHO DOS DADOS:","DATENGRÖSSE:"),
+            "TAILLE DU CONTENEUR :" to listOf("CONTAINER SIZE:","TAMAÑO DEL CONTENEDOR:","TAMANHO DO CONTENTOR:","CONTAINERGRÖSSE:"),
+            "CATÉGORIE :" to listOf("CATEGORY:","CATEGORÍA:","CATEGORIA:","KATEGORIE:"),
+            "MASTER VERSION :" to listOf("MASTER VERSION:","VERSIÓN MAESTRA:","VERSÃO MESTRA:","MASTER-VERSION:"),
+            "CONCEPT ID :" to listOf("CONCEPT ID:","CONCEPT ID:","CONCEPT ID:","CONCEPT-ID:"),
+            "PACKAGE :" to listOf("PACKAGE:","PAQUETE:","PACOTE:","PAKET:")
         )
-        return translations[value]?.get(index) ?: value
+        return translations.entries.sortedByDescending { it.key.length }
+            .fold(value) { result, entry -> result.replace(entry.key, entry.value[index]) }
     }
 
     private fun tr(key:String):String {

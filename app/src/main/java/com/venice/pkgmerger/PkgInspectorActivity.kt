@@ -789,7 +789,8 @@ class PkgInspectorActivity : Activity() {
                     return@runOnUiThread
                 }
                 val remote = latestVersion ?: return@runOnUiThread
-                if (isInspectorVersionNewer(remote,"2.2.0")) {
+                val installedVersion = BuildConfig.VERSION_NAME
+                if (isInspectorVersionNewer(remote,installedVersion)) {
                     showStyledChoices(
                         "MISE À JOUR DISPONIBLE • v"+remote,
                         listOf("OUVRIR LA PAGE DE TÉLÉCHARGEMENT","PLUS TARD")
@@ -800,7 +801,7 @@ class PkgInspectorActivity : Activity() {
                         }
                     }
                 } else {
-                    showStyledText("MISES À JOUR","Pkg Inspector est à jour. Version installée : 2.2.0",false)
+                    showStyledText("MISES À JOUR","Pkg Inspector est à jour. Version installée : "+installedVersion,false)
                 }
             }
         }.start()

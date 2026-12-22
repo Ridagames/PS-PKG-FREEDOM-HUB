@@ -88,7 +88,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val entry=selected ?: throw IOException("Entrée PFS introuvable : "+parts.last())
         val targetNumber=entry.getLong("inode")
         val target=readInode(geometry,targetNumber)
-        if(!target.isFile()) throw IOException("Suppression PFS limitée aux fichiers réguliers")
+        if(!target.isFile() || target.isDirectory()) throw IOException("Suppression PFS limitée aux fichiers réguliers")
         if((target.flags and READ_ONLY_FLAG)!=0L) throw IOException("Le fichier PFS est marqué en lecture seule")
         val linkCount=target.linkCount
         if(linkCount<=0) throw IOException("Nombre de liens PFS invalide")

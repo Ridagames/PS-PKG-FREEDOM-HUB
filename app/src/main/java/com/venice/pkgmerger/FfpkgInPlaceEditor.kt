@@ -16,7 +16,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
     data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int)
 
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
-        val parts = internalPath.replace('\\\\', '/').split('/')
+        val parts = internalPath.replace('\\', '/').split('/')
         if (parts.isEmpty() || parts.any { it.isBlank() || it == "." || it == ".." }) {
             throw IOException("Chemin interne UFS2 invalide")
         }

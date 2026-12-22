@@ -114,6 +114,11 @@ impl ExfatAllocationBitmap {
   let required_u64=(cluster_count as u64+7)/8;
   let required=usize::try_from(required_u64).map_err(|_|VolumeError::ArithmeticOverflow)?;
   if bytes.len()<required{return Err(VolumeError::InvalidAllocationBitmap)}
+  let used_bits=cluster_count%8;
+  if used_bits!=0 {
+   let valid_mask=(1u8<<used_bits)-1;
+   if bytes[required-1]&!valid_mask!=0{return Err(VolumeError::InvalidAllocationBitmap)}
+  }
   Ok(Self{cluster_count,bytes:bytes[..required].to_vec()})
  }
  fn bit_index(&self,cluster:u32)->Result<(usize,u8),VolumeError>{
@@ -184,6 +189,9 @@ impl ExfatAllocationBitmap {
  }
  #[test]fn rejects_truncated_exfat_allocation_bitmap(){
   assert_eq!(ExfatAllocationBitmap::parse(16,&[0]),Err(VolumeError::InvalidAllocationBitmap));
+ }
+ #[test]fn rejects_nonzero_unused_exfat_bitmap_tail_bits(){
+  assert_eq!(ExfatAllocationBitmap::parse(9,&[0,0b1111_1110]),Err(VolumeError::InvalidAllocationBitmap));
  }
  #[test]fn rejects_impossible_exfat_bitmap_cluster_count(){
   assert_eq!(ExfatAllocationBitmap::parse(u32::MAX,&[]),Err(VolumeError::InvalidGeometry));

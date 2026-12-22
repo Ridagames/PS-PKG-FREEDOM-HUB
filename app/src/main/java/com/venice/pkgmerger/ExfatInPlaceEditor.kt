@@ -54,8 +54,13 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
         if ((entrySet[streamOffset].toInt() and 0xFF) != 0xC0) {
             throw IOException("Entrée stream exFAT absente")
         }
+        val validDataLength = ByteBuffer.wrap(entrySet, streamOffset + 8, 8)
+            .order(ByteOrder.LITTLE_ENDIAN).long
         val originalLength = ByteBuffer.wrap(entrySet, streamOffset + 24, 8)
             .order(ByteOrder.LITTLE_ENDIAN).long
+        if (validDataLength != originalLength) {
+            throw IOException("Fichier exFAT à données partiellement valides : remplacement direct refusé")
+        }
         if (originalLength <= 0L || originalLength > MAX_EDIT_BYTES) {
             throw IOException("Ce fichier dépasse la limite actuelle de remplacement direct (4 Mio)")
         }

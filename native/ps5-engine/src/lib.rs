@@ -688,3 +688,42 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_planUfs2Replace(
     }));
     match result{Ok(Ok(v))=>into_java_string(&mut env,format!("OK:{}",v)),Ok(Err(e))=>into_java_string(&mut env,format!("ERROR: {e}")),Err(_)=>into_java_string(&mut env,"ERROR: Planification UFS2 interrompue.".to_string())}
 }
+
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_planUfs2InodeRange(
+    mut env: JNIEnv, _object: JObject, superblock: JByteArray, inode_bytes: JByteArray,
+    image_offset: jlong, superblock_offset: jlong, source_size: jlong,
+    logical_offset: jlong, length: jlong,
+) -> jstring {
+    if image_offset<0||superblock_offset<0||source_size<0||logical_offset<0||length<=0 {
+        return into_java_string(&mut env,"ERROR: Paramètres de lecture UFS2 invalides.".to_string());
+    }
+    let sb_bytes=match env.convert_byte_array(superblock){Ok(v)=>v,Err(e)=>return into_java_string(&mut env,format!("ERROR: Superbloc UFS2 illisible : {e}"))};
+    let inode_data=match env.convert_byte_array(inode_bytes){Ok(v)=>v,Err(e)=>return into_java_string(&mut env,format!("ERROR: Inode UFS2 illisible : {e}"))};
+    let result=catch_unwind(AssertUnwindSafe(||{
+        let sb=ufs2_editor::Ufs2Superblock::parse(image_offset as u64,superblock_offset as u64,&sb_bytes).map_err(|e|e.to_string())?;
+        let inode=ufs2_editor::Ufs2Inode::parse(&inode_data).map_err(|e|e.to_string())?;
+        let segments=sb.map_direct_data_range(&inode,logical_offset as u64,length as u64).map_err(|e|e.to_string())?;
+        let mut total=0u64;
+        let values:Vec<serde_json::Value>=segments.into_iter().map(|s|{total+=s.length;json!({"sourceOffset":s.source_offset,"length":s.length,"logicalOffset":s.logical_offset})}).collect();
+        if total!=length as u64{return Err("Plage UFS2 non mappée intégralement".to_string())}
+        for v in &values{let o=v["sourceOffset"].as_u64().unwrap_or(u64::MAX);let n=v["length"].as_u64().unwrap_or(u64::MAX);if o>source_size as u64||n>source_size as u64-o{return Err("Une plage UFS2 dépasse la source".to_string())}}
+        Ok::<serde_json::Value,String>(json!({"segments":values,"length":length}))
+    }));
+    match result{Ok(Ok(v))=>into_java_string(&mut env,format!("OK:{}",v)),Ok(Err(e))=>into_java_string(&mut env,format!("ERROR: {e}")),Err(_)=>into_java_string(&mut env,"ERROR: Lecture UFS2 interrompue.".to_string())}
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseUfs2Directory(
+    mut env: JNIEnv, _object: JObject, bytes: JByteArray, inode_limit: jlong,
+) -> jstring {
+    if inode_limit<=0{return into_java_string(&mut env,"ERROR: Limite d'inodes UFS2 invalide.".to_string())}
+    let data=match env.convert_byte_array(bytes){Ok(v)=>v,Err(e)=>return into_java_string(&mut env,format!("ERROR: Répertoire UFS2 illisible : {e}"))};
+    let result=catch_unwind(AssertUnwindSafe(||{
+        let entries=ufs2_editor::Ufs2Dirent::parse_all(&data,inode_limit as u64).map_err(|e|e.to_string())?;
+        let values:Vec<serde_json::Value>=entries.into_iter().map(|e|json!({"inode":e.inode,"type":e.kind,"name":e.name,"recordLength":e.record_length})).collect();
+        Ok::<serde_json::Value,String>(json!({"entries":values}))
+    }));
+    match result{Ok(Ok(v))=>into_java_string(&mut env,format!("OK:{}",v)),Ok(Err(e))=>into_java_string(&mut env,format!("ERROR: {e}")),Err(_)=>into_java_string(&mut env,"ERROR: Analyse du répertoire UFS2 interrompue.".to_string())}
+}

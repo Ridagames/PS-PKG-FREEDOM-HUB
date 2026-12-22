@@ -22,6 +22,7 @@ pub enum PkgEditError {
     EntryNotFound(u32),
     ProtectedMetadataEntry(u32),
     InvalidEntryName(u32),
+    UnsupportedEntryFlags(u32),
     SizeMismatch { original: u64, replacement: u64 },
     UnsupportedStructuralEdit(&'static str),
 }
@@ -37,6 +38,7 @@ impl fmt::Display for PkgEditError {
             Self::EntryNotFound(id) => write!(f, "PKG entry {id:#x} not found"),
             Self::ProtectedMetadataEntry(id) => write!(f, "PKG integrity metadata entry {id:#x} cannot be replaced as ordinary content"),
             Self::InvalidEntryName(id) => write!(f, "Invalid filename-table offset for PKG entry {id:#x}"),
+            Self::UnsupportedEntryFlags(id) => write!(f, "PKG entry {id:#x} has flags requiring unsupported decryption or key handling"),
             Self::SizeMismatch { original, replacement } =>
                 write!(f, "In-place replacement requires equal sizes ({original} != {replacement})"),
             Self::UnsupportedStructuralEdit(reason) => write!(f, "Unsupported PKG structural edit: {reason}"),
@@ -151,6 +153,7 @@ impl PkgIndex {
     pub fn plan_same_size_replace(&self, id: u32, replacement_size: u64) -> Result<InPlacePatch, PkgEditError> {
         if matches!(id, 0x1 | 0x80 | 0x100 | 0x200) { return Err(PkgEditError::ProtectedMetadataEntry(id)); }
         let entry = self.find(id)?;
+        if entry.flags1 != 0 || entry.flags2 != 0 { return Err(PkgEditError::UnsupportedEntryFlags(id)); }
         if entry.size != replacement_size {
             return Err(PkgEditError::SizeMismatch { original: entry.size, replacement: replacement_size });
         }

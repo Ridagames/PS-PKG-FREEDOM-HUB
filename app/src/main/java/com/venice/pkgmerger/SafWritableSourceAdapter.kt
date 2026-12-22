@@ -90,6 +90,10 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
                     writeFully(fd, patch.replacement, patch.offset)
                 }
                 Os.fsync(fd)
+                val sizeAfterWrite = Os.fstat(fd).st_size
+                if (sizeAfterWrite != size) {
+                    throw IOException("La taille de la source a changé pendant l'édition directe")
+                }
                 ordered.forEach { patch ->
                     val verify = ByteArray(patch.replacement.size)
                     readFully(fd, verify, patch.offset)
@@ -103,10 +107,21 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
                         writeFully(fd, originals[index], ordered[index].offset)
                     }
                     Os.fsync(fd)
+                    val restoredSize = Os.fstat(fd).st_size
+                    if (restoredSize != size) {
+                        throw IOException("La taille de la source n'a pas été restaurée")
+                    }
+                    ordered.forEachIndexed { index, patch ->
+                        val verify = ByteArray(originals[index].size)
+                        readFully(fd, verify, patch.offset)
+                        if (!verify.contentEquals(originals[index])) {
+                            throw IOException("La restauration d'une plage n'a pas pu être vérifiée")
+                        }
+                    }
                 } catch (restoreFailure: Exception) {
                     throw IOException("Échec d'écriture et restauration impossible : source à vérifier immédiatement", restoreFailure)
                 }
-                throw IOException("Transaction annulée ; les octets d'origine ont été restaurés", failure)
+                throw IOException("Transaction annulée ; les octets d'origine ont été restaurés et vérifiés", failure)
             }
         }
     }

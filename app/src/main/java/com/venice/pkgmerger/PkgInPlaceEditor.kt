@@ -106,14 +106,14 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             throw IOException("Table PKG trop volumineuse ou invalide pour une suppression transactionnelle")
         }
         val table=source.readSourceRange(tableOffset,tableLength.toInt())
+        val tableView=ByteBuffer.wrap(table).order(ByteOrder.BIG_ENDIAN)
         var namesOffset=-1L
         var namesLength=-1L
         for(i in 0 until count) {
             val record=i*ENTRY_SIZE
-            if(ByteBuffer.wrap(table,record,4).order(ByteOrder.BIG_ENDIAN).int==0x200) {
-                val row=ByteBuffer.wrap(table,record,ENTRY_SIZE).order(ByteOrder.BIG_ENDIAN)
-                namesOffset=row.getInt(16).toLong() and 0xFFFF_FFFFL
-                namesLength=row.getInt(20).toLong() and 0xFFFF_FFFFL
+            if(tableView.getInt(record)==0x200) {
+                namesOffset=tableView.getInt(record+16).toLong() and 0xFFFF_FFFFL
+                namesLength=tableView.getInt(record+20).toLong() and 0xFFFF_FFFFL
                 break
             }
         }
@@ -126,9 +126,8 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         var matchingIndex=-1
         for(i in 0 until count) {
             val record=i*ENTRY_SIZE
-            val row=ByteBuffer.wrap(table,record,ENTRY_SIZE).order(ByteOrder.BIG_ENDIAN)
-            val id=row.getInt(0)
-            val nameOffset=row.getInt(4)
+            val id=tableView.getInt(record)
+            val nameOffset=tableView.getInt(record+4)
             if(nameOffset<=0 || id==0x1 || id==0x10 || id==0x20 || id==0x80 || id==0x100 || id==0x200) continue
             if(nameOffset>=names.size) continue
             var end=nameOffset

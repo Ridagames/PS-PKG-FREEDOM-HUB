@@ -140,8 +140,11 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             covered+=length
         }
         if(covered!=directoryBytes.size) throw IOException("Cartographie de répertoire PFS incomplète")
-        val targetDirectCount=((target.size+geometry.blockSize-1)/geometry.blockSize)
-            .coerceAtMost(DIRECT_COUNT.toLong()).toInt()
+        if(target.size<0L || target.blockCount>geometry.dataBlockCount) throw IOException("Géométrie de blocs du fichier PFS invalide")
+        val targetBlockCount=if(target.size==0L) 0L else try {
+            Math.addExact(target.size,geometry.blockSize.toLong()-1L)/geometry.blockSize.toLong()
+        } catch(_:ArithmeticException) { throw IOException("Taille de fichier PFS débordante") }
+        val targetDirectCount=targetBlockCount.coerceAtMost(DIRECT_COUNT.toLong()).toInt()
         if(target.blockCount<targetDirectCount.toLong()) throw IOException("Pointeurs directs du fichier PFS incomplets")
         val targetSeenBlocks=HashSet<Long>()
         for(index in 0 until targetDirectCount) {

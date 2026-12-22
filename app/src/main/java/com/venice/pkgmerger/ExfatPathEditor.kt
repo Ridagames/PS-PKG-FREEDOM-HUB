@@ -63,6 +63,8 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         )
         if(clusterCount>Int.MAX_VALUE.toLong()) throw IOException("Volume exFAT trop grand pour le validateur Android")
         val volume = Volume(sectorSize, clusterSize, heapOffset, clusterCount, fat)
+        var directoryFirst=rootCluster
+        var directoryNoFatChain=false
         var directory = volume.readDirectory(rootCluster)
         val bitmapInfoText=NativeEngine.parseExfatAllocationBitmap(directory,clusterCount.toInt())
         if(!bitmapInfoText.startsWith("OK:")) {
@@ -106,8 +108,10 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 val first=item.getLong("firstCluster")
                 val dataLength=item.getLong("dataLength")
                 val clusters=volume.fileClusters(first,dataLength,item.optBoolean("noFatChain"))
-                if(clusters.any { it in systemClusters }) {
-                    throw IOException("Remplacement refusé : le fichier chevauche des métadonnées système exFAT")
+                val parentClusters=volume.fileClusters(directoryFirst,directory.size.toLong(),directoryNoFatChain).toHashSet()
+                ensureClustersAllocated(allocationBitmap,parentClusters)
+                if(clusters.any { it in systemClusters || it in parentClusters }) {
+                    throw IOException("Remplacement refusé : le fichier chevauche des métadonnées ou son répertoire parent")
                 }
                 for(cluster in clusters) {
                     val bit=(cluster-2L).toInt()
@@ -138,7 +142,9 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             val first = item.getLong("firstCluster")
             val size = item.getLong("dataLength")
             if (first < 2 || size <= 0) throw IOException("Dossier exFAT invalide")
-            directory = volume.readDirectory(first, size, item.optBoolean("noFatChain"))
+            directoryFirst=first
+            directoryNoFatChain=item.optBoolean("noFatChain")
+            directory = volume.readDirectory(first, size, directoryNoFatChain)
         }
         throw IOException("Chemin exFAT non résolu")
     }

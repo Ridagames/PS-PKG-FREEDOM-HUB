@@ -46,7 +46,7 @@ internal class OtherFormatInspector(context: Context, sourceUri: Uri) {
         fun isBoot(bytes:ByteArray?) = bytes!=null && bytes.size>=512 &&
             bytes.copyOfRange(3,11).contentEquals("EXFAT   ".toByteArray()) &&
             (ByteBuffer.wrap(bytes,510,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xffff)==0xaa55
-        val first=source.readAt(sourcePath,0L,512)
+        val first=runCatching { source.readAt(sourcePath,0L,512) }.getOrNull() ?: return null
         if(isBoot(first)) return 0L to null
         if(first.size>=512 && (ByteBuffer.wrap(first,510,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xffff)==0xaa55) {
             for(index in 0 until 4) {
@@ -57,11 +57,11 @@ internal class OtherFormatInspector(context: Context, sourceUri: Uri) {
                 if(type==0x07 && startLba>0L && sectors>0L && startLba<=Long.MAX_VALUE/512L) {
                     val offset=startLba*512L
                     val length=runCatching { Math.multiplyExact(sectors,512L) }.getOrNull() ?: continue
-                    if(isBoot(source.readAt(sourcePath,offset,512))) return offset to length
+                    if(isBoot(runCatching { source.readAt(sourcePath,offset,512) }.getOrNull())) return offset to length
                 }
             }
         }
-        val gpt=source.readAt(sourcePath,512L,512)
+        val gpt=runCatching { source.readAt(sourcePath,512L,512) }.getOrNull() ?: return null
         if(gpt.size<512 || !gpt.copyOfRange(0,8).contentEquals("EFI PART".toByteArray())) return null
         val entriesLba=ByteBuffer.wrap(gpt,72,8).order(ByteOrder.LITTLE_ENDIAN).long
         val entryCount=ByteBuffer.wrap(gpt,80,4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL
@@ -70,7 +70,7 @@ internal class OtherFormatInspector(context: Context, sourceUri: Uri) {
         val count=minOf(entryCount,128L)
         val tableLength=try { Math.multiplyExact(count,entrySize) } catch(_:ArithmeticException) { return null }
         if(tableLength<=0L || tableLength>1024L*1024L) return null
-        val table=source.readAt(sourcePath,entriesLba*512L,tableLength.toInt())
+        val table=runCatching { source.readAt(sourcePath,entriesLba*512L,tableLength.toInt()) }.getOrNull() ?: return null
         val basicDataGuid=byteArrayOf(0x28,0x73,0x2A,0xC1.toByte(),0x1F,0xF8.toByte(),0xD2.toByte(),0x11,0xBA.toByte(),0x4B,0x00,0xA0.toByte(),0xC9.toByte(),0x3E,0xC9.toByte(),0x3C)
         for(index in 0 until count.toInt()) {
             val at=index*entrySize.toInt()
@@ -81,7 +81,7 @@ internal class OtherFormatInspector(context: Context, sourceUri: Uri) {
             val sectors=try { Math.addExact(lastLba-startLba,1L) } catch(_:ArithmeticException) { continue }
             val length=runCatching { Math.multiplyExact(sectors,512L) }.getOrNull() ?: continue
             val offset=startLba*512L
-            if(isBoot(source.readAt(sourcePath,offset,512))) return offset to length
+            if(isBoot(runCatching { source.readAt(sourcePath,offset,512) }.getOrNull())) return offset to length
         }
         return null
     }

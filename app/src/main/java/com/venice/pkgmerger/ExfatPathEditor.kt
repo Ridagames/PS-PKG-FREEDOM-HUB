@@ -45,7 +45,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         val volumeBytes = Math.multiplyExact(volumeLength, sectorSize)
         if (fatOffset == 0L || fatLength == 0L || clusterCount <= 0L || volumeLength <= 0L ||
             rootCluster < 2 || rootCluster >= clusterCount + 2 || fatBytesLength > MAX_FAT_BYTES ||
-            fatEnd > volumeLength || heapEnd > volumeLength ||
+            fatEnd > volumeLength || heapOffset < fatEnd || heapEnd > volumeLength ||
             fatBytesLength < Math.multiplyExact(clusterCount + 2, 4L) ||
             volumeBytes <= 0L || volumeBytes > source.sourceSize() - partitionOffset) {
             throw IOException("Géométrie FAT/cluster exFAT invalide ou trop volumineuse")

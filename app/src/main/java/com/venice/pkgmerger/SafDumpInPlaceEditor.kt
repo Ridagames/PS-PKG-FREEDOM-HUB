@@ -25,7 +25,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         if (sceSys?.isDirectory != true || eboot?.isFile != true) {
             throw IOException("Dump refusé : sce_sys/ ou eboot.bin manquant")
         }
-        if ((eboot.length() ?: 0L) <= 0L) throw IOException("Dump refusé : eboot.bin est vide")
+        if (eboot.length() <= 0L) throw IOException("Dump refusé : eboot.bin est vide")
         val ps5Param = sceSys.findFile("param.json")
         val ps4Param = sceSys.findFile("param.sfo")
         if (ps4Param?.isFile == true) {
@@ -130,7 +130,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             while (true) {
                 val count = stream.read(buffer)
                 if (count < 0) break
-                if (output.size() + count > maxBytes) throw IOException("Fichier supérieur à la limite de sécurité de 4 Mio")
+                if (output.size() + count > maxBytes) throw IOException("Fichier supérieur à la limite de sécurité autorisée")
                 output.write(buffer, 0, count)
             }
             return output.toByteArray()

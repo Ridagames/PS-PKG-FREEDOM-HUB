@@ -318,6 +318,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
     ) {
         val visitedDirectories=HashSet<Long>().apply { add(rootFirstCluster) }
         var inspectedEntries=0
+        var inspectedClusterReferences=0L
         fun scan(directoryBytes:ByteArray,parentPath:String,depth:Int) {
             if(depth>128) throw IOException("Arborescence exFAT trop profonde pour une suppression sûre")
             val parsed=NativeEngine.parseExfatDirectory(directoryBytes)
@@ -337,6 +338,10 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 val isDirectory=(item.optInt("attributes") and 0x10)!=0
                 val noFatChain=item.optBoolean("noFatChain")
                 val clusters=volume.fileClusters(first,length,noFatChain)
+                inspectedClusterReferences+=clusters.size.toLong()
+                if(inspectedClusterReferences>4_000_000L) {
+                    throw IOException("Volume exFAT trop volumineux pour vérifier toutes les références de clusters")
+                }
                 if(clusters.any { it in targetClusters }) {
                     throw IOException("Suppression refusée : un autre élément exFAT référence les mêmes clusters")
                 }

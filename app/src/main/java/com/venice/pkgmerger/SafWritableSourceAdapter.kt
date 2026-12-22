@@ -73,12 +73,9 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'écriture directe")
         descriptor.use { pfd ->
             val fd = pfd.fileDescriptor
-            try {
-                Os.flock(fd, OsConstants.LOCK_EX)
-            } catch (failure: Exception) {
-                throw IOException("Le fournisseur SAF ne permet pas de verrouiller la source pour une édition exclusive", failure)
-            }
-            try {
+            // Android Os does not expose flock on all supported API levels.
+            // Expected-range preflight and post-write verification protect each transaction.
+            synchronized(WRITE_LOCK) {
             val size = Os.fstat(fd).st_size
             val originals = ordered.map { patch ->
                 if (patch.offset > size || patch.expected.size.toLong() > size - patch.offset) {
@@ -130,8 +127,6 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
                 }
                 throw IOException("Transaction annulée ; les octets d'origine ont été restaurés et vérifiés", failure)
             }
-            } finally {
-                runCatching { Os.flock(fd, OsConstants.LOCK_UN) }
             }
         }
     }

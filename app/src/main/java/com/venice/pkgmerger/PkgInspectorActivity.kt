@@ -106,7 +106,7 @@ class PkgInspectorActivity : Activity() {
         val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         val selectCard=hubCard()
         val selectRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        selectRow.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(0,dp(72),1f))
+        selectRow.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(0,dp(102),1f))
         coverFrame=FrameLayout(this).apply {
             visibility=View.GONE
             setPadding(dp(3),dp(3),dp(3),dp(3))
@@ -120,9 +120,9 @@ class PkgInspectorActivity : Activity() {
             outlineProvider=android.view.ViewOutlineProvider.BACKGROUND
             contentDescription="Jaquette du package"
         }
-        coverFrame.addView(coverImage,FrameLayout.LayoutParams(dp(66),dp(66),Gravity.CENTER))
-        selectRow.addView(coverFrame,LinearLayout.LayoutParams(dp(72),dp(72)).apply { leftMargin=dp(8) })
-        selectCard.addView(selectRow,LinearLayout.LayoutParams(-1,dp(72)))
+        coverFrame.addView(coverImage,FrameLayout.LayoutParams(dp(96),dp(96),Gravity.CENTER))
+        selectRow.addView(coverFrame,LinearLayout.LayoutParams(dp(102),dp(102)).apply { leftMargin=dp(8) })
+        selectCard.addView(selectRow,LinearLayout.LayoutParams(-1,dp(102)))
         column.addView(selectCard,cardLp())
         val infoCard=hubCard()
         metadata=TextView(this).apply {
@@ -512,6 +512,9 @@ class PkgInspectorActivity : Activity() {
             Toast.makeText(this,localizedInspectorText("Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS."),Toast.LENGTH_LONG).show()
             return
         }
+        coverGlowAnimator?.cancel()
+        coverFrame.visibility=View.GONE
+        coverImage.setImageDrawable(null)
         selectedUri=uri
         selectedExtension=ext
         val generation=++inspectionGeneration
@@ -2112,6 +2115,25 @@ class PkgInspectorActivity : Activity() {
         metadata.visibility=View.VISIBLE
     }
 
+    // Même taille, coins arrondis et lueur animée que ConverterActivity.startCoverGlow().
+    private fun applyPackageCover(bitmap:Bitmap) {
+        coverImage.setImageBitmap(bitmap)
+        coverFrame.visibility=View.VISIBLE
+        coverGlowAnimator?.cancel()
+        val base=Color.parseColor(themeColors().border)
+        coverGlowAnimator=ValueAnimator.ofArgb(base,Color.WHITE).apply {
+            duration=950L
+            repeatCount=ValueAnimator.INFINITE
+            repeatMode=ValueAnimator.REVERSE
+            addUpdateListener { animator ->
+                val color=animator.animatedValue as Int
+                (coverFrame.background as? GradientDrawable)?.setStroke(dp(2),color)
+                coverFrame.invalidate()
+            }
+            start()
+        }
+    }
+
     private fun showArtwork() {
         val data=inspection?.coverDataUrl.orEmpty()
         val encoded=data.substringAfter(',',"")
@@ -2120,18 +2142,7 @@ class PkgInspectorActivity : Activity() {
             BitmapFactory.decodeByteArray(bytes,0,bytes.size)
         }.getOrNull() else null
         if(bitmap!=null) {
-            coverFrame.visibility=View.VISIBLE
-            coverImage.setImageBitmap(bitmap)
-            coverGlowAnimator?.cancel()
-            val base=Color.parseColor(themeColors().border)
-            coverGlowAnimator=ValueAnimator.ofArgb(base,Color.WHITE).apply {
-                duration=950L; repeatCount=ValueAnimator.INFINITE; repeatMode=ValueAnimator.REVERSE
-                addUpdateListener { anim ->
-                    (coverFrame.background as? GradientDrawable)?.setStroke(dp(2),anim.animatedValue as Int)
-                    coverFrame.invalidate()
-                }
-                start()
-            }
+            applyPackageCover(bitmap)
             return
         }
         val artwork=inspection?.files.orEmpty().firstOrNull {
@@ -2151,14 +2162,7 @@ class PkgInspectorActivity : Activity() {
                 if(generation!=inspectionGeneration) return@runOnUiThread
                 if(decoded==null) Toast.makeText(this,localizedInspectorText("Jaquette illisible."),Toast.LENGTH_SHORT).show()
                 else {
-                    coverFrame.visibility=View.VISIBLE
-                    coverImage.setImageBitmap(decoded)
-                    coverGlowAnimator?.cancel()
-                    coverGlowAnimator=ValueAnimator.ofArgb(Color.parseColor(themeColors().border),Color.WHITE).apply {
-                        duration=950L; repeatCount=ValueAnimator.INFINITE; repeatMode=ValueAnimator.REVERSE
-                        addUpdateListener { anim -> (coverFrame.background as? GradientDrawable)?.setStroke(dp(2),anim.animatedValue as Int); coverFrame.invalidate() }
-                        start()
-                    }
+                    applyPackageCover(decoded)
                 }
             }
         }

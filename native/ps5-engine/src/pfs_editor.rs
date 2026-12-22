@@ -1,6 +1,7 @@
-//! PFS reader and conservative direct-block replacement support for .ffpfs images.
-//! The Rust structural planners remain disabled; Android Kotlin additionally supports bounded
-//! regular-file directory-record compaction and link-count decrement without inode/data reclamation.
+//! PFS reader and conservative replacement support for .ffpfs images.
+//! The Rust structural planners remain disabled; Android Kotlin supports direct and bounded
+//! single-indirect data mapping plus regular-file directory-record compaction and link-count
+//! decrement without inode/data reclamation.
 //! Add/allocation, indirect-block allocation, and signature/hash updates remain disabled.
 
 use std::fmt;

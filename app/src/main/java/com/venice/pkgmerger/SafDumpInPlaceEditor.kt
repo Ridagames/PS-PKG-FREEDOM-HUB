@@ -65,13 +65,21 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         if (!target.isFile) throw IOException("La cible n'est pas un fichier")
         if (target.uri == replacementUri) throw IOException("Le fichier source et la cible sont identiques")
         val replacement = readReplacementBounded(replacementUri)
-        val writable = SafWritableSourceAdapter(app, target.uri)
-        val size = writable.sourceSize()
-        if (size != replacement.size.toLong()) {
-            throw IOException("Le remplacement d'un fichier de dump exige actuellement une taille identique")
+        val original = readUriBounded(target.uri, MAX_REPLACE_BYTES)
+        try {
+            writeUriDirect(target.uri, replacement)
+            val verified = readUriBounded(target.uri, MAX_REPLACE_BYTES)
+            if (!verified.contentEquals(replacement)) throw IOException("Vérification après écriture du dump échouée")
+        } catch (failure: Exception) {
+            try {
+                writeUriDirect(target.uri, original)
+                val restored = readUriBounded(target.uri, MAX_REPLACE_BYTES)
+                if (!restored.contentEquals(original)) throw IOException("Vérification de restauration échouée")
+            } catch (rollback: Exception) {
+                throw IOException("Échec du remplacement direct et de la restauration : ${failure.message} ; ${rollback.message}", failure)
+            }
+            throw IOException("Remplacement direct annulé ; fichier original restauré : ${failure.message}", failure)
         }
-        val expected = writable.readSourceRange(0L, replacement.size)
-        writable.writeSourceRange(0L, expected, replacement)
     }
 
     fun deleteEntry(relativePath: String) {
@@ -84,6 +92,27 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         val (parent, name) = parentAndName(normalized, createParents = false)
         val target = parent.findFile(name) ?: throw IOException("Entrée introuvable dans le dump")
         if (!target.delete()) throw IOException("Le fournisseur SAF refuse la suppression directe")
+    }
+
+    private fun readUriBounded(uri: Uri, maxBytes: Int): ByteArray {
+        val input = resolver.openInputStream(uri) ?: throw IOException("Fichier inaccessible pour vérification")
+        input.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                if (output.size() + count > maxBytes) throw IOException("Fichier supérieur à la limite de sécurité de 4 Mio")
+                output.write(buffer, 0, count)
+            }
+            return output.toByteArray()
+        }
+    }
+
+    private fun writeUriDirect(uri: Uri, bytes: ByteArray) {
+        val output = resolver.openOutputStream(uri, "wt")
+            ?: throw IOException("Le fournisseur SAF refuse l'écriture directe dans cette entrée")
+        output.use { stream -> stream.write(bytes); stream.flush() }
     }
 
     private fun readReplacementBounded(uri: Uri): ByteArray {

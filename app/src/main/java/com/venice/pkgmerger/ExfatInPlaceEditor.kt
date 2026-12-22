@@ -34,10 +34,12 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
             if (item.optString("name") == entryName) { selected = item; break }
         }
         val item = selected ?: throw IOException("Fichier absent du répertoire exFAT sélectionné")
-        val offset = item.getLong("recordOffset").toInt()
-        if (offset < 0 || offset > directoryBytes.size - ENTRY_SIZE) {
-            throw IOException("Entry-set exFAT hors limites")
+        val recordOffset = item.getLong("recordOffset")
+        if (recordOffset < 0L || recordOffset > Int.MAX_VALUE.toLong() ||
+            recordOffset > directoryBytes.size.toLong() - ENTRY_SIZE) {
+            throw IOException("Offset d'entry-set exFAT hors limites")
         }
+        val offset = recordOffset.toInt()
         val secondaryCount = directoryBytes[offset + 1].toInt() and 0xFF
         val setLength = (secondaryCount + 1) * ENTRY_SIZE
         if (offset < 0 || offset > directoryBytes.size - setLength) {

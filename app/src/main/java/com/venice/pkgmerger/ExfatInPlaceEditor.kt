@@ -51,8 +51,13 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
         if (fatOffset <= 0L || fatBytesLength <= 0L || fatBytesLength > MAX_FAT_BYTES) {
             throw IOException("Taille ou position de FAT exFAT non prise en charge")
         }
-        val fatOffsetBytes = partitionOffset + fatOffset * sectorSize
-        val fat = source.readSourceRange(fatOffsetBytes, fatBytesLength.toInt())
+        val noFatChain = (entrySet[streamOffset + 1].toInt() and 0x02) != 0
+        val fat = if (noFatChain) {
+            ByteArray(0)
+        } else {
+            val fatOffsetBytes = partitionOffset + fatOffset * sectorSize
+            source.readSourceRange(fatOffsetBytes, fatBytesLength.toInt())
+        }
         val plan = NativeEngine.planExfatReplace(
             boot, entrySet, fat, partitionOffset, source.sourceSize(), 0L, replacement.size.toLong()
         )

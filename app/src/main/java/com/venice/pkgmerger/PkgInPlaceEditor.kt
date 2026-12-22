@@ -139,7 +139,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
                 val count = stream.read(buffer)
                 if (count < 0) break
                 if (output.size() + count > MAX_WRITE_BYTES) {
-                    throw IOException("Remplacement supérieur à 4 Mio : opération refusée sans modification")
+                    throw IOException("Remplacement supérieur à 32 Mio : opération refusée sans modification")
                 }
                 output.write(buffer, 0, count)
             }

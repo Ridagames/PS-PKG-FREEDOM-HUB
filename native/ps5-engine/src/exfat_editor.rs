@@ -159,3 +159,43 @@ mod tests {
         assert!(matches!(ExfatFileEntry::parse(&set), Err(ExfatError::ChecksumMismatch { .. })));
     }
 }
+
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct ExfatDirectoryEntry {
+    pub record_offset: u64,
+    pub entry: ExfatFileEntry,
+}
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub enum ExfatDirectoryError { Truncated,InvalidSet(ExfatError) }
+impl fmt::Display for ExfatDirectoryError {
+    fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result { match self {
+        Self::Truncated=>write!(f,"Truncated exFAT directory entry"),
+        Self::InvalidSet(e)=>write!(f,"Invalid exFAT file entry set: {e}")
+    }}
+}
+
+/// Parse active file/directory entry sets from one logical directory byte range.
+pub fn parse_directory_entries(bytes:&[u8])->Result<Vec<ExfatDirectoryEntry>,ExfatDirectoryError>{
+    let mut result=Vec::new();
+    let mut offset=0usize;
+    while offset+ENTRY_SIZE<=bytes.len(){
+        let kind=bytes[offset];
+        if kind==0x00 { break; }
+        if kind==FILE_ENTRY {
+            let secondary_count=bytes[offset+1] as usize;
+            let set_size=(secondary_count+1).checked_mul(ENTRY_SIZE).ok_or(ExfatDirectoryError::Truncated)?;
+            if offset+set_size>bytes.len(){return Err(ExfatDirectoryError::Truncated)}
+            let entry=ExfatFileEntry::parse(&bytes[offset..offset+set_size]).map_err(ExfatDirectoryError::InvalidSet)?;
+            result.push(ExfatDirectoryEntry{record_offset:offset as u64,entry});
+            offset+=set_size;
+        } else {
+            offset+=ENTRY_SIZE;
+        }
+    }
+    if offset<bytes.len() && bytes.len()-offset<ENTRY_SIZE && bytes[offset..].iter().any(|b|*b!=0) {
+        return Err(ExfatDirectoryError::Truncated);
+    }
+    Ok(result)
+}

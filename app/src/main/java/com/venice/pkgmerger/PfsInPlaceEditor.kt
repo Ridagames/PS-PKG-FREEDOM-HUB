@@ -25,7 +25,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val inodeBlockCount: Long, val superRoot: Long, val filesystemReadOnly: Boolean, val caseInsensitive: Boolean
     )
     private data class Inode(
-        val number: Long, val mode: Int, val flags: Long, val size: Long,
+        val number: Long, val mode: Int, val linkCount: Int, val flags: Long, val size: Long,
         val compressedSize: Long, val blockCount: Long, val direct: LongArray
     )
 
@@ -88,7 +88,10 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val bytes = source.readSourceRange(offset, INODE_SIZE)
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val direct = LongArray(DIRECT_COUNT) { i -> b.getInt(0x64 + i * 4).toLong() and 0xffffffffL }
-        return Inode(number, b.getShort(0).toInt() and 0xffff, b.getInt(4).toLong() and 0xffffffffL,
+        val mode = b.getShort(0).toInt() and 0xffff
+        val linkCount = b.getShort(2).toInt() and 0xffff
+        if (mode == 0 || linkCount == 0) throw IOException("L'inode PFS sélectionné est libre ou invalide")
+        return Inode(number, mode, linkCount, b.getInt(4).toLong() and 0xffffffffL,
             b.getLong(8), b.getLong(16), b.getInt(0x60).toLong() and 0xffffffffL, direct)
     }
 

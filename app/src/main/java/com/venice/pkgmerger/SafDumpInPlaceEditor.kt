@@ -149,20 +149,6 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         }
     }
 
-    private fun readPrefix(uri: Uri, length: Int): ByteArray {
-        val input = resolver.openInputStream(uri) ?: throw IOException("Lecture du fichier de validation impossible")
-        input.use { stream ->
-            val bytes = ByteArray(length)
-            var done = 0
-            while (done < length) {
-                val count = stream.read(bytes, done, length - done)
-                if (count < 0) throw IOException("Fichier de validation tronqué")
-                done += count
-            }
-            return bytes
-        }
-    }
-
     private fun readUriBounded(uri: Uri, maxBytes: Int): ByteArray {
         val input = resolver.openInputStream(uri) ?: throw IOException("Fichier inaccessible pour vérification")
         input.use { stream ->

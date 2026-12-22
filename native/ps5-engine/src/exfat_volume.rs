@@ -31,7 +31,7 @@ impl ExfatVolume {
   let cluster_heap_offset_sectors=u32::from_le_bytes(boot[88..92].try_into().unwrap());
   let cluster_count=u32::from_le_bytes(boot[92..96].try_into().unwrap());
   let root_cluster=u32::from_le_bytes(boot[96..100].try_into().unwrap());
-  let ss=boot[108];let cs=boot[109];if !(9..=12).contains(&ss)||cs>25{return Err(VolumeError::InvalidGeometry)}
+  let ss=boot[108];let cs=boot[109];if !(9..=12).contains(&ss)||cs>25||boot[110]!=1||!(boot[112]<=100||boot[112]==0xFF){return Err(VolumeError::InvalidGeometry)}
   let sector_size=1u32.checked_shl(ss as u32).ok_or(VolumeError::InvalidGeometry)?;
   let sectors_per_cluster=1u32.checked_shl(cs as u32).ok_or(VolumeError::InvalidGeometry)?;
   let cluster_size=(sector_size as u64).checked_mul(sectors_per_cluster as u64).ok_or(VolumeError::ArithmeticOverflow)?;
@@ -69,10 +69,12 @@ impl ExfatVolume {
 }
 #[cfg(test)]mod tests{
  use super::*;
- fn boot()->Vec<u8>{let mut b=vec![0u8;512];b[3..11].copy_from_slice(b"EXFAT   ");b[72..80].copy_from_slice(&10000u64.to_le_bytes());b[80..84].copy_from_slice(&24u32.to_le_bytes());b[84..88].copy_from_slice(&100u32.to_le_bytes());b[88..92].copy_from_slice(&256u32.to_le_bytes());b[92..96].copy_from_slice(&100u32.to_le_bytes());b[96..100].copy_from_slice(&2u32.to_le_bytes());b[108]=9;b[109]=2;b[510]=0x55;b[511]=0xAA;b}
+ fn boot()->Vec<u8>{let mut b=vec![0u8;512];b[3..11].copy_from_slice(b"EXFAT   ");b[72..80].copy_from_slice(&10000u64.to_le_bytes());b[80..84].copy_from_slice(&24u32.to_le_bytes());b[84..88].copy_from_slice(&100u32.to_le_bytes());b[88..92].copy_from_slice(&256u32.to_le_bytes());b[92..96].copy_from_slice(&100u32.to_le_bytes());b[96..100].copy_from_slice(&2u32.to_le_bytes());b[108]=9;b[109]=2;b[110]=1;b[112]=0xFF;b[510]=0x55;b[511]=0xAA;b}
  #[test]fn parses_geometry_and_maps_contiguous_file(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();assert_eq!(v.cluster_size,2048);let c=v.file_clusters(2,3000,true,&[]).unwrap();assert_eq!(c,vec![2,3]);let r=v.map_file_range(&c,3000,1900,300).unwrap();assert_eq!(r.len(),2);assert_eq!(r[0].length,148);assert_eq!(r[1].length,152);}
  #[test]fn resolves_fat_chain(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();let mut fat=vec![0u8;(v.cluster_count as usize+2)*4];fat[8..12].copy_from_slice(&9u32.to_le_bytes());fat[36..40].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());assert_eq!(v.file_clusters(2,3000,false,&fat).unwrap(),vec![2,9]);}
  #[test]fn rejects_bad_geometry(){let mut b=boot();b[92..96].copy_from_slice(&0u32.to_le_bytes());assert_eq!(ExfatVolume::parse_boot_sector(&b,0),Err(VolumeError::InvalidGeometry));}
+ #[test]fn rejects_texfat_two_fat_volume(){let mut b=boot();b[110]=2;assert_eq!(ExfatVolume::parse_boot_sector(&b,0),Err(VolumeError::InvalidGeometry));}
+ #[test]fn rejects_invalid_percent_in_use(){let mut b=boot();b[112]=101;assert_eq!(ExfatVolume::parse_boot_sector(&b,0),Err(VolumeError::InvalidGeometry));}
  #[test]fn rejects_fat_inside_reserved_boot_regions(){let mut b=boot();b[80..84].copy_from_slice(&12u32.to_le_bytes());assert_eq!(ExfatVolume::parse_boot_sector(&b,0),Err(VolumeError::InvalidGeometry));}
  #[test]fn rejects_cluster_size_above_exfat_limit(){let mut b=boot();b[109]=17;assert_eq!(ExfatVolume::parse_boot_sector(&b,0),Err(VolumeError::InvalidGeometry));}
  #[test]fn rejects_fat_cluster_heap_overlap(){let mut b=boot();b[88..92].copy_from_slice(&100u32.to_le_bytes());assert_eq!(ExfatVolume::parse_boot_sector(&b,0),Err(VolumeError::InvalidGeometry));}

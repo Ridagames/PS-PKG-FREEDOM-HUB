@@ -143,8 +143,8 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             backupBoot[510]!=0x55.toByte() || backupBoot[511]!=0xAA.toByte()) {
             throw IOException("Boot sector exFAT de secours absent ou invalide ; écriture refusée")
         }
-        if(!mainBoot.copyOfRange(72,100).contentEquals(backupBoot.copyOfRange(72,100)) ||
-            !mainBoot.copyOfRange(108,111).contentEquals(backupBoot.copyOfRange(108,111))) {
+        if(!mainBoot.copyOfRange(64,100).contentEquals(backupBoot.copyOfRange(64,100)) ||
+            !mainBoot.copyOfRange(104,111).contentEquals(backupBoot.copyOfRange(104,111))) {
             throw IOException("Les géométries des boot sectors exFAT principal et de secours divergent")
         }
         val mainFlags=u16(mainBoot,106)

@@ -1,7 +1,7 @@
 //! Conservative PS4/PS5 PKG index reader for the independent in-place editor.
 //!
 //! This module deliberately does not rebuild packages. It validates the outer PKG
-//! header and entry table, then emits bounded plans for same-size data replacement. The Android transaction layer also permits shrinking an entry inside its existing allocation.
+//! header and entry table, then emits bounded plans for same-size data replacement. The Android transaction layer separately permits shrinking and bounded growth into adjacent bytes verified to be zero.
 //! Add and variable-size replacement remain disabled. Logical index deletion is
 //! supported without payload reclamation; signatures/digests are not rebuilt, and
 //! internal PFS mutation is outside this module.

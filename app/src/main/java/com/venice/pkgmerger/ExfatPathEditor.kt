@@ -61,14 +61,36 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             Math.addExact(partitionOffset, Math.multiplyExact(fatOffset, sectorSize)),
             fatBytesLength.toInt()
         )
+        if(clusterCount>Int.MAX_VALUE.toLong()) throw IOException("Volume exFAT trop grand pour le validateur Android")
         val volume = Volume(sectorSize, clusterSize, heapOffset, clusterCount, fat)
         var directory = volume.readDirectory(rootCluster)
+        val bitmapInfoText=NativeEngine.parseExfatAllocationBitmap(directory,clusterCount.toInt())
+        if(!bitmapInfoText.startsWith("OK:")) {
+            throw IOException(bitmapInfoText.removePrefix("ERROR: ").ifBlank { bitmapInfoText })
+        }
+        val bitmapInfo=JSONObject(bitmapInfoText.removePrefix("OK:"))
+        val bitmapFirst=bitmapInfo.getLong("firstCluster")
+        val bitmapLength=bitmapInfo.getLong("dataLength")
+        if(bitmapLength!=(clusterCount+7L)/8L || bitmapFirst<2L || bitmapFirst>=clusterCount+2L) {
+            throw IOException("Métadonnées du bitmap d'allocation exFAT incohérentes")
+        }
+        val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
+        if(allocationBitmap.size.toLong()!=bitmapLength) throw IOException("Lecture incomplète du bitmap exFAT")
         for (index in parts.indices) {
             val item = findEntry(directory, parts[index])
                 ?: throw IOException("Entrée exFAT introuvable : ${parts[index]}")
             val isLast = index == parts.lastIndex
             if (isLast) {
                 if ((item.optInt("attributes") and 0x10) != 0) throw IOException("Le chemin sélectionné est un dossier, pas un fichier")
+                val first=item.getLong("firstCluster")
+                val dataLength=item.getLong("dataLength")
+                val clusters=volume.fileClusters(first,dataLength,item.optBoolean("noFatChain"))
+                for(cluster in clusters) {
+                    val bit=(cluster-2L).toInt()
+                    if((allocationBitmap[bit/8].toInt() and (1 shl (bit%8)))==0) {
+                        throw IOException("Le bitmap exFAT indique qu'un cluster du fichier est libre : $cluster")
+                    }
+                }
                 val offset = item.getInt("recordOffset")
                 val count = directory[offset + 1].toInt() and 0xff
                 val length = (count + 1) * 32

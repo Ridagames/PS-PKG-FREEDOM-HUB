@@ -17,6 +17,9 @@ internal object NativeEngine {
 
     external fun readFileRange(sourcePath: String, adapter: SafSourceAdapter, internalPath: String, offset: Long, length: Int): ByteArray
 
+    /** Écrase une plage existante après vérification des octets attendus ; ne redimensionne jamais la source. */
+    external fun writeSourceRange(adapter: SafWritableSourceAdapter, offset: Long, expected: ByteArray, replacement: ByteArray): String
+
     external fun cancel()
 
     external fun convert(

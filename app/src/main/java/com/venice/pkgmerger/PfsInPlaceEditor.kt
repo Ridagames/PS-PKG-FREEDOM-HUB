@@ -31,6 +31,127 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val sourceOffset:Long,val rawBytes:ByteArray
     )
 
+    data class DeleteResult(val inodeNumber:Long,val directoryRecordBytes:Int,val linkCountAfter:Int,val inodeAndDataReclaimed:Boolean)
+
+    /**
+     * Retire un fichier ordinaire en compactant son record de répertoire.
+     * L'inode et ses blocs de données ne sont pas libérés : aucune bitmap PFS
+     * d'allocation n'est encore modifiée par cet éditeur.
+     */
+    fun deleteFileByPath(internalPath:String):DeleteResult {
+        val normalized=internalPath.replace('\\','/')
+        if(normalized.isBlank() || normalized.startsWith('/') || normalized.contains(':')) {
+            throw IOException("Chemin PFS invalide")
+        }
+        val parts=normalized.split('/')
+        if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
+            throw IOException("Chemin PFS invalide")
+        }
+        val protected=normalized.lowercase(java.util.Locale.ROOT)
+        if(protected in setOf("eboot.bin","sce_sys/param.sfo","sce_sys/param.json","sce_sys/eboot.bin")) {
+            throw IOException("Suppression refusée pour un fichier d'identité ou d'exécution essentiel")
+        }
+        val geometry=loadGeometry()
+        if(geometry.filesystemReadOnly) throw IOException("Le système de fichiers PFS est marqué en lecture seule")
+        val superRoot=readInode(geometry,geometry.superRoot)
+        if(!superRoot.isDirectory()) throw IOException("Le superroot PFS n'est pas un dossier")
+        var parentNumber=findChild(geometry,superRoot,"uroot")
+        for(part in parts.dropLast(1)) {
+            val current=readInode(geometry,parentNumber)
+            if(!current.isDirectory()) throw IOException("Un composant du chemin PFS n'est pas un dossier")
+            parentNumber=findChild(geometry,current,part)
+        }
+        val parent=readInode(geometry,parentNumber)
+        if(!parent.isDirectory()) throw IOException("Le parent PFS sélectionné n'est pas un dossier")
+        if((parent.flags and READ_ONLY_FLAG)!=0L) throw IOException("Le répertoire parent PFS est marqué en lecture seule")
+        val directoryBytes=readInodeData(geometry,parent)
+        val parsed=NativeEngine.parsePfsDirectory(directoryBytes,geometry.inodeCount)
+        if(!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
+        val entries=JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
+        var logicalOffset=0
+        var selected:JSONObject?=null
+        var selectedOffset=-1
+        for(index in 0 until entries.length()) {
+            val entry=entries.getJSONObject(index)
+            val recordSize=entry.getInt("recordSize")
+            val name=entry.optString("name")
+            val matches=if(geometry.caseInsensitive) name.equals(parts.last(),ignoreCase=true) else name==parts.last()
+            if(matches) {
+                if(selected!=null) throw IOException("Chemin PFS ambigu : plusieurs entrées portent ce nom")
+                selected=entry
+                selectedOffset=logicalOffset
+            }
+            logicalOffset=try { Math.addExact(logicalOffset,recordSize) }
+                catch(_:ArithmeticException) { throw IOException("Offset de répertoire PFS débordant") }
+        }
+        val entry=selected ?: throw IOException("Entrée PFS introuvable : "+parts.last())
+        val targetNumber=entry.getLong("inode")
+        val target=readInode(geometry,targetNumber)
+        if(!target.isFile()) throw IOException("Suppression PFS limitée aux fichiers réguliers")
+        if((target.flags and READ_ONLY_FLAG)!=0L) throw IOException("Le fichier PFS est marqué en lecture seule")
+        val linkCount=target.linkCount
+        if(linkCount<=0) throw IOException("Nombre de liens PFS invalide")
+        val recordSize=entry.getInt("recordSize")
+        if(selectedOffset<0 || recordSize<16 || selectedOffset>directoryBytes.size-recordSize) {
+            throw IOException("Record de répertoire PFS hors limites")
+        }
+        val record=directoryBytes.copyOfRange(selectedOffset,selectedOffset+recordSize)
+        val recordView=ByteBuffer.wrap(record).order(ByteOrder.LITTLE_ENDIAN)
+        val recordInode=recordView.getInt(0).toLong() and 0xffffffffL
+        val recordType=recordView.getInt(4)
+        val recordNameLength=recordView.getInt(8)
+        val recordStoredSize=recordView.getInt(12)
+        val recordName=String(record.copyOfRange(16,16+recordNameLength),Charsets.UTF_8)
+        if(recordInode!=targetNumber || recordType!=entry.getInt("type") ||
+            recordStoredSize!=recordSize || recordName!=entry.getString("name")) {
+            throw IOException("Le record PFS a changé depuis son inspection")
+        }
+
+        // Compacte les enregistrements suivants, puis neutralise le padding final.
+        val compacted=directoryBytes.copyOf()
+        val moveStart=selectedOffset+recordSize
+        val moveLength=directoryBytes.size-moveStart
+        if(moveLength>0) System.arraycopy(directoryBytes,moveStart,compacted,selectedOffset,moveLength)
+        java.util.Arrays.fill(compacted,directoryBytes.size-recordSize,directoryBytes.size,0.toByte())
+
+        val count=(parent.size+geometry.blockSize-1)/geometry.blockSize
+        if(count<=0L || count>DIRECT_COUNT || parent.blockCount<count) {
+            throw IOException("Répertoire PFS utilisant des blocs indirects ou incomplets")
+        }
+        val patches=ArrayList<SourceRangePatch>()
+        val seenBlocks=HashSet<Long>()
+        var covered=0
+        for(index in 0 until count.toInt()) {
+            val block=parent.direct[index]
+            if(block>=geometry.dataBlockCount || !seenBlocks.add(block)) {
+                throw IOException("Cartographie de blocs du répertoire PFS invalide ou dupliquée")
+            }
+            val physicalBlock=Math.addExact(Math.addExact(1L,geometry.inodeBlockCount),block)
+            val physical=Math.multiplyExact(physicalBlock,geometry.blockSize.toLong())
+            val length=minOf(geometry.blockSize,directoryBytes.size-covered)
+            if(length<=0) throw IOException("Cartographie de répertoire PFS incomplète")
+            val expected=source.readSourceRange(physical,length)
+            if(!expected.contentEquals(directoryBytes.copyOfRange(covered,covered+length))) {
+                throw IOException("Le répertoire PFS a changé depuis son inspection")
+            }
+            patches+=SourceRangePatch(physical,expected,compacted.copyOfRange(covered,covered+length))
+            covered+=length
+        }
+        if(covered!=directoryBytes.size) throw IOException("Cartographie de répertoire PFS incomplète")
+
+        val targetLinkOffset=Math.addExact(target.sourceOffset,2L)
+        val expectedLink=target.rawBytes.copyOfRange(2,4)
+        val replacementLink=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((linkCount-1).toShort()).array()
+        patches+=SourceRangePatch(targetLinkOffset,expectedLink,replacementLink)
+        // Keep the superblock, parent inode and the rest of the target inode stable.
+        patches+=SourceRangePatch(0L,geometry.superblockBytes,geometry.superblockBytes.copyOf())
+        patches+=SourceRangePatch(parent.sourceOffset,parent.rawBytes,parent.rawBytes.copyOf())
+        patches+=SourceRangePatch(target.sourceOffset,target.rawBytes.copyOfRange(0,2),target.rawBytes.copyOfRange(0,2))
+        patches+=SourceRangePatch(target.sourceOffset+4L,target.rawBytes.copyOfRange(4,INODE_SIZE),target.rawBytes.copyOfRange(4,INODE_SIZE))
+        source.writeSourceSegments(patches)
+        return DeleteResult(targetNumber,recordSize,linkCount-1,false)
+    }
+
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
         val normalized = internalPath.replace('\\', '/')
         if (normalized.isBlank() || normalized.startsWith('/') || normalized.contains(':')) {

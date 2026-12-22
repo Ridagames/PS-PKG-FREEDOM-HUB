@@ -1,0 +1,92 @@
+package com.venice.pkgmerger
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Première opération réelle de l'éditeur PKG : remplacement à taille strictement identique
+ * d'une entrée de la table externe, directement dans le PKG source sélectionné.
+ *
+ * Aucun fichier PKG temporaire n'est créé. Les entrées d'intégrité et les modifications
+ * structurelles restent refusées tant que leur recalcul n'est pas implémenté.
+ */
+internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
+    private val app = context.applicationContext
+    private val source = SafWritableSourceAdapter(app, sourceUri)
+
+    data class ReplaceResult(
+        val entryId: Int,
+        val offset: Long,
+        val length: Int,
+        val signatureInvalidated: Boolean
+    )
+
+    fun replaceExistingEntry(entryId: Int, replacementUri: Uri): ReplaceResult {
+        val sourceSize = source.sourceSize()
+        if (sourceSize < PKG_HEADER_SIZE) throw IOException("PKG incomplet")
+
+        val header = source.readSourceRange(0, PKG_HEADER_SIZE)
+        val view = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
+        val entryCount = view.getInt(0x10)
+        val tableOffset = view.getInt(0x18).toLong() and 0xFFFF_FFFFL
+        if (entryCount < 0 || entryCount > MAX_ENTRY_COUNT) {
+            throw IOException("Nombre d'entrées PKG invalide")
+        }
+        val tableLength = entryCount.toLong() * ENTRY_SIZE
+        if (tableLength > MAX_WRITE_BYTES || tableOffset < PKG_HEADER_SIZE ||
+            tableOffset > sourceSize || tableLength > sourceSize - tableOffset) {
+            throw IOException("Table des entrées PKG invalide ou trop volumineuse")
+        }
+        val table = source.readSourceRange(tableOffset, tableLength.toInt())
+        val replacement = readReplacement(replacementUri)
+
+        val plan = NativeEngine.planPkgReplace(
+            header, table, sourceSize, entryId, replacement.size.toLong()
+        )
+        if (!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
+        val patch = JSONObject(plan.removePrefix("OK:"))
+        val offset = patch.getLong("offset")
+        val length = patch.getLong("length")
+        if (length != replacement.size.toLong() || length > MAX_WRITE_BYTES) {
+            throw IOException("La taille du remplacement ne correspond pas à l'entrée PKG")
+        }
+
+        val expected = source.readSourceRange(offset, length.toInt())
+        val result = NativeEngine.writeSourceRange(source, offset, expected, replacement)
+        if (!result.startsWith("OK:")) {
+            throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
+        }
+        return ReplaceResult(entryId, offset, length.toInt(), signatureInvalidated = true)
+    }
+
+    private fun readReplacement(uri: Uri): ByteArray {
+        val input = app.contentResolver.openInputStream(uri)
+            ?: throw IOException("Fichier de remplacement inaccessible")
+        input.use { stream ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                if (output.size() + count > MAX_WRITE_BYTES) {
+                    throw IOException("Remplacement supérieur à 4 Mio : opération refusée sans modification")
+                }
+                output.write(buffer, 0, count)
+            }
+            if (output.size() == 0) throw IOException("Le fichier de remplacement est vide")
+            return output.toByteArray()
+        }
+    }
+
+    private companion object {
+        const val PKG_HEADER_SIZE = 0x1000
+        const val ENTRY_SIZE = 32
+        const val MAX_ENTRY_COUNT = 1_000_000
+        const val MAX_WRITE_BYTES = 4 * 1024 * 1024
+    }
+}

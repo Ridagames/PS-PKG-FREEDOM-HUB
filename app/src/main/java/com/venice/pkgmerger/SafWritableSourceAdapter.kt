@@ -16,6 +16,28 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
     private val source = DocumentFile.fromSingleUri(app, sourceUri)
         ?: throw IOException("Source SAF inaccessible")
 
+    fun sourceSize(): Long {
+        val descriptor = resolver.openFileDescriptor(source.uri, "rw")
+            ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en lecture/écriture")
+        descriptor.use { return Os.fstat(it.fileDescriptor).st_size }
+    }
+
+    fun readSourceRange(offset: Long, length: Int): ByteArray {
+        if (offset < 0L || length < 0 || length > MAX_WRITE_BYTES) {
+            throw IOException("Plage de lecture invalide")
+        }
+        val descriptor = resolver.openFileDescriptor(source.uri, "rw")
+            ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en lecture/écriture")
+        descriptor.use { pfd ->
+            val fd = pfd.fileDescriptor
+            val size = Os.fstat(fd).st_size
+            if (offset > size || length.toLong() > size - offset) {
+                throw IOException("Lecture refusée : la plage dépasse la taille de la source")
+            }
+            return ByteArray(length).also { readFully(fd, it, offset) }
+        }
+    }
+
     fun writeSourceRange(offset: Long, expected: ByteArray, replacement: ByteArray) {
         if (source.isDirectory) throw IOException("La source sélectionnée n'est pas un fichier")
         if (offset < 0L || expected.isEmpty() || expected.size != replacement.size ||

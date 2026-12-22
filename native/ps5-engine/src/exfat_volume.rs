@@ -1,7 +1,8 @@
 //! exFAT volume geometry, file-cluster mapping and allocation-bitmap primitives.
 //! This Rust module exposes validated bitmap primitives, not a general-purpose allocator.
-//! Android's direct-delete path separately commits directory, FAT and bitmap deallocation
-//! ranges through one verified SAF transaction; file creation and directory-slot growth remain disabled.
+//! Android's direct editor marks both boot regions dirty, commits directory/FAT/bitmap
+//! changes through verified SAF transactions, refreshes PercentInUse and clears the backup
+//! dirty flag before the main one. File creation and directory-slot growth remain disabled.
 use std::fmt;
 use std::collections::HashSet;
 #[derive(Debug, Clone, PartialEq, Eq)]

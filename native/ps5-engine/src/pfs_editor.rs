@@ -149,6 +149,15 @@ mod inode_dirent_tests {
         assert!(inode.is_file());assert_eq!(inode.size,4096);assert_eq!(inode.direct_blocks[0],7);
     }
     #[test]
+    fn parses_inode_read_only_flag_bit_four() {
+        let mut bytes=vec![0u8;PFS_INODE32_SIZE];
+        bytes[0..2].copy_from_slice(&0x8000u16.to_le_bytes());
+        bytes[4..8].copy_from_slice(&(1u32<<4).to_le_bytes());
+        let inode=PfsInode32::parse(&bytes).unwrap();
+        assert_eq!(inode.flags & (1u32<<4),1u32<<4);
+    }
+
+    #[test]
     fn parses_directory_entry() {
         let mut bytes=vec![0u8;24];
         bytes[0..4].copy_from_slice(&1u32.to_le_bytes());

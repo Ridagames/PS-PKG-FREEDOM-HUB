@@ -40,6 +40,9 @@ internal object NativeEngine {
 
     external fun parseExfatDirectory(bytes: ByteArray): String
 
+    /** Détecte le bitmap d'allocation actif d'un volume exFAT à une seule FAT. */
+    external fun parseExfatAllocationBitmap(directory: ByteArray, clusterCount: Int): String
+
     external fun parseUfs2Superblock(bytes: ByteArray, imageOffset: Long, superblockOffset: Long): String
 
     external fun planUfs2InodeRange(superblock: ByteArray, inodeBytes: ByteArray, imageOffset: Long, superblockOffset: Long, sourceSize: Long, logicalOffset: Long, length: Long): String

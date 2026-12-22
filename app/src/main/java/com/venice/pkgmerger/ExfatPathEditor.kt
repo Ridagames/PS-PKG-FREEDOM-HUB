@@ -225,7 +225,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             }
             if(targetClusters.isNotEmpty()) {
                 assertNoOtherClusterReferences(
-                    rootDirectory,internalPath.replace('\\','/').trim('/'),targetClusters.toHashSet(),volume
+                    rootDirectory,rootCluster,internalPath.replace('\\','/').trim('/'),targetClusters.toHashSet(),volume
                 )
             }
             val reclaimPatches=ArrayList<SourceRangePatch>()
@@ -311,11 +311,12 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
      */
     private fun assertNoOtherClusterReferences(
         rootDirectory:ByteArray,
+        rootFirstCluster:Long,
         targetPath:String,
         targetClusters:Set<Long>,
         volume:Volume
     ) {
-        val visitedDirectories=HashSet<Long>()
+        val visitedDirectories=HashSet<Long>().apply { add(rootFirstCluster) }
         var inspectedEntries=0
         fun scan(directoryBytes:ByteArray,parentPath:String,depth:Int) {
             if(depth>128) throw IOException("Arborescence exFAT trop profonde pour une suppression sûre")

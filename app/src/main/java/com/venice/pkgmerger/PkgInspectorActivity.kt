@@ -260,7 +260,27 @@ class PkgInspectorActivity : Activity() {
             "CATÉGORIE :" to listOf("CATEGORY:","CATEGORÍA:","CATEGORIA:","KATEGORIE:"),
             "MASTER VERSION :" to listOf("MASTER VERSION:","VERSIÓN MAESTRA:","VERSÃO MESTRA:","MASTER-VERSION:"),
             "CONCEPT ID :" to listOf("CONCEPT ID:","CONCEPT ID:","CONCEPT ID:","CONCEPT-ID:"),
-            "PACKAGE :" to listOf("PACKAGE:","PAQUETE:","PACOTE:","PAKET:")
+            "PACKAGE :" to listOf("PACKAGE:","PAQUETE:","PACOTE:","PAKET:"),
+            "FORMAT NON PRIS EN CHARGE" to listOf("UNSUPPORTED FORMAT","FORMATO NO COMPATIBLE","FORMATO NÃO SUPORTADO","NICHT UNTERSTÜTZTES FORMAT"),
+            "Formats acceptés :" to listOf("Supported formats:","Formatos admitidos:","Formatos aceites:","Unterstützte Formate:"),
+            "ANALYSE DU PACKAGE" to listOf("PACKAGE ANALYSIS","ANÁLISIS DEL PAQUETE","ANÁLISE DO PACOTE","PAKETANALYSE"),
+            "Lecture des index internes, sans extraction." to listOf("Reading internal indexes without extracting files.","Leyendo índices internos sin extraer archivos.","A ler índices internos sem extrair ficheiros.","Interne Indizes werden ohne Extraktion gelesen."),
+            "INSPECTION IMPOSSIBLE" to listOf("INSPECTION FAILED","INSPECCIÓN IMPOSIBLE","INSPEÇÃO IMPOSSÍVEL","INSPEKTION NICHT MÖGLICH"),
+            "Package chiffré, illisible ou non pris en charge." to listOf("Encrypted, unreadable or unsupported package.","Paquete cifrado, ilegible o no compatible.","Pacote encriptado, ilegível ou não suportado.","Verschlüsseltes, unlesbares oder nicht unterstütztes Paket."),
+            "Extraction du fichier :" to listOf("Extracting file:","Extrayendo archivo:","A extrair ficheiro:","Datei wird extrahiert:"),
+            "Le reste du package n'est pas extrait." to listOf("The rest of the package is not extracted.","El resto del paquete no se extrae.","O resto do pacote não é extraído.","Der Rest des Pakets wird nicht extrahiert."),
+            "Extraction terminée :" to listOf("Extraction complete:","Extracción completada:","Extração concluída:","Extraktion abgeschlossen:"),
+            "Échec de l'extraction :" to listOf("Extraction failed:","Error de extracción:","Falha na extração:","Extraktion fehlgeschlagen:"),
+            " écrits sur " to listOf(" written out of "," escritos de "," escritos de "," geschrieben von "),
+            "Page copiée." to listOf("Page copied.","Página copiada.","Página copiada.","Seite kopiert."),
+            "Page hex copiée." to listOf("Hex page copied.","Página hexadecimal copiada.","Página hexadecimal copiada.","Hex-Seite kopiert."),
+            "JSON copié." to listOf("JSON copied.","JSON copiado.","JSON copiado.","JSON kopiert."),
+            "Informations copiées." to listOf("Information copied.","Información copiada.","Informação copiada.","Informationen kopiert."),
+            "Aucun PARAM.SFO ou param.json trouvé dans ce package." to listOf("No PARAM.SFO or param.json found in this package.","No se encontró PARAM.SFO ni param.json en este paquete.","Não foi encontrado PARAM.SFO ou param.json neste pacote.","Keine PARAM.SFO oder param.json in diesem Paket gefunden."),
+            "Aucun pack de trophées décodable dans ce package." to listOf("No decodable trophy pack found in this package.","No se encontró un paquete de trofeos descodificable.","Não foi encontrado pacote de troféus descodificável.","Kein dekodierbares Trophäenpaket gefunden."),
+            "Aucun trophée défini dans ce package." to listOf("No trophies defined in this package.","No hay trofeos definidos en este paquete.","Não existem troféus definidos neste pacote.","Keine Trophäen in diesem Paket definiert."),
+            "Les données Activities UDS n’ont pas pu être décodées." to listOf("UDS Activities data could not be decoded.","No se pudieron descodificar los datos UDS Activities.","Não foi possível descodificar os dados UDS Activities.","UDS-Aktivitätsdaten konnten nicht dekodiert werden."),
+            "Aperçu limité : le fichier dépasse 1 Mio." to listOf("Preview limited: file exceeds 1 MiB.","Vista previa limitada: el archivo supera 1 MiB.","Pré-visualização limitada: o ficheiro excede 1 MiB.","Vorschau begrenzt: Datei ist größer als 1 MiB.")
         )
         return translations.entries.sortedByDescending { it.key.length }
             .fold(value) { result, entry -> result.replace(entry.key, entry.value[index]) }
@@ -356,10 +376,11 @@ class PkgInspectorActivity : Activity() {
         }
     }
     private fun styledInfo(raw:String):CharSequence {
-        val out=SpannableStringBuilder(raw)
+        val localized=localizedInspectorText(raw)
+        val out=SpannableStringBuilder(localized)
         val accent=themeColors().second
-        raw.split("\n").forEachIndexed { index,line ->
-            val start=raw.split("\n").take(index).sumOf { it.length+1 }
+        localized.split("\n").forEachIndexed { index,line ->
+            val start=localized.split("\n").take(index).sumOf { it.length+1 }
             val colon=line.indexOf(':')
             if(colon>0) {
                 out.setSpan(StyleSpan(Typeface.BOLD),start,start+colon,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

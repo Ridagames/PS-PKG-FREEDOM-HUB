@@ -128,5 +128,5 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
         }
     }
 
-    private companion object { const val MAX_WRITE_BYTES = 4 * 1024 * 1024; const val MAX_READ_BYTES = 64 * 1024 * 1024; const val MAX_TRANSACTION_BYTES = 4L * 1024 * 1024 }
+    private companion object { const val MAX_WRITE_BYTES = 32 * 1024 * 1024; const val MAX_READ_BYTES = 64 * 1024 * 1024; const val MAX_TRANSACTION_BYTES = 32L * 1024 * 1024 }
 }

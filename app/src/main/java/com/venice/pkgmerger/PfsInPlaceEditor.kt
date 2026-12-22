@@ -93,7 +93,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
 
     private fun readInodeData(g: Geometry, inode: Inode): ByteArray {
         if (inode.size <= 0 || inode.size > MAX_DIRECTORY_BYTES) throw IOException("Données de répertoire PFS vides ou trop volumineuses")
-        if ((inode.flags and COMPRESSED_FLAG) != 0L || inode.compressedSize != inode.size) throw IOException("Répertoire PFS compressé ou de taille stockée différente non pris en charge")
+        if ((inode.flags and COMPRESSED_FLAG) != 0L || (inode.compressedSize != 0L && inode.compressedSize != inode.size)) throw IOException("Répertoire PFS compressé ou de taille stockée différente non pris en charge")
         val count = (inode.size + g.blockSize - 1) / g.blockSize
         if (count > DIRECT_COUNT || inode.blockCount < count) throw IOException("Répertoire PFS utilisant des blocs indirects ou incomplets")
         val out = ByteArray(inode.size.toInt())

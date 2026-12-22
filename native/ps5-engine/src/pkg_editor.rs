@@ -172,7 +172,7 @@ impl PkgIndex {
         self.entries.iter().find(|entry| entry.id == id).ok_or(PkgEditError::EntryNotFound(id))
     }
 
-    /// Native planner for same-size data replacement. The Android editor separately supports bounded shrink-only edits without relocation.
+    /// Native planner for same-size data replacement. The Android editor separately supports shrinking and bounded growth into adjacent bytes verified to be zero, without relocation.
     /// The caller must invalidate/recompute package digests and signatures before
     /// claiming the resulting package is installable.
     pub fn plan_same_size_replace(&self, id: u32, replacement_size: u64) -> Result<InPlacePatch, PkgEditError> {

@@ -31,9 +31,6 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         if (eboot.length() <= 0L) throw IOException("Dump refusé : eboot.bin est vide")
         val ps5Param = findUniqueChild(sceSys, "param.json")
         val ps4Param = findUniqueChild(sceSys, "param.sfo")
-        if(ps4Param?.isFile==true && ps5Param?.isFile==true) {
-            throw IOException("Dump ambigu : param.sfo et param.json sont présents simultanément")
-        }
         if (ps4Param?.isFile == true) {
             validateParamSfo(ps4Param.uri)
             return Platform.PS4

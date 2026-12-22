@@ -36,7 +36,7 @@ impl ExfatVolume {
   let cluster_size=(sector_size as u64).checked_mul(sectors_per_cluster as u64).ok_or(VolumeError::ArithmeticOverflow)?;
   let heap_end=(cluster_heap_offset_sectors as u64).checked_add((cluster_count as u64).checked_mul(sectors_per_cluster as u64).ok_or(VolumeError::ArithmeticOverflow)?).ok_or(VolumeError::ArithmeticOverflow)?;
   let fat_end=(fat_offset_sectors as u64).checked_add(fat_length_sectors as u64).ok_or(VolumeError::ArithmeticOverflow)?;
-  if volume_length_sectors==0||cluster_count==0||root_cluster<2||root_cluster>=cluster_count+2||heap_end>volume_length_sectors||fat_end>volume_length_sectors||fat_offset_sectors==0||(fat_length_sectors as u64*sector_size as u64)<((cluster_count as u64+2)*4){return Err(VolumeError::InvalidGeometry)}
+  if volume_length_sectors==0||cluster_count==0||cluster_count>0xFFFF_FFF5||root_cluster<2||root_cluster>=cluster_count+2||heap_end>volume_length_sectors||fat_end>volume_length_sectors||fat_offset_sectors==0||(fat_length_sectors as u64*sector_size as u64)<((cluster_count as u64+2)*4){return Err(VolumeError::InvalidGeometry)}
   Ok(Self{partition_offset,volume_length_sectors,fat_offset_sectors,fat_length_sectors,cluster_heap_offset_sectors,cluster_count,root_cluster,sector_size,sectors_per_cluster,cluster_size})
  }
  pub fn cluster_offset(&self,cluster:u32)->Result<u64,VolumeError>{

@@ -702,7 +702,7 @@ class PkgInspectorActivity : Activity() {
         tree.removeAllViews()
         worker.execute {
             val result=DumpForgeInspector.inspectFile(this,uri,sourceExt)
-            val otherFormatInfo=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs")) {
+            val otherFormatInfo=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs" || sourceExt=="exfat")) {
                 try { OtherFormatInspector(this,uri).inspect(sourceExt) } catch (_:Exception) { null }
             } else null
             val index=result?.let { buildTreeIndex(it) }

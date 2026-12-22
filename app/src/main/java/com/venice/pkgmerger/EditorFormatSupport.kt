@@ -18,7 +18,7 @@ internal object EditorFormatSupport {
                 Capability(Operation.INSPECT, true, "Table PKG externe"),
                 Capability(Operation.REPLACE, true, "Entrées de la table PKG externe uniquement (pas le PFS interne chiffré), taille identique, 32 Mio maximum ; empreintes et signature invalidées"),
                 Capability(Operation.ADD, false, "Mise à jour de la table et des empreintes non implémentée"),
-                Capability(Operation.DELETE, false, "Mise à jour de la table et des empreintes non implémentée")
+                Capability(Operation.DELETE, true, "Suppression d’une entrée ordinaire dans la table en place ; données conservées comme espace orphelin, signature et empreintes invalidées")
             )
             "exfat" -> listOf(
                 Capability(Operation.INSPECT, true, "Volume/partition exFAT brut commençant à l'offset 0 ; parcours des chemins et entry-sets"),

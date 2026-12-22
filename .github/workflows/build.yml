@@ -4202,7 +4202,7 @@ jobs:
                           }
                           "REMPLACER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS") { path -> pickDirectReplacement("ffpfs",path) }
                           "SUPPRIMER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS À SUPPRIMER") { path ->
-                              showStyledChoices("PFS : RETRAIT DIRECT • CRC / MANIFESTES NON MIS À JOUR",listOf("ANNULER","CONFIRMER LA SUPPRESSION EXPERTE")) { selected ->
+                              showStyledChoices("PFS : SUPPRESSION • INODE/BLOCS CONSERVÉS • CRC NON MIS À JOUR",listOf("ANNULER","CONFIRMER LA SUPPRESSION EXPERTE")) { selected ->
                                   if(selected==1) runDirectEditorTask("SUPPRESSION PFS") {
                                       val result=PfsInPlaceEditor(this,source).deleteFileByPath(path)
                                       "Entrée "+path+" retirée du répertoire PFS. "+result.directoryRecordBytes+" octets de record compactés ; lien inode restant : "+result.linkCountAfter+". L'inode et ses blocs de données ne sont pas récupérés ; CRC et manifestes externes non recalculés."

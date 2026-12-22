@@ -122,6 +122,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     }
 
     private fun replaceInode(g: Geometry, inode: Inode, replacementUri: Uri): ReplaceResult {
+        if (g.filesystemReadOnly) throw IOException("Cette image PFS est marquée en lecture seule ; écriture refusée")
         if (inode.size > MAX_EDIT_BYTES || inode.size <= 0) throw IOException("Fichier PFS hors limite de 4 Mio")
         if ((inode.flags and COMPRESSED_FLAG) != 0L) throw IOException("Fichier PFS compressé : remplacement refusé")
         val count = (inode.size + g.blockSize - 1) / g.blockSize

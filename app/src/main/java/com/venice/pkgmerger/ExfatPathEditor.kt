@@ -18,8 +18,10 @@ internal class ExfatPathEditor(
     private val partitionOffset: Long = 0L,
     private val partitionLength: Long? = null
 ) {
-    private val source = SafWritableSourceAdapter(context.applicationContext, sourceUri)
-    private val direct = ExfatInPlaceEditor(context.applicationContext, sourceUri)
+    private val app = context.applicationContext
+    private val sourceUri = sourceUri
+    private val source = SafWritableSourceAdapter(app, sourceUri)
+    private val direct = ExfatInPlaceEditor(app, sourceUri)
 
     fun replacePath(internalPath: String, replacementUri: Uri): ExfatInPlaceEditor.ReplaceResult {
         if (partitionOffset < 0L) throw IOException("Offset de partition exFAT invalide")
@@ -230,6 +232,376 @@ internal class ExfatPathEditor(
         // Clear backup first and main last, so a crash leaves the main VolumeDirty bit set.
         clearAt(state.backupOffset,state.backupDirtyBoot)
         clearAt(state.mainOffset,state.mainDirtyBoot)
+    }
+
+
+    data class AddResult(val path:String,val bytes:Int,val clusters:Int)
+
+    /**
+     * Ajoute un fichier dans un répertoire existant du volume sélectionné.
+     * L'allocation utilise un run contigu et NoFatChain ; aucun cluster existant
+     * n'est déplacé et aucune image temporaire n'est créée.
+     */
+    fun addPath(internalPath:String,replacementUri:Uri):AddResult {
+        if(partitionOffset<0L) throw IOException("Offset de partition exFAT invalide")
+        if(replacementUri==sourceUri) throw IOException("La source exFAT ne peut pas être son propre fichier à ajouter")
+        val normalized=internalPath.replace('\\','/')
+        val parts=normalized.split('/')
+        if(normalized.isBlank() || normalized.startsWith('/') ||
+            parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
+            throw IOException("Chemin interne exFAT invalide")
+        }
+        val name=parts.last()
+        if(name=="." || name==".." || name.endsWith(' ') || name.endsWith('.') ||
+            name.any { it.code<32 || it in "\"*/:<>?\\|" }) {
+            throw IOException("Nom de fichier interdit par les règles de nommage exFAT prises en charge")
+        }
+        val nameUnits=name.toCharArray()
+        if(nameUnits.isEmpty() || nameUnits.size>255) throw IOException("Nom exFAT trop long (255 unités UTF-16 maximum)")
+        val replacement=readAddSource(replacementUri)
+        val boot=source.readSourceRange(partitionOffset,512)
+        if(boot.size<512 || !boot.copyOfRange(3,11).contentEquals("EXFAT   ".toByteArray()) ||
+            boot[510]!=0x55.toByte() || boot[511]!=0xAA.toByte()) {
+            throw IOException("La source sélectionnée ne commence pas par un volume exFAT valide")
+        }
+        val sectorShift=boot[108].toInt() and 0xff
+        val clusterShift=boot[109].toInt() and 0xff
+        if(sectorShift !in 9..12 || clusterShift>25 ||
+            (boot[110].toInt() and 0xff)!=1 ||
+            !((boot[112].toInt() and 0xff)<=100 || (boot[112].toInt() and 0xff)==0xff)) {
+            throw IOException("Géométrie exFAT non prise en charge (TexFAT ou métadonnées réservées)")
+        }
+        val sectorSize=1L shl sectorShift
+        val clusterSize=sectorSize*(1L shl clusterShift)
+        if(clusterSize<=0L || clusterSize>MAX_DIRECTORY_BYTES) throw IOException("Taille de cluster exFAT non prise en charge")
+        val volumeLength=u64(boot,72)
+        val fatOffset=u32(boot,80)
+        val fatLength=u32(boot,84)
+        val heapOffset=u32(boot,88)
+        val clusterCount=u32(boot,92)
+        val rootCluster=u32(boot,96)
+        val sectorsPerCluster=1L shl clusterShift
+        val fatBytesLength=Math.multiplyExact(fatLength,sectorSize)
+        val fatEnd=Math.addExact(fatOffset,fatLength)
+        val heapEnd=Math.addExact(heapOffset,Math.multiplyExact(clusterCount,sectorsPerCluster))
+        val volumeBytes=Math.multiplyExact(volumeLength,sectorSize)
+        if(fatOffset<24L || fatLength==0L || clusterCount<=0L || clusterCount>Int.MAX_VALUE.toLong() ||
+            volumeLength<=0L || rootCluster<2L || rootCluster>=clusterCount+2L ||
+            fatBytesLength>MAX_FAT_BYTES || fatEnd>volumeLength || heapOffset<fatEnd ||
+            heapEnd>volumeLength || fatBytesLength<Math.multiplyExact(clusterCount+2L,4L) ||
+            volumeBytes<=0L || partitionOffset>source.sourceSize() ||
+            volumeBytes>source.sourceSize()-partitionOffset ||
+            (partitionLength!=null && (partitionLength<=0L || volumeBytes>partitionLength ||
+                partitionLength>source.sourceSize()-partitionOffset))) {
+            throw IOException("Géométrie FAT/cluster exFAT invalide ou trop volumineuse")
+        }
+        val fatPhysical=Math.addExact(partitionOffset,Math.multiplyExact(fatOffset,sectorSize))
+        val fat=source.readSourceRange(fatPhysical,fatBytesLength.toInt())
+        val volume=Volume(sectorSize,clusterSize,heapOffset,clusterCount,fat)
+        val rootDirectory=volume.readDirectory(rootCluster)
+        val rootClusters=volume.fileClusters(rootCluster,rootDirectory.size.toLong(),false).toHashSet()
+
+        val bitmapText=NativeEngine.parseExfatAllocationBitmap(rootDirectory,clusterCount.toInt())
+        if(!bitmapText.startsWith("OK:")) throw IOException(bitmapText.removePrefix("ERROR: ").ifBlank { bitmapText })
+        val bitmapInfo=JSONObject(bitmapText.removePrefix("OK:"))
+        val bitmapFirst=bitmapInfo.getLong("firstCluster")
+        val bitmapLength=bitmapInfo.getLong("dataLength")
+        if(bitmapLength!=(clusterCount+7L)/8L || bitmapFirst<2L || bitmapFirst>=clusterCount+2L) {
+            throw IOException("Métadonnées du bitmap d'allocation exFAT incohérentes")
+        }
+        val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
+        if(allocationBitmap.size.toLong()!=bitmapLength) throw IOException("Lecture incomplète du bitmap exFAT")
+        validateAllocationBitmap(allocationBitmap,clusterCount)
+        val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
+
+        var upcaseFirst=-1L
+        var upcaseLength=-1L
+        var upcaseChecksum=-1L
+        var rootOffset=0
+        while(rootOffset+ENTRY_SIZE<=rootDirectory.size) {
+            val kind=rootDirectory[rootOffset].toInt() and 0xff
+            if(kind==0) break
+            if(kind==0x82) {
+                if(upcaseFirst!=-1L) throw IOException("Plusieurs tables up-case exFAT actives")
+                upcaseChecksum=u32(rootDirectory,rootOffset+4)
+                upcaseFirst=u32(rootDirectory,rootOffset+20)
+                upcaseLength=u64(rootDirectory,rootOffset+24)
+            }
+            rootOffset+=ENTRY_SIZE
+        }
+        if(upcaseFirst<2L || upcaseFirst>=clusterCount+2L || upcaseLength<=0L ||
+            upcaseLength>MAX_UPCASE_BYTES || upcaseLength>Int.MAX_VALUE) {
+            throw IOException("Table up-case exFAT absente ou trop volumineuse")
+        }
+        val upcaseBytes=volume.readDirectory(upcaseFirst,upcaseLength,false)
+        if(upcaseBytes.size.toLong()!=upcaseLength) throw IOException("Lecture incomplète de la table up-case exFAT")
+        val upcase=decodeUpcaseTable(upcaseBytes,upcaseChecksum)
+        val upcaseClusters=volume.fileClusters(upcaseFirst,upcaseLength,false).toHashSet()
+        val systemClusters=HashSet<Long>().apply {
+            addAll(rootClusters); addAll(bitmapClusters); addAll(upcaseClusters)
+        }
+        if(systemClusters.size!=rootClusters.size+bitmapClusters.size+upcaseClusters.size) {
+            throw IOException("Les flux de métadonnées exFAT partagent des clusters")
+        }
+        ensureClustersAllocated(allocationBitmap,systemClusters)
+
+        var directoryFirst=rootCluster
+        var directoryNoFatChain=false
+        var directory=rootDirectory
+        for(index in 0 until parts.lastIndex) {
+            val item=findEntry(directory,parts[index]) ?: throw IOException("Dossier parent exFAT introuvable : "+parts[index])
+            if((item.optInt("attributes") and 0x10)==0) throw IOException("Un composant du chemin n'est pas un dossier")
+            directoryFirst=item.getLong("firstCluster")
+            val length=item.getLong("dataLength")
+            directoryNoFatChain=item.optBoolean("noFatChain")
+            if(directoryFirst<2L || length<=0L) throw IOException("Dossier parent exFAT invalide")
+            directory=volume.readDirectory(directoryFirst,length,directoryNoFatChain)
+        }
+        val targetKey=exfatNameKey(name,upcase)
+        val parsedDirectory=NativeEngine.parseExfatDirectory(directory)
+        if(!parsedDirectory.startsWith("OK:")) throw IOException(parsedDirectory.removePrefix("ERROR: ").ifBlank { parsedDirectory })
+        val existing=JSONObject(parsedDirectory.removePrefix("OK:")).getJSONArray("entries")
+        for(i in 0 until existing.length()) {
+            val existingName=existing.getJSONObject(i).optString("name")
+            if(existingName.isNotBlank() && exfatNameKey(existingName,upcase)==targetKey) {
+                throw IOException("Une entrée portant ce nom existe déjà dans le répertoire exFAT")
+            }
+        }
+
+        val parentClusters=volume.fileClusters(directoryFirst,directory.size.toLong(),directoryNoFatChain).toHashSet()
+        ensureClustersAllocated(allocationBitmap,parentClusters)
+        if(directoryFirst!=rootCluster && parentClusters.any { it in systemClusters }) {
+            throw IOException("Le répertoire parent chevauche les métadonnées système exFAT")
+        }
+        val neededClusters=try { Math.addExact(replacement.size.toLong(),clusterSize-1L)/clusterSize }
+            catch(_:ArithmeticException) { throw IOException("Nombre de clusters nécessaires débordant") }
+        if(neededClusters<=0L || neededClusters>clusterCount || neededClusters>MAX_ADD_CLUSTERS) {
+            throw IOException("Nombre de clusters requis non pris en charge")
+        }
+        val allocatedBytes=Math.multiplyExact(neededClusters,clusterSize)
+        val filenameEntries=(nameUnits.size+14)/15
+        val secondaryCount=1+filenameEntries
+        val entrySetLength=(secondaryCount+1)*ENTRY_SIZE
+        val bitmapByteStart=((0L)/8L)
+        if(allocatedBytes>Int.MAX_VALUE || allocatedBytes+entrySetLength.toLong()+((neededClusters+7L)/8L)>MAX_TRANSACTION_BYTES) {
+            throw IOException("Fichier trop volumineux pour une transaction exFAT directe de 32 Mio")
+        }
+
+        var freeStart=-1L
+        var freeRun=0L
+        for(bit in 0 until clusterCount.toInt()) {
+            val free=(allocationBitmap[bit/8].toInt() and (1 shl (bit%8)))==0
+            if(free) {
+                if(freeRun==0L) freeStart=bit.toLong()
+                freeRun++
+                if(freeRun==neededClusters) break
+            } else {
+                freeRun=0L
+                freeStart=-1L
+            }
+        }
+        if(freeRun<neededClusters || freeStart<0L) throw IOException("Aucun espace contigu libre suffisant dans le volume exFAT")
+        val firstCluster=freeStart+2L
+        val allocatedClusters=(0 until neededClusters.toInt()).map { firstCluster+it.toLong() }.toHashSet()
+        if(allocatedClusters.any { it in systemClusters || it in parentClusters }) {
+            throw IOException("L'allocation exFAT proposée chevauche des métadonnées ou le répertoire parent")
+        }
+        assertNoOtherClusterReferences(rootDirectory,rootCluster,"\u0000",allocatedClusters,volume)
+
+        // Reuse only inactive directory slots or the unused tail after the first end marker.
+        val totalSlots=directory.size/ENTRY_SIZE
+        val neededSlots=secondaryCount+1
+        var slotStart=-1
+        var inactiveRun=0
+        for(slot in 0 until totalSlots) {
+            val kind=directory[slot*ENTRY_SIZE].toInt() and 0xff
+            if(kind==0) {
+                if(totalSlots-slot>=neededSlots) { slotStart=slot; break }
+                inactiveRun=0
+            } else if((kind and 0x80)==0) {
+                inactiveRun++
+                if(inactiveRun>=neededSlots) { slotStart=slot-neededSlots+1; break }
+            } else {
+                inactiveRun=0
+            }
+        }
+        if(slotStart<0) throw IOException("Le répertoire exFAT ne contient pas assez d'entrées libres contiguës ; agrandissement du répertoire non pris en charge")
+        val directoryEntryOffset=slotStart*ENTRY_SIZE
+        val entrySet=ByteArray(entrySetLength)
+        entrySet[0]=0x85.toByte()
+        entrySet[1]=secondaryCount.toByte()
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(4,0x20.toShort())
+        for(at in listOf(8,12,16)) ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(at,0x21.toShort())
+        val streamAt=ENTRY_SIZE
+        entrySet[streamAt]=0xC0.toByte()
+        entrySet[streamAt+1]=0x03
+        entrySet[streamAt+3]=nameUnits.size.toByte()
+        val nameHash=exfatNameHash(nameUnits,upcase)
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(streamAt+4,nameHash.toShort())
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putLong(streamAt+8,replacement.size.toLong())
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putInt(streamAt+20,firstCluster.toInt())
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putLong(streamAt+24,replacement.size.toLong())
+        for(index in 0 until filenameEntries) {
+            val at=(2+index)*ENTRY_SIZE
+            entrySet[at]=0xC1.toByte()
+            for(unit in 0 until 15) {
+                val nameIndex=index*15+unit
+                if(nameIndex<nameUnits.size) {
+                    val value=nameUnits[nameIndex].code
+                    entrySet[at+2+unit*2]=(value and 0xff).toByte()
+                    entrySet[at+3+unit*2]=((value ushr 8) and 0xff).toByte()
+                }
+            }
+        }
+        val setChecksum=exfatEntrySetChecksum(entrySet)
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(2,setChecksum.toShort())
+
+        val paddedData=ByteArray(allocatedBytes.toInt())
+        replacement.copyInto(paddedData)
+        val dataSegments=volume.mapRange(firstCluster,allocatedBytes,true,0L,allocatedBytes)
+        val patches=ArrayList<SourceRangePatch>()
+        var dataCovered=0
+        for(segment in dataSegments) {
+            if(segment.logicalOffset!=dataCovered || segment.length<=0 ||
+                segment.logicalOffset>paddedData.size-segment.length) throw IOException("Cartographie des nouveaux clusters exFAT incohérente")
+            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
+            val replacementPart=paddedData.copyOfRange(segment.logicalOffset,segment.logicalOffset+segment.length)
+            patches+=SourceRangePatch(segment.sourceOffset,expected,replacementPart)
+            dataCovered+=segment.length
+        }
+        if(dataCovered!=paddedData.size) throw IOException("Cartographie des données exFAT incomplète")
+
+        val directorySegments=volume.mapRange(directoryFirst,directory.size.toLong(),directoryNoFatChain,
+            directoryEntryOffset.toLong(),entrySetLength.toLong())
+        var directoryCovered=0
+        for(segment in directorySegments) {
+            val relative=segment.logicalOffset-directoryEntryOffset
+            if(relative!=directoryCovered || segment.length<=0 || relative<0 ||
+                relative>entrySet.size-segment.length) throw IOException("Cartographie du répertoire exFAT incohérente")
+            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
+            val cached=directory.copyOfRange(segment.logicalOffset,segment.logicalOffset+segment.length)
+            if(!expected.contentEquals(cached)) throw IOException("Le répertoire exFAT a changé depuis son inspection")
+            patches+=SourceRangePatch(segment.sourceOffset,expected,
+                entrySet.copyOfRange(relative,relative+segment.length))
+            directoryCovered+=segment.length
+        }
+        if(directoryCovered!=entrySetLength) throw IOException("Écriture de l'entry-set exFAT incomplète")
+
+        val updatedBitmap=allocationBitmap.copyOf()
+        for(cluster in allocatedClusters) {
+            val bit=(cluster-2L).toInt()
+            updatedBitmap[bit/8]=(updatedBitmap[bit/8].toInt() or (1 shl (bit%8))).toByte()
+        }
+        val firstBitmapByte=(freeStart/8L).toInt()
+        val lastBitmapByte=((freeStart+neededClusters-1L)/8L).toInt()
+        val bitmapReplacement=updatedBitmap.copyOfRange(firstBitmapByte,lastBitmapByte+1)
+        val bitmapSegments=volume.mapRange(bitmapFirst,bitmapLength,false,firstBitmapByte.toLong(),bitmapReplacement.size.toLong())
+        var bitmapCovered=0
+        for(segment in bitmapSegments) {
+            val relative=segment.logicalOffset-firstBitmapByte
+            if(relative!=bitmapCovered || segment.length<=0 || relative<0 ||
+                relative>bitmapReplacement.size-segment.length) throw IOException("Cartographie du bitmap exFAT incohérente")
+            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
+            val cached=allocationBitmap.copyOfRange(segment.logicalOffset,segment.logicalOffset+segment.length)
+            if(!expected.contentEquals(cached)) throw IOException("Le bitmap exFAT a changé depuis son inspection")
+            patches+=SourceRangePatch(segment.sourceOffset,expected,
+                bitmapReplacement.copyOfRange(relative,relative+segment.length))
+            bitmapCovered+=segment.length
+        }
+        if(bitmapCovered!=bitmapReplacement.size) throw IOException("Mise à jour du bitmap exFAT incomplète")
+        val transactionBytes=patches.sumOf { it.replacement.size.toLong() }
+        if(transactionBytes>MAX_TRANSACTION_BYTES) throw IOException("Transaction exFAT supérieure à 32 Mio")
+
+        var allocatedCount=0L
+        for(index in updatedBitmap.indices) {
+            var value=updatedBitmap[index].toInt() and 0xff
+            val remaining=clusterCount-index.toLong()*8L
+            if(remaining<8L) value=value and ((1 shl remaining.toInt())-1)
+            allocatedCount+=Integer.bitCount(value).toLong()
+        }
+        val newPercent=((allocatedCount*100L+clusterCount/2L)/clusterCount).toInt().coerceIn(0,100)
+        val dirtyState=markVolumeDirty(boot,sectorSize)
+        try {
+            source.writeSourceSegments(patches)
+        } catch(failure:Exception) {
+            if(!failure.message.orEmpty().contains("restauration impossible",ignoreCase=true)) {
+                runCatching { clearVolumeDirty(dirtyState,null) }.onFailure { failure.addSuppressed(it) }
+            }
+            throw IOException("Échec de l'ajout direct exFAT.",failure)
+        }
+        try { clearVolumeDirty(dirtyState,newPercent) }
+        catch(failure:Exception) {
+            throw IOException("Fichier ajouté, mais le volume exFAT reste marqué comme modifié ; une vérification est nécessaire.",failure)
+        }
+        return AddResult(internalPath,replacement.size,allocatedClusters.size)
+    }
+
+    private fun readAddSource(uri:Uri):ByteArray {
+        val input=app.contentResolver.openInputStream(uri) ?: throw IOException("Fichier à ajouter inaccessible")
+        input.use { stream ->
+            val output=java.io.ByteArrayOutputStream()
+            val buffer=ByteArray(32*1024)
+            while(true) {
+                val count=stream.read(buffer)
+                if(count<0) break
+                if(output.size()+count>MAX_ADD_FILE_BYTES) throw IOException("Fichier supérieur à 32 Mio : ajout refusé")
+                output.write(buffer,0,count)
+            }
+            if(output.size()==0) throw IOException("Le fichier à ajouter est vide")
+            return output.toByteArray()
+        }
+    }
+
+    private fun decodeUpcaseTable(bytes:ByteArray,expectedChecksum:Long):IntArray {
+        var checksum=0
+        for(byte in bytes) checksum=Integer.rotateRight(checksum,1)+(byte.toInt() and 0xff)
+        if((checksum.toLong() and 0xffffffffL)!=expectedChecksum) throw IOException("Checksum de la table up-case exFAT invalide")
+        val mapping=IntArray(65536)
+        var position=0
+        var codePoint=0
+        while(position+2<=bytes.size && codePoint<65536) {
+            val value=u16(bytes,position)
+            position+=2
+            if(value==0xffff) {
+                if(position+2>bytes.size) throw IOException("Table up-case exFAT tronquée")
+                val run=u16(bytes,position)
+                position+=2
+                if(run<=0 || run>65536-codePoint) throw IOException("Compression de la table up-case exFAT invalide")
+                for(index in 0 until run) mapping[codePoint+index]=codePoint+index
+                codePoint+=run
+            } else {
+                mapping[codePoint]=value
+                codePoint++
+            }
+        }
+        if(codePoint!=65536 || position!=bytes.size) throw IOException("Table up-case exFAT incomplète ou contenant des données superflues")
+        return mapping
+    }
+
+    private fun exfatNameKey(name:String,upcase:IntArray):String = buildString(name.length) {
+        for(character in name) append(upcase[character.code].toChar())
+    }
+
+    private fun exfatNameHash(units:CharArray,upcase:IntArray):Int {
+        var hash=0
+        for(character in units) {
+            val value=upcase[character.code]
+            hash=((hash ushr 1) or (hash shl 15)) and 0xffff
+            hash=(hash+(value and 0xff)) and 0xffff
+            hash=((hash ushr 1) or (hash shl 15)) and 0xffff
+            hash=(hash+((value ushr 8) and 0xff)) and 0xffff
+        }
+        return hash
+    }
+
+    private fun exfatEntrySetChecksum(bytes:ByteArray):Int {
+        var checksum=0
+        for(index in bytes.indices) {
+            if(index==2 || index==3) continue
+            checksum=((checksum ushr 1) or (checksum shl 15)) and 0xffff
+            checksum=(checksum+(bytes[index].toInt() and 0xff)) and 0xffff
+        }
+        return checksum
     }
 
     fun deletePath(internalPath:String):DeleteResult {
@@ -738,6 +1110,10 @@ internal class ExfatPathEditor(
     private companion object {
         const val ENTRY_SIZE = 32
         const val MAX_DELETE_CLUSTERS = 100_000
+        const val MAX_ADD_CLUSTERS = 100_000L
+        const val MAX_ADD_FILE_BYTES = 32 * 1024 * 1024
+        const val MAX_UPCASE_BYTES = 4L * 1024 * 1024
+        const val MAX_TRANSACTION_BYTES = 32L * 1024 * 1024
         const val MAX_FAT_BYTES = 64L * 1024 * 1024
         const val MAX_DIRECTORY_BYTES = 32L * 1024 * 1024
     }

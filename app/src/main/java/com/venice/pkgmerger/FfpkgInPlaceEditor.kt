@@ -158,6 +158,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(!fullRecordPlan.startsWith("OK:")) throw IOException(fullRecordPlan.removePrefix("ERROR: ").ifBlank { fullRecordPlan })
         val fullSegments=JSONObject(fullRecordPlan.removePrefix("OK:")).getJSONArray("segments")
         val currentRecord=ByteArray(recordLength)
+        val recordGuardPatches=ArrayList<SourceRangePatch>()
         var recordCovered=0L
         for(i in 0 until fullSegments.length()) {
             val segment=fullSegments.getJSONObject(i)
@@ -171,6 +172,14 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             val bytes=source.readSourceRange(offset,length.toInt())
             if(bytes.size.toLong()!=length) throw IOException("Lecture incomplète de l'entrée UFS2")
             bytes.copyInto(currentRecord,logicalOffset.toInt())
+            val guardLogicalStart=maxOf(4L,logicalOffset)
+            val guardLogicalEnd=logicalOffset+length
+            if(guardLogicalStart<guardLogicalEnd) {
+                val localStart=(guardLogicalStart-logicalOffset).toInt()
+                val guardBytes=bytes.copyOfRange(localStart,length.toInt())
+                val guardOffset=Math.addExact(offset,localStart.toLong())
+                recordGuardPatches+=SourceRangePatch(guardOffset,guardBytes,guardBytes.copyOf())
+            }
             recordCovered+=length
         }
         if(recordCovered!=recordLength.toLong() ||
@@ -215,6 +224,16 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         }
         val replacementLinkCount=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((linkCount-1).toShort()).array()
         patches+=SourceRangePatch(inodeOffset+2L,expectedLinkCount,replacementLinkCount)
+        val parentInodeOffsetResult=NativeEngine.ufs2InodeOffset(sb,0L,sbOffset,parentNumber)
+        if(!parentInodeOffsetResult.startsWith("OK:")) throw IOException(parentInodeOffsetResult.removePrefix("ERROR: ").ifBlank { parentInodeOffsetResult })
+        val parentInodeOffset=parentInodeOffsetResult.removePrefix("OK:").toLongOrNull()
+            ?: throw IOException("Offset de l'inode parent UFS2 invalide")
+        // Guard all metadata used to resolve the path, except the exact fields being changed.
+        patches+=recordGuardPatches
+        patches+=SourceRangePatch(sbOffset,sb,sb.copyOf())
+        patches+=SourceRangePatch(parentInodeOffset,parentBytes,parentBytes.copyOf())
+        patches+=SourceRangePatch(inodeOffset,targetBytes.copyOfRange(0,2),targetBytes.copyOfRange(0,2))
+        patches+=SourceRangePatch(inodeOffset+4L,targetBytes.copyOfRange(4,INODE_SIZE),targetBytes.copyOfRange(4,INODE_SIZE))
         source.writeSourceSegments(patches)
         return DeleteResult(parentNumber,targetInode,recordOffset,6,false)
     }

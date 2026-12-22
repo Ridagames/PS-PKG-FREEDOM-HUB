@@ -307,6 +307,9 @@ internal class ExfatPathEditor(
             val targetLength=item.getLong("dataLength")
             val targetNoFatChain=item.optBoolean("noFatChain")
             val targetClusters=if(targetLength>0L) volume.fileClusters(targetFirst,targetLength,targetNoFatChain) else emptyList()
+            if(targetClusters.size>MAX_DELETE_CLUSTERS) {
+                throw IOException("Suppression exFAT trop volumineuse pour la transaction sécurisée actuelle")
+            }
             ensureClustersAllocated(allocationBitmap,targetClusters)
             val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
             val parentClusters=volume.fileClusters(directoryFirst,directory.size.toLong(),directoryNoFatChain).toHashSet()
@@ -720,6 +723,7 @@ internal class ExfatPathEditor(
 
     private companion object {
         const val ENTRY_SIZE = 32
+        const val MAX_DELETE_CLUSTERS = 100_000
         const val MAX_FAT_BYTES = 64L * 1024 * 1024
         const val MAX_DIRECTORY_BYTES = 32L * 1024 * 1024
     }

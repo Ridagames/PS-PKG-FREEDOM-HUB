@@ -511,6 +511,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         const val MAX_TABLE_BYTES = 32 * 1024 * 1024
         const val MAX_DELETE_TABLE_BYTES = 32 * 1024 * 1024 - PKG_HEADER_SIZE
         const val MAX_TRANSACTION_BYTES = 32 * 1024 * 1024
+        const val MAX_ADD_SCAN_BYTES = 256L * 1024L * 1024L
         const val MAX_ENTRY_COUNT = 1_000_000
         const val MAX_WRITE_BYTES = 32 * 1024 * 1024
     }

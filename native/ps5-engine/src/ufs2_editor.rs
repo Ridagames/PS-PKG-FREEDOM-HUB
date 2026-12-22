@@ -209,7 +209,7 @@ impl Ufs2Superblock {
             let index=(logical/self.block_size as u64) as usize;
             let within=logical%self.block_size as u64;
             let fragment=inode.direct_fragments[index];
-            if fragment==0||fragment>=self.filesystem_fragments{return Err(Ufs2Error::InvalidInode)}
+            if fragment==0||fragment.checked_add(self.fragments_per_block as u64).filter(|end|*end<=self.filesystem_fragments).is_none(){return Err(Ufs2Error::InvalidInode)}
             let chunk=(self.block_size as u64-within).min(end-logical);
             let source_offset=self.image_offset.checked_add(fragment.checked_mul(self.fragment_size as u64).ok_or(Ufs2Error::OffsetOverflow)?)
                 .and_then(|v|v.checked_add(within)).ok_or(Ufs2Error::OffsetOverflow)?;

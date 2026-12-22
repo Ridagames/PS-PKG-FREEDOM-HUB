@@ -71,12 +71,16 @@ impl Ufs2Superblock {
 
         if !(4096..=65536).contains(&block_size) ||
             !(512..=8192).contains(&fragment_size) ||
+            !block_size.is_power_of_two() || !fragment_size.is_power_of_two() ||
             block_size % fragment_size != 0 ||
             fragments_per_block != block_size / fragment_size ||
             cylinder_groups == 0 || inodes_per_group == 0 ||
             fragments_per_group == 0 || filesystem_fragments == 0 {
             return Err(Ufs2Error::InvalidGeometry);
         }
+        filesystem_fragments.checked_mul(fragment_size as u64)
+            .and_then(|bytes| image_offset.checked_add(bytes))
+            .ok_or(Ufs2Error::OffsetOverflow)?;
         Ok(Self {
             image_offset, superblock_offset, block_size, fragment_size,
             fragments_per_block, inode_start_fragment: u32at(16), inode_size, inodes_per_group,

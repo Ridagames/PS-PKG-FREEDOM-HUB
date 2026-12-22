@@ -109,7 +109,7 @@ pub struct ExfatAllocationBitmap {
 }
 impl ExfatAllocationBitmap {
  pub fn parse(cluster_count:u32,bytes:&[u8])->Result<Self,VolumeError>{
-  if cluster_count==0{return Err(VolumeError::InvalidGeometry)}
+  if cluster_count==0||cluster_count>0xFFFF_FFF5{return Err(VolumeError::InvalidGeometry)}
   let required_u64=(cluster_count as u64+7)/8;
   let required=usize::try_from(required_u64).map_err(|_|VolumeError::ArithmeticOverflow)?;
   if bytes.len()<required{return Err(VolumeError::InvalidAllocationBitmap)}
@@ -183,6 +183,9 @@ impl ExfatAllocationBitmap {
  }
  #[test]fn rejects_truncated_exfat_allocation_bitmap(){
   assert_eq!(ExfatAllocationBitmap::parse(16,&[0]),Err(VolumeError::InvalidAllocationBitmap));
+ }
+ #[test]fn rejects_impossible_exfat_bitmap_cluster_count(){
+  assert_eq!(ExfatAllocationBitmap::parse(u32::MAX,&[]),Err(VolumeError::InvalidGeometry));
  }
  #[test]fn parses_geometry_and_maps_contiguous_file(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();assert_eq!(v.cluster_size,2048);let c=v.file_clusters(2,3000,true,&[]).unwrap();assert_eq!(c,vec![2,3]);let r=v.map_file_range(&c,3000,1900,300).unwrap();assert_eq!(r.len(),2);assert_eq!(r[0].length,148);assert_eq!(r[1].length,152);}
  #[test]fn resolves_fat_chain(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();let mut fat=vec![0u8;(v.cluster_count as usize+2)*4];fat[8..12].copy_from_slice(&9u32.to_le_bytes());fat[36..40].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());assert_eq!(v.file_clusters(2,3000,false,&fat).unwrap(),vec![2,9]);}

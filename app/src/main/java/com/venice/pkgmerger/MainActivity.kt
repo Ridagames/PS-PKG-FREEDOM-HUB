@@ -851,7 +851,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC" else (prefs.getString("theme", "CLASSIC") ?: "CLASSIC")
             ui.post {
                 showRestartPrompt(
-                    onLater = { startActivity(Intent(this, PkgInspectorActivity::class.java)) },
+                    onLater = {
+                        prefs.edit().remove("reopen_pkg_inspector_after_restart").apply()
+                        startActivity(Intent(this, PkgInspectorActivity::class.java))
+                    },
                     reopenConverter = false
                 )
                 intent.removeExtra("open_inspector_language_restart")

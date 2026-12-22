@@ -575,13 +575,15 @@ class PkgInspectorActivity : Activity() {
         val p=themeColors()
         HubSharedMenu.showLanguagePicker(this,p.card,p.border,p.third,currentLang) { selected ->
             if(selected!=currentLang) {
-                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).putBoolean("reopen_pkg_inspector_after_restart",true).apply()
+                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).apply()
                 currentLang=selected
-                val intent=Intent(this,MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra("open_inspector_language_restart",true)
-                }
-                startActivity(intent)
+                showStyledChoices(
+                    menuText("LANGUE MODIFIÉE","LANGUAGE CHANGED","IDIOMA CAMBIADO","IDIOMA ALTERADO","SPRACHE GEÄNDERT"),
+                    listOf(
+                        menuText("REDÉMARRER L'INSPECTOR","RESTART INSPECTOR","REINICIAR INSPECTOR","REINICIAR INSPECTOR","INSPECTOR NEU STARTEN"),
+                        menuText("PLUS TARD","LATER","MÁS TARDE","MAIS TARDE","SPÄTER")
+                    )
+                ) { choice -> if(choice==0) recreate() }
             }
         }
     }

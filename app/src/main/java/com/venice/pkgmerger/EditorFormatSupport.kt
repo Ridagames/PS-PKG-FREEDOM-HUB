@@ -30,7 +30,7 @@ internal object EditorFormatSupport {
                 Capability(Operation.INSPECT, true, "Image UFS2 brute ; superbloc recherché aux offsets standards"),
                 Capability(Operation.REPLACE, true, "Par inode connu, blocs directs uniquement, taille identique, 4 Mio maximum"),
                 Capability(Operation.ADD, false, "Allocation UFS2 et groupes de cylindres non implémentés"),
-                Capability(Operation.DELETE, false, "Allocation UFS2 et groupes de cylindres non implémentés")
+                Capability(Operation.DELETE, true, "Fichiers réguliers : entrée retirée du répertoire et compteur de liens décrémenté ; inode et blocs non libérés, dossiers refusés")
             )
             "ffpfs" -> listOf(
                 Capability(Operation.INSPECT, true, "Image PFS brute à l'offset 0 ; superbloc, inodes 32 bits et entrées de répertoire"),

@@ -27,7 +27,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val integrityDigestsUpdated: Boolean
     )
 
-    fun replaceExistingEntry(entryId: Int, replacementUri: Uri): ReplaceResult {
+    fun replaceExistingEntry(entryId: Int, replacementUri: Uri, allowIntegrityInvalidation: Boolean = false): ReplaceResult {
         val sourceSize = source.sourceSize()
         if (sourceSize < PKG_HEADER_SIZE) throw IOException("PKG incomplet")
 
@@ -51,6 +51,9 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         )
         if (!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
         val patch = JSONObject(plan.removePrefix("OK:"))
+        if (!allowIntegrityInvalidation) {
+            throw IOException("Attention : ce remplacement invalide les empreintes PKG et la signature. Confirme explicitement cette opération pour continuer.")
+        }
         val offset = patch.getLong("offset")
         val length = patch.getLong("length")
         if (length != replacement.size.toLong() || length > MAX_WRITE_BYTES) {

@@ -14,6 +14,7 @@ import java.nio.ByteOrder
  */
 internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
     private val app = context.applicationContext
+    private val sourceUri = sourceUri
     private val source = SafWritableSourceAdapter(app, sourceUri)
 
     data class ReplaceResult(val length: Int, val segmentCount: Int)
@@ -127,6 +128,7 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
     }
 
     private fun readReplacement(uri: Uri): ByteArray {
+        if (uri == sourceUri) throw IOException("L'image sélectionnée ne peut pas servir de fichier de remplacement")
         val input = app.contentResolver.openInputStream(uri)
             ?: throw IOException("Fichier de remplacement inaccessible")
         input.use { stream ->

@@ -71,7 +71,7 @@ internal class OtherFormatInspector(context: Context, sourceUri: Uri) {
             catch (_: ArithmeticException) { throw IOException("Taille du volume exFAT débordante") }
         if (volumeLength <= 0L || clusterCount <= 0L || rootCluster < 2L ||
             rootCluster >= clusterCount + 2L || fatOffset == 0L || fatLength == 0L ||
-            fatEnd > volumeLength || heapEnd > volumeLength ||
+            fatEnd > volumeLength || heapOffset < fatEnd || heapEnd > volumeLength ||
             fatBytes < Math.multiplyExact(clusterCount + 2L, 4L) ||
             volumeBytes > size || volumeBytes <= 0L) {
             throw IOException("Géométrie ou limites du volume exFAT invalides")

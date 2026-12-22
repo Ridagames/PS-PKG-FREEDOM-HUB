@@ -168,8 +168,20 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(covered!=4L) throw IOException("Cartographie de l'entrée UFS2 incomplète")
         val foundInode=ByteBuffer.wrap(currentEntryBytes).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFF_FFFFL
         if(foundInode!=targetInode) throw IOException("L'entrée UFS2 a changé depuis son inspection")
+        val linkCount=ByteBuffer.wrap(targetBytes).order(ByteOrder.LITTLE_ENDIAN).getShort(2).toInt() and 0xFFFF
+        if(linkCount<=0) throw IOException("Nombre de liens UFS2 invalide")
+        val inodeOffsetResult=NativeEngine.ufs2InodeOffset(sb,0L,sbOffset,targetInode)
+        if(!inodeOffsetResult.startsWith("OK:")) throw IOException(inodeOffsetResult.removePrefix("ERROR: ").ifBlank { inodeOffsetResult })
+        val inodeOffset=inodeOffsetResult.removePrefix("OK:").toLongOrNull()
+            ?: throw IOException("Offset d'inode UFS2 invalide")
+        val expectedLinkCount=source.readSourceRange(inodeOffset+2L,2)
+        if(!expectedLinkCount.contentEquals(targetBytes.copyOfRange(2,4))) {
+            throw IOException("L'inode UFS2 a changé depuis son inspection")
+        }
+        val replacementLinkCount=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((linkCount-1).toShort()).array()
+        patches+=SourceRangePatch(inodeOffset+2L,expectedLinkCount,replacementLinkCount)
         source.writeSourceSegments(patches)
-        return DeleteResult(parentNumber,targetInode,recordOffset,4,false)
+        return DeleteResult(parentNumber,targetInode,recordOffset,6,false)
     }
 
     fun replaceInode(inodeNumber: Long, replacementUri: Uri): ReplaceResult {

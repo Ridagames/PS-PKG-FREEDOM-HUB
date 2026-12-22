@@ -143,7 +143,7 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
     private companion object {
         const val ENTRY_SIZE = 32
         const val BOOT_SECTOR_SIZE = 512
-        const val MAX_EDIT_BYTES = 4 * 1024 * 1024
+        const val MAX_EDIT_BYTES = 32 * 1024 * 1024
         const val MAX_FAT_BYTES = 64 * 1024 * 1024
     }
 }

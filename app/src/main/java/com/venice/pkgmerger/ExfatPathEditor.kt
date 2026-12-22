@@ -43,7 +43,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         val fatEnd = Math.addExact(fatOffset, fatLength)
         val heapEnd = Math.addExact(heapOffset, Math.multiplyExact(clusterCount, sectorsPerCluster))
         val volumeBytes = Math.multiplyExact(volumeLength, sectorSize)
-        if (fatOffset == 0L || fatLength == 0L || clusterCount <= 0L || volumeLength <= 0L ||
+        if (fatOffset < 24L || fatLength == 0L || clusterCount <= 0L || volumeLength <= 0L ||
             rootCluster < 2 || rootCluster >= clusterCount + 2 || fatBytesLength > MAX_FAT_BYTES ||
             fatEnd > volumeLength || heapOffset < fatEnd || heapEnd > volumeLength ||
             fatBytesLength < Math.multiplyExact(clusterCount + 2, 4L) ||

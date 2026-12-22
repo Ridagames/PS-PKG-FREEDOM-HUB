@@ -120,7 +120,7 @@ impl PfsDirent {
             let u32at=|o:usize|u32::from_le_bytes(bytes[o..o+4].try_into().unwrap());
             let inode=u32at(offset);let kind=u32at(offset+4);let name_len=u32at(offset+8) as usize;let record_size=u32at(offset+12);
             let min_size=16usize.checked_add(name_len).and_then(|v|v.checked_add(1)).ok_or(PfsDirectoryError::InvalidRecordSize)?;
-            if record_size as usize<min_size||record_size%8!=0||record_size as usize>bytes.len()-offset{return Err(PfsDirectoryError::InvalidRecordSize)}
+            if (record_size as usize)<min_size||record_size%8!=0||record_size as usize>bytes.len()-offset{return Err(PfsDirectoryError::InvalidRecordSize)}
             if inode as u64>=inode_count{return Err(PfsDirectoryError::InodeOutOfRange(inode))}
             if !matches!(kind,2|3|4|5){return Err(PfsDirectoryError::UnsupportedType(kind))}
             let name_bytes=&bytes[offset+16..offset+16+name_len];

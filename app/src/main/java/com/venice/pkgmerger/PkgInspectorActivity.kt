@@ -235,7 +235,7 @@ class PkgInspectorActivity : Activity() {
             "Aucun élément à afficher" to listOf("Nothing to display","Nada que mostrar","Nada para mostrar","Nichts anzuzeigen"),
             "Informations du package copiées." to listOf("Package information copied.","Información del paquete copiada.","Informações do pacote copiadas.","Paketinformationen kopiert."),
             "Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS." to listOf("Unsupported format. Supported: PKG, EXFAT, FFPKG and FFPFS.","Formato no compatible. Admitidos: PKG, EXFAT, FFPKG y FFPFS.","Formato não suportado. Aceites: PKG, EXFAT, FFPKG e FFPFS.","Nicht unterstütztes Format. Unterstützt: PKG, EXFAT, FFPKG und FFPFS."),
-            "Sélectionne d'abord un package." to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus."),
+            localizedInspectorText("Sélectionne d'abord un package.") to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus."),
             "Ce fichier est vide." to listOf("This file is empty.","Este archivo está vacío.","Este ficheiro está vazio.","Diese Datei ist leer."),
             "Aperçu impossible." to listOf("Preview unavailable.","Vista previa no disponible.","Pré-visualização indisponível.","Vorschau nicht verfügbar."),
             "Rapport exporté." to listOf("Report exported.","Informe exportado.","Relatório exportado.","Bericht exportiert."),
@@ -280,7 +280,14 @@ class PkgInspectorActivity : Activity() {
             "Aucun pack de trophées décodable dans ce package." to listOf("No decodable trophy pack found in this package.","No se encontró un paquete de trofeos descodificable.","Não foi encontrado pacote de troféus descodificável.","Kein dekodierbares Trophäenpaket gefunden."),
             "Aucun trophée défini dans ce package." to listOf("No trophies defined in this package.","No hay trofeos definidos en este paquete.","Não existem troféus definidos neste pacote.","Keine Trophäen in diesem Paket definiert."),
             "Les données Activities UDS n’ont pas pu être décodées." to listOf("UDS Activities data could not be decoded.","No se pudieron descodificar los datos UDS Activities.","Não foi possível descodificar os dados UDS Activities.","UDS-Aktivitätsdaten konnten nicht dekodiert werden."),
-            "Aperçu limité : le fichier dépasse 1 Mio." to listOf("Preview limited: file exceeds 1 MiB.","Vista previa limitada: el archivo supera 1 MiB.","Pré-visualização limitada: o ficheiro excede 1 MiB.","Vorschau begrenzt: Datei ist größer als 1 MiB.")
+            "Aperçu limité : le fichier dépasse 1 Mio." to listOf("Preview limited: file exceeds 1 MiB.","Vista previa limitada: el archivo supera 1 MiB.","Pré-visualização limitada: o ficheiro excede 1 MiB.","Vorschau begrenzt: Datei ist größer als 1 MiB."),
+            "Paramètres du jeu" to listOf("Game settings","Ajustes del juego","Definições do jogo","Spieleinstellungen"),
+            "Lecture " to listOf("Reading ","Lectura ","Leitura ","Lesevorgang "),
+            "Fichier extrait : " to listOf("File extracted: ","Archivo extraído: ","Ficheiro extraído: ","Datei extrahiert: "),
+            "Extraction incomplète : " to listOf("Incomplete extraction: ","Extracción incompleta: ","Extração incompleta: ","Unvollständige Extraktion: "),
+            "Aucun fichier " to listOf("No ","Ningún archivo ","Nenhum ficheiro ","Keine Datei "),
+            "détecté dans l’index du package." to listOf("detected in the package index.","detectado en el índice del paquete.","detetado no índice do pacote.","im Paketindex erkannt."),
+            "Sélectionne d'abord un package." to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus.")
         )
         return translations.entries.sortedByDescending { it.key.length }
             .fold(value) { result, entry -> result.replace(entry.key, entry.value[index]) }
@@ -1333,7 +1340,7 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun exportSingleFile(destination:Uri,entry:TreeEntry,source:Uri,extension:String,generation:Int) {
-        metadata.text="Extraction du fichier : "+entry.path.substringAfterLast('/')+"\n"+humanSize(entry.size)+"\nLe reste du package n'est pas extrait."
+        metadata.text=localizedInspectorText("Extraction du fichier : ")+entry.path.substringAfterLast('/')+"\n"+humanSize(entry.size)+"\n"+localizedInspectorText("Le reste du package n'est pas extrait.")
         worker.execute {
             var written=0L
             var failure:String?=null
@@ -1356,10 +1363,10 @@ class PkgInspectorActivity : Activity() {
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
                 if(failure==null && written==entry.size) {
-                    metadata.text="Extraction terminée : "+entry.path.substringAfterLast('/')+"\n"+humanSize(written)
+                    metadata.text=localizedInspectorText("Extraction terminée : ")+entry.path.substringAfterLast('/')+"\n"+humanSize(written)
                     Toast.makeText(this,localizedInspectorText("Fichier extrait : ")+humanSize(written),Toast.LENGTH_LONG).show()
                 } else {
-                    metadata.text="Échec de l'extraction : "+failure+"\n"+humanSize(written)+" écrits sur "+humanSize(entry.size)+"."
+                    metadata.text=localizedInspectorText("Échec de l'extraction : ")+failure+"\n"+humanSize(written)+localizedInspectorText(" écrits sur ")+humanSize(entry.size)+"."
                     Toast.makeText(this,localizedInspectorText("Extraction incomplète : ")+failure,Toast.LENGTH_LONG).show()
                 }
             }
@@ -2094,7 +2101,7 @@ class PkgInspectorActivity : Activity() {
         val generation=inspectionGeneration
         val snapshot=files.toList()
         if(snapshot.isEmpty()) {
-            Toast.makeText(this,localizedInspectorText("Aucun fichier ")+title+" détecté dans l’index du package.",Toast.LENGTH_LONG).show()
+            Toast.makeText(this,localizedInspectorText("Aucun fichier ")+localizedInspectorText(title)+" "+localizedInspectorText("détecté dans l’index du package.")",Toast.LENGTH_LONG).show()
             return
         }
         val ordered=snapshot.sortedBy { it.path.lowercase(Locale.ROOT) }
@@ -2254,7 +2261,7 @@ class PkgInspectorActivity : Activity() {
             return
         }
         val labels=candidates.map { file -> file.path.substringAfterLast('/')+"  •  "+file.path }
-        showStyledChoices("Paramètres du jeu",labels) { which ->
+        showStyledChoices(localizedInspectorText("Paramètres du jeu"),labels) { which ->
             val file=candidates[which]
             if(generation==inspectionGeneration) previewFile(file.path,file.size,sourceUri,sourceExtension,generation)
         }
@@ -2330,7 +2337,7 @@ class PkgInspectorActivity : Activity() {
             if(busy || requested<0L || requested>=fileSize && fileSize>0L) Unit
             else {
                 busy=true; currentOffset=requested; previous.isEnabled=false; next.isEnabled=false
-                status.text="Lecture "+humanSize(requested)+" / "+humanSize(fileSize)+"…"
+                status.text=localizedInspectorText("Lecture ")+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                 worker.execute {
                     val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
                     val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount) } catch (_:Exception) { null }

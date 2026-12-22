@@ -880,7 +880,8 @@ class PkgInspectorActivity : Activity() {
             setPadding(dp(4),dp(5),dp(4),dp(9))
         }
         panel.addView(inspectorBugScreenshotLabel)
-        val send=Button(this).apply {
+        val send=Button(this)
+        send.apply {
             text=menuText("ENVOYER","SEND","ENVIAR","ENVIAR","SENDEN")
             isAllCaps=false
             textSize=12f
@@ -899,7 +900,7 @@ class PkgInspectorActivity : Activity() {
                 }
                 isEnabled=false
                 text=menuText("ENVOI EN COURS…","SENDING…","ENVIANDO…","A ENVIAR…","WIRD GESENDET…")
-                sendInspectorBugReport(report,inspectorBugScreenshotUri,this@apply,dialog)
+                sendInspectorBugReport(report,inspectorBugScreenshotUri,send,dialog)
             }
         }
         panel.addView(send,LinearLayout.LayoutParams(-1,dp(46)).apply { topMargin=dp(4); bottomMargin=dp(6) })

@@ -4150,7 +4150,10 @@ jobs:
                       options.add("REMPLACER UN FICHIER UFS2")
                       options.add("SUPPRIMER UN FICHIER UFS2")
                   }
-                  if(ext=="exfat") options.add("REMPLACER UN FICHIER exFAT")
+                  if(ext=="exfat") {
+                      options.add("REMPLACER UN FICHIER exFAT")
+                      options.add("SUPPRIMER UN FICHIER exFAT")
+                  }
                   if(ext=="ffpfs") options.add("REMPLACER UN FICHIER PFS")
                   options.add("ÉDITER UN DUMP PS4 / PS5")
                   options.add("CAPACITÉS ET LIMITES")
@@ -4175,6 +4178,14 @@ jobs:
                               }
                           }
                           "REMPLACER UN FICHIER exFAT" -> promptDirectPath("CHEMIN INTERNE exFAT") { path -> pickDirectReplacement("exfat",path) }
+                          "SUPPRIMER UN FICHIER exFAT" -> promptDirectPath("CHEMIN INTERNE exFAT À SUPPRIMER") { path ->
+                              showStyledChoices("exFAT : DÉSACTIVER L'ENTRY-SET",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
+                                  if(selected==1) runDirectEditorTask("SUPPRESSION exFAT") {
+                                      val result=ExfatPathEditor(this,source).deletePath(path)
+                                      "Entry-set de "+path+" désactivé directement dans le volume. "+result.entrySetBytes+" octets modifiés. Les clusters restent alloués ; aucun espace n'est récupéré."
+                                  }
+                              }
+                          }
                           "REMPLACER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS") { path -> pickDirectReplacement("ffpfs",path) }
                           "ÉDITER UN DUMP PS4 / PS5" -> {
                               val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }

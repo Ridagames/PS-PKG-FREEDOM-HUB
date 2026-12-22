@@ -5,6 +5,13 @@ internal object EditorFormatSupport {
     enum class Operation { INSPECT, ADD, DELETE, REPLACE }
     data class Capability(val operation: Operation, val enabled: Boolean, val limit: String)
 
+    fun forDump(): List<Capability> = listOf(
+        Capability(Operation.INSPECT, true, "Dump PS4/PS5 validé par sce_sys et eboot.bin"),
+        Capability(Operation.ADD, true, "Création directe dans le dump sélectionné"),
+        Capability(Operation.DELETE, true, "Suppression directe ; fichiers d'identité protégés"),
+        Capability(Operation.REPLACE, true, "Remplacement direct à taille identique, 4 Mio maximum")
+    )
+
     fun forExtension(extension: String): List<Capability> {
         return when (extension.lowercase().removePrefix(".")) {
             "pkg", "fpkg" -> listOf(

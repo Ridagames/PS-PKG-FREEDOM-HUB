@@ -153,4 +153,16 @@ mod inode_dirent_tests {
         let entries=PfsDirent::parse_all(&bytes,10).unwrap();
         assert_eq!(entries[0].name,"abc");assert_eq!(entries[0].inode,1);
     }
+    #[test]
+    fn ignores_zero_padding_after_directory_entries() {
+        let mut bytes=vec![0u8;4096];
+        bytes[0..4].copy_from_slice(&1u32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&3u32.to_le_bytes());
+        bytes[12..16].copy_from_slice(&24u32.to_le_bytes());
+        bytes[16..19].copy_from_slice(b"abc");
+        let entries=PfsDirent::parse_all(&bytes,10).unwrap();
+        assert_eq!(entries.len(),1);
+        assert_eq!(entries[0].name,"abc");
+    }
 }

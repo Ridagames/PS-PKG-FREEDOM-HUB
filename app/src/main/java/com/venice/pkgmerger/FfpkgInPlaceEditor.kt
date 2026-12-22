@@ -113,6 +113,11 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val fragmentSize=geometry.getLong("fragmentSize")
         val fragmentsPerBlock=geometry.getLong("fragmentsPerBlock")
         val filesystemFragments=geometry.getLong("filesystemFragments")
+        val fragmentsPerGroup=geometry.getLong("fragmentsPerGroup")
+        val cylinderGroups=geometry.getLong("cylinderGroups")
+        val cgOffset=ByteBuffer.wrap(sb).order(ByteOrder.LITTLE_ENDIAN).getInt(24).toLong() and 0xffffffffL
+        val cgMask=ByteBuffer.wrap(sb).order(ByteOrder.LITTLE_ENDIAN).getInt(28).toLong() and 0xffffffffL
+        val dataStartInGroup=ByteBuffer.wrap(sb).order(ByteOrder.LITTLE_ENDIAN).getInt(20).toLong() and 0xffffffffL
         val fileSize=ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(16)
         if(blockSize !in 4096L..65536L || fragmentSize<=0L || fragmentsPerBlock<=0L ||
             blockSize!=fragmentSize*fragmentsPerBlock || fileSize<=0L ||
@@ -121,7 +126,26 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         }
         val filesystemBytes=try { Math.multiplyExact(filesystemFragments,fragmentSize) }
             catch(_:ArithmeticException) { throw IOException("Taille du système UFS2 débordante") }
-        if(filesystemBytes>source.sourceSize()) throw IOException("Le système UFS2 dépasse l'image sélectionnée")
+        if(filesystemBytes>source.sourceSize() || fragmentsPerGroup<=0L || cylinderGroups<=0L ||
+            dataStartInGroup<=0L || dataStartInGroup>=fragmentsPerGroup) {
+            throw IOException("Géométrie des groupes de cylindres UFS2 invalide")
+        }
+        fun validateDataExtent(fragment:Long,count:Long) {
+            if(fragment<=0L || count<=0L || fragment>filesystemFragments || count>filesystemFragments-fragment) {
+                throw IOException("Étendue UFS2 hors du système de fichiers")
+            }
+            val group=fragment/fragmentsPerGroup
+            if(group>=cylinderGroups) throw IOException("Groupe de cylindres UFS2 hors limites")
+            val groupBase=Math.multiplyExact(group,fragmentsPerGroup)
+            val skew=Math.multiplyExact(group and cgMask.inv(),cgOffset)
+            val groupStart=Math.addExact(groupBase,skew)
+            val dataStart=Math.addExact(groupStart,dataStartInGroup)
+            val groupEnd=Math.addExact(groupBase,fragmentsPerGroup)
+            val extentEnd=Math.addExact(fragment,count)
+            if(fragment<dataStart || extentEnd>groupEnd) {
+                throw IOException("Pointeur UFS2 situé dans les métadonnées réservées d'un groupe de cylindres")
+            }
+        }
         val pointersPerBlock=(blockSize/8L).toLong()
         val maximumBlocks=try {
             Math.addExact(12L,Math.addExact(pointersPerBlock,
@@ -136,10 +160,10 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val pointerBlocks=LinkedHashMap<Long,ByteArray>()
         val pointerRanges=ArrayList<Pair<Long,Long>>()
         fun readPointerBlock(fragment:Long):ByteArray {
-            if(fragment<=0L || fragment%fragmentsPerBlock!=0L ||
-                fragment>filesystemFragments || fragmentsPerBlock>filesystemFragments-fragment) {
-                throw IOException("Pointeur de bloc indirect UFS2 invalide")
+            if(fragment%fragmentsPerBlock!=0L) {
+                throw IOException("Pointeur de bloc indirect UFS2 non aligné")
             }
+            validateDataExtent(fragment,fragmentsPerBlock)
             pointerBlocks[fragment]?.let { return it }
             val offset=try { Math.multiplyExact(fragment,fragmentSize) }
                 catch(_:ArithmeticException) { throw IOException("Offset de bloc indirect UFS2 débordant") }
@@ -207,12 +231,13 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             val blockIndex=logical/blockSize
             val within=logical%blockSize
             val fragment=dataFragmentFor(blockIndex)
-            if(fragment<=0L || fragment%fragmentsPerBlock!=0L ||
-                fragment>filesystemFragments) throw IOException("Pointeur de données UFS2 invalide")
+            if(fragment<=0L || fragment%fragmentsPerBlock!=0L) {
+                throw IOException("Pointeur de données UFS2 invalide ou non aligné")
+            }
             val chunk=minOf(blockSize-within,requestedEnd-logical)
             val blockExtent=Math.addExact(within,chunk)
             val fragmentCount=Math.addExact(blockExtent,fragmentSize-1L)/fragmentSize
-            if(fragmentCount>filesystemFragments-fragment) throw IOException("Plage de données UFS2 hors du système de fichiers")
+            validateDataExtent(fragment,fragmentCount)
             val offset=Math.addExact(Math.multiplyExact(fragment,fragmentSize),within)
             if(offset<0L || offset>filesystemBytes || chunk>filesystemBytes-offset ||
                 offset>source.sourceSize() || chunk>source.sourceSize()-offset || chunk>Int.MAX_VALUE) {

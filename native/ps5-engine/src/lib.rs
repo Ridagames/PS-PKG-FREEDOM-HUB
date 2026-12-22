@@ -504,3 +504,62 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_planPkgReplace(
         Err(_) => into_java_string(&mut env, "ERROR: Planification PKG interrompue.".to_string()),
     }
 }
+
+
+/// Maps a same-size exFAT file replacement to physical source ranges.
+/// The caller performs the actual multi-range transaction on the selected source.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_planExfatReplace(
+    mut env: JNIEnv, _object: JObject, boot: JByteArray, entry_set: JByteArray,
+    fat: JByteArray, partition_offset: jlong, source_size: jlong,
+    logical_offset: jlong, replacement_length: jlong,
+) -> jstring {
+    if partition_offset < 0 || source_size < 0 || logical_offset < 0 || replacement_length <= 0 {
+        return into_java_string(&mut env, "ERROR: Paramètres exFAT invalides.".to_string());
+    }
+    let boot_bytes = match env.convert_byte_array(boot) {
+        Ok(v) => v, Err(e) => return into_java_string(&mut env, format!("ERROR: Boot sector exFAT illisible : {e}")),
+    };
+    let entry_bytes = match env.convert_byte_array(entry_set) {
+        Ok(v) => v, Err(e) => return into_java_string(&mut env, format!("ERROR: Entrée exFAT illisible : {e}")),
+    };
+    let fat_bytes = match env.convert_byte_array(fat) {
+        Ok(v) => v, Err(e) => return into_java_string(&mut env, format!("ERROR: FAT exFAT illisible : {e}")),
+    };
+    if fat_bytes.len() > 64 * 1024 * 1024 {
+        return into_java_string(&mut env, "ERROR: FAT exFAT trop volumineuse pour cette opération.".to_string());
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let volume = exfat_volume::ExfatVolume::parse_boot_sector(&boot_bytes, partition_offset as u64)
+            .map_err(|e| e.to_string())?;
+        let file = exfat_editor::ExfatFileEntry::parse(&entry_bytes).map_err(|e| e.to_string())?;
+        let clusters = volume.file_clusters(file.first_cluster, file.data_length, file.no_fat_chain, &fat_bytes)
+            .map_err(|e| e.to_string())?;
+        let segments = volume.map_file_range(&clusters, file.data_length, logical_offset as u64, replacement_length as u64)
+            .map_err(|e| e.to_string())?;
+        let mut total = 0u64;
+        let mapped: Vec<serde_json::Value> = segments.into_iter().map(|segment| {
+            total += segment.length;
+            json!({"sourceOffset":segment.source_offset,"length":segment.length,"logicalOffset":segment.logical_offset})
+        }).collect();
+        if total != replacement_length as u64 { return Err("La plage exFAT n'a pas été mappée intégralement".to_string()); }
+        for item in &mapped {
+            let offset = item["sourceOffset"].as_u64().unwrap_or(u64::MAX);
+            let length = item["length"].as_u64().unwrap_or(u64::MAX);
+            if offset > source_size as u64 || length > source_size as u64 - offset {
+                return Err("Une plage exFAT dépasse la source sélectionnée".to_string());
+            }
+        }
+        Ok::<serde_json::Value, String>(json!({
+            "segments":mapped,
+            "length":replacement_length,
+            "inPlace":true,
+            "sameSizeRequired":true
+        }))
+    }));
+    match result {
+        Ok(Ok(value)) => into_java_string(&mut env, format!("OK:{}", value)),
+        Ok(Err(error)) => into_java_string(&mut env, format!("ERROR: {error}")),
+        Err(_) => into_java_string(&mut env, "ERROR: Planification exFAT interrompue.".to_string()),
+    }
+}

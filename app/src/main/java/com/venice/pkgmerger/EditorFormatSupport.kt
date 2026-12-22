@@ -22,9 +22,9 @@ internal object EditorFormatSupport {
             )
             "exfat" -> listOf(
                 Capability(Operation.INSPECT, true, "Volume/partition exFAT brut commençant à l'offset 0 ; parcours des chemins et entry-sets"),
-                Capability(Operation.REPLACE, true, "Fichier interne, taille identique, 32 Mio maximum ; FAT/chaîne de clusters validées"),
+                Capability(Operation.REPLACE, true, "Fichier interne, taille identique, 32 Mio maximum ; chaîne FAT et bitmap d'allocation validés"),
                 Capability(Operation.ADD, false, "Allocation clusters, bitmap et répertoire non implémentés"),
-                Capability(Operation.DELETE, true, "Fichiers et dossiers vides : entry-set marqué inactif en place ; bitmap/FAT non libérés, espace non récupéré ; dossier sce_sys protégé")
+                Capability(Operation.DELETE, true, "Fichiers et dossiers vides : entry-set, bitmap et chaîne FAT mis à jour dans une transaction ; références croisées et métadonnées système protégées")
             )
             "ffpkg" -> listOf(
                 Capability(Operation.INSPECT, true, "Image UFS2 brute ; superbloc recherché aux offsets standards"),

@@ -1,16 +1,16 @@
-//! exFAT volume geometry and file-cluster mapping for direct same-size edits.
-//! No allocator is implemented here: adding/deleting files remains disabled until
-//! bitmap/FAT allocation, directory-slot reservation and crash-safe metadata updates exist.
+//! exFAT volume geometry, file-cluster mapping and allocation-bitmap primitives.
+//! Bitmap planning is groundwork only: no on-disk allocator transaction or directory
+//! slot reservation is enabled until FAT/bitmap/boot metadata updates are atomic.
 use std::fmt;
 use std::collections::HashSet;
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VolumeError { TruncatedBootSector, InvalidSignature, InvalidGeometry, ClusterOutOfRange(u32), CorruptFatChain(u32), FatTableTooShort, FileRangeOutOfBounds, ArithmeticOverflow }
+pub enum VolumeError { TruncatedBootSector, InvalidSignature, InvalidGeometry, ClusterOutOfRange(u32), CorruptFatChain(u32), FatTableTooShort, FileRangeOutOfBounds, InvalidAllocationBitmap, NoFreeClusters, ArithmeticOverflow }
 impl fmt::Display for VolumeError {
  fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result { match self {
  Self::TruncatedBootSector=>write!(f,"exFAT boot sector truncated"), Self::InvalidSignature=>write!(f,"Invalid exFAT boot signature"),
  Self::InvalidGeometry=>write!(f,"Invalid exFAT volume geometry"), Self::ClusterOutOfRange(c)=>write!(f,"exFAT cluster out of range: {c}"),
  Self::CorruptFatChain(c)=>write!(f,"Corrupt exFAT FAT chain at cluster {c}"), Self::FatTableTooShort=>write!(f,"exFAT FAT table is truncated"),
- Self::FileRangeOutOfBounds=>write!(f,"File range exceeds allocated data length"), Self::ArithmeticOverflow=>write!(f,"exFAT offset arithmetic overflow")
+ Self::FileRangeOutOfBounds=>write!(f,"File range exceeds allocated data length"), Self::InvalidAllocationBitmap=>write!(f,"exFAT allocation bitmap is truncated"), Self::NoFreeClusters=>write!(f,"No contiguous free exFAT cluster run available"), Self::ArithmeticOverflow=>write!(f,"exFAT offset arithmetic overflow")
  }}
 }
 #[derive(Debug,Clone,PartialEq,Eq)]
@@ -100,9 +100,70 @@ impl ExfatVolume {
   Ok(out)
  }
 }
+/// Validated in-memory view of the exFAT allocation bitmap.
+/// Bit zero represents cluster 2; a set bit means the cluster is allocated.
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct ExfatAllocationBitmap {
+ pub cluster_count:u32,
+ pub bytes:Vec<u8>,
+}
+impl ExfatAllocationBitmap {
+ pub fn parse(cluster_count:u32,bytes:&[u8])->Result<Self,VolumeError>{
+  if cluster_count==0{return Err(VolumeError::InvalidGeometry)}
+  let required=(cluster_count as usize).checked_add(7).ok_or(VolumeError::ArithmeticOverflow)?/8;
+  if bytes.len()<required{return Err(VolumeError::InvalidAllocationBitmap)}
+  Ok(Self{cluster_count,bytes:bytes[..required].to_vec()})
+ }
+ fn bit_index(&self,cluster:u32)->Result<(usize,u8),VolumeError>{
+  if cluster<2||cluster>=self.cluster_count+2{return Err(VolumeError::ClusterOutOfRange(cluster))}
+  let index=(cluster-2) as usize;
+  Ok((index/8,1u8<<(index%8)))
+ }
+ pub fn is_allocated(&self,cluster:u32)->Result<bool,VolumeError>{
+  let (byte,mask)=self.bit_index(cluster)?;
+  Ok(self.bytes[byte]&mask!=0)
+ }
+ pub fn set_allocated(&mut self,cluster:u32,allocated:bool)->Result<(),VolumeError>{
+  let (byte,mask)=self.bit_index(cluster)?;
+  if allocated{self.bytes[byte]|=mask}else{self.bytes[byte]&=!mask}
+  Ok(())
+ }
+ /// Find a contiguous run of free clusters, preferring the requested cluster hint.
+ pub fn find_free_run(&self,count:u32,hint:u32)->Result<u32,VolumeError>{
+  if count==0||count>self.cluster_count{return Err(VolumeError::NoFreeClusters)}
+  let first=hint.clamp(2,self.cluster_count+1);
+  let last=self.cluster_count+2-count;
+  for start in (first..=last).chain(2..first){
+   let mut free=true;
+   for cluster in start..start+count{
+    if self.is_allocated(cluster)?{free=false;break}
+   }
+   if free{return Ok(start)}
+  }
+  Err(VolumeError::NoFreeClusters)
+ }
+}
+
 #[cfg(test)]mod tests{
  use super::*;
  fn boot()->Vec<u8>{let mut b=vec![0u8;512];b[3..11].copy_from_slice(b"EXFAT   ");b[72..80].copy_from_slice(&10000u64.to_le_bytes());b[80..84].copy_from_slice(&24u32.to_le_bytes());b[84..88].copy_from_slice(&100u32.to_le_bytes());b[88..92].copy_from_slice(&256u32.to_le_bytes());b[92..96].copy_from_slice(&100u32.to_le_bytes());b[96..100].copy_from_slice(&2u32.to_le_bytes());b[108]=9;b[109]=2;b[110]=1;b[112]=0xFF;b[510]=0x55;b[511]=0xAA;b}
+ #[test]fn parses_and_updates_exfat_allocation_bitmap(){
+  let mut bitmap=ExfatAllocationBitmap::parse(16,&[0b0000_0011,0]).unwrap();
+  assert!(bitmap.is_allocated(2).unwrap());
+  assert!(bitmap.is_allocated(3).unwrap());
+  assert!(!bitmap.is_allocated(4).unwrap());
+  bitmap.set_allocated(3,false).unwrap();
+  assert!(!bitmap.is_allocated(3).unwrap());
+  bitmap.set_allocated(4,true).unwrap();
+  assert!(bitmap.is_allocated(4).unwrap());
+ }
+ #[test]fn finds_contiguous_free_exfat_clusters(){
+  let bitmap=ExfatAllocationBitmap::parse(16,&[0b0000_0011,0]).unwrap();
+  assert_eq!(bitmap.find_free_run(3,2).unwrap(),4);
+ }
+ #[test]fn rejects_truncated_exfat_allocation_bitmap(){
+  assert_eq!(ExfatAllocationBitmap::parse(16,&[0]),Err(VolumeError::InvalidAllocationBitmap));
+ }
  #[test]fn parses_geometry_and_maps_contiguous_file(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();assert_eq!(v.cluster_size,2048);let c=v.file_clusters(2,3000,true,&[]).unwrap();assert_eq!(c,vec![2,3]);let r=v.map_file_range(&c,3000,1900,300).unwrap();assert_eq!(r.len(),2);assert_eq!(r[0].length,148);assert_eq!(r[1].length,152);}
  #[test]fn resolves_fat_chain(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();let mut fat=vec![0u8;(v.cluster_count as usize+2)*4];fat[8..12].copy_from_slice(&9u32.to_le_bytes());fat[36..40].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());assert_eq!(v.file_clusters(2,3000,false,&fat).unwrap(),vec![2,9]);}
  #[test]fn rejects_bad_geometry(){let mut b=boot();b[92..96].copy_from_slice(&0u32.to_le_bytes());assert_eq!(ExfatVolume::parse_boot_sector(&b,0),Err(VolumeError::InvalidGeometry));}

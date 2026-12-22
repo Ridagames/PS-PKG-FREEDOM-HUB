@@ -5,6 +5,7 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import java.io.IOException
+import java.util.Locale
 
 /**
  * Éditeur direct d'un dump PS4/PS5 sélectionné comme arbre SAF.
@@ -96,8 +97,9 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
     fun deleteEntry(relativePath: String) {
         validateDump()
         val normalized = normalize(relativePath)
-        if (normalized == "eboot.bin" || normalized == "sce_sys" ||
-            normalized == "sce_sys/param.json" || normalized == "sce_sys/param.sfo") {
+        val protectedPath = normalized.lowercase(Locale.ROOT)
+        if (protectedPath == "eboot.bin" || protectedPath == "sce_sys" ||
+            protectedPath == "sce_sys/param.json" || protectedPath == "sce_sys/param.sfo") {
             throw IOException("Suppression refusée : élément indispensable à l'identification du dump")
         }
         val (parent, name) = parentAndName(normalized, createParents = false)

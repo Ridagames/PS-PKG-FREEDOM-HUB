@@ -92,6 +92,10 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
     data class DeleteResult(val entryId:Int,val newEntryCount:Int,val tableBytesWritten:Int,val signatureInvalidated:Boolean,val payloadReclaimed:Boolean)
 
     fun deleteEntryByName(internalPath:String,allowIntegrityInvalidation:Boolean=false):DeleteResult {
+        val normalizedPath=internalPath.replace('\\','/').trimStart('/').lowercase(Locale.ROOT)
+        if(normalizedPath in setOf("sce_sys/param.sfo","sce_sys/param.json","sce_sys/eboot.bin","eboot.bin")) {
+            throw IOException("Suppression refusée pour un fichier d'identité ou d'exécution essentiel du package")
+        }
         val size=source.sourceSize()
         if(size<PKG_HEADER_SIZE) throw IOException("PKG incomplet")
         val header=source.readSourceRange(0L,PKG_HEADER_SIZE)

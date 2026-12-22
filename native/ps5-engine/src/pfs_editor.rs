@@ -60,7 +60,7 @@ impl PfsSuperblock {
  #[test]fn parses_pfs_header(){let p=PfsSuperblock::parse(&fixture()).unwrap();assert_eq!(p.block_size,65536);assert!(p.is_case_insensitive());assert!(!p.is_encrypted());}
  #[test]fn rejects_non_power_of_two_pfs_block_size(){let mut b=fixture();b[0x20..0x24].copy_from_slice(&12288u32.to_le_bytes());assert_eq!(PfsSuperblock::parse(&b),Err(PfsError::InvalidBlockSize));}
  #[test]fn rejects_bad_magic(){let mut b=fixture();b[8]=0;assert_eq!(PfsSuperblock::parse(&b),Err(PfsError::InvalidMagic));}
- #[test]fn exposes_read_only_flag_without_changing_case_mode(){let mut b=fixture();b[0x1a]=1;let p=PfsSuperblock::parse(&b).unwrap();assert!(p.read_only);assert!(p.is_case_insensitive());}
+ #[test]fn exposes_read_only_flag_without_changing_case_mode(){let mut b=fixture();b[0x1a]=1;let p=PfsSuperblock::parse(&b).unwrap();assert_eq!(p.read_only,1);assert!(p.is_case_insensitive());}
  #[test]fn refuses_unimplemented_structural_edits(){let p=PfsSuperblock::parse(&fixture()).unwrap();assert!(p.plan_add(10).is_err());assert!(p.plan_delete(1).is_err());}
 }
 

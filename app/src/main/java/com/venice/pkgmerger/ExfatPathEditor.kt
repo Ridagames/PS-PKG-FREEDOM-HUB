@@ -417,9 +417,10 @@ internal class ExfatPathEditor(
         for(slot in 0 until totalSlots) {
             val kind=directory[slot*ENTRY_SIZE].toInt() and 0xff
             if(kind==0) {
-                // Keep one following end-marker slot so the directory remains terminated.
-                if(totalSlots-slot>neededSlots) { slotStart=slot; break }
-                inactiveRun=0
+                // Bytes after the first end marker are not directory entries.
+                // Reuse the tail only when one additional end-marker slot remains.
+                if(totalSlots-slot>neededSlots) slotStart=slot
+                break
             } else if((kind and 0x80)==0) {
                 inactiveRun++
                 if(inactiveRun>=neededSlots) { slotStart=slot-neededSlots+1; break }

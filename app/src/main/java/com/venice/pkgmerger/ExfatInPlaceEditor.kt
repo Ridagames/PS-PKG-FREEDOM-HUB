@@ -44,7 +44,9 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
         if (boot.size < 512 || !boot.copyOfRange(3, 11).contentEquals("EXFAT   ".toByteArray())) {
             throw IOException("Signature exFAT absente à l'emplacement sélectionné")
         }
-        val sectorSize = 1L shl (boot[108].toInt() and 0xFF)
+        val sectorShift = boot[108].toInt() and 0xFF
+        if (sectorShift !in 9..12) throw IOException("Taille de secteur exFAT invalide")
+        val sectorSize = 1L shl sectorShift
         val fatOffset = ByteBuffer.wrap(boot, 80, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFF_FFFFL
         val fatLength = ByteBuffer.wrap(boot, 84, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFF_FFFFL
         val fatBytesLength = fatLength * sectorSize
@@ -55,7 +57,8 @@ internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
         val fat = if (noFatChain) {
             ByteArray(0)
         } else {
-            val fatOffsetBytes = partitionOffset + fatOffset * sectorSize
+            val fatOffsetBytes = try { Math.addExact(partitionOffset, Math.multiplyExact(fatOffset, sectorSize)) }
+            catch (_: ArithmeticException) { throw IOException("Offset FAT exFAT invalide") }
             source.readSourceRange(fatOffsetBytes, fatBytesLength.toInt())
         }
         val plan = NativeEngine.planExfatReplace(

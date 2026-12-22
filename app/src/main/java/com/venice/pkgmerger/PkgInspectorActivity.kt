@@ -393,9 +393,20 @@ class PkgInspectorActivity : Activity() {
         return container
     }
 
+    private fun showDirectEditor() {
+        if (selectedUri == null) { showStyledText("ÉDITEUR DIRECT","Aucune source sélectionnée.",false); return }
+        val caps=EditorFormatSupport.forExtension(selectedExtension).joinToString("\n") { c ->
+            val label=when(c.operation) { EditorFormatSupport.Operation.INSPECT->"LECTURE"; EditorFormatSupport.Operation.ADD->"AJOUT"; EditorFormatSupport.Operation.DELETE->"SUPPRESSION"; EditorFormatSupport.Operation.REPLACE->"REMPLACEMENT" }
+            label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit
+        }
+        val dump="\n\nDUMP PS4 / PS5 : ajout, suppression et remplacement directs via le moteur SAF."
+        showStyledText("ÉDITEUR DIRECT • "+selectedExtension.uppercase(Locale.ROOT),caps+dump,false)
+    }
+
     private fun rebuildActionStrip() {
         actionStrip.removeAllViews()
         val actions=listOf(
+            Triple("🛠 ÉDITEUR DIRECT","primary") { showDirectEditor() },
             Triple("ℹ INFORMATIONS","secondary") { showPackageInformation() },
             Triple(tr("param"),"secondary") { showPackageParameters() },
             Triple(tr("report"),"secondary") { requestMetadataReport() },

@@ -111,6 +111,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             var cluster = first
             val visited = HashSet<Long>()
             var index = 0L
+            var reachedEndOfChain = false
             while (index < needed) {
                 if (cluster < 2 || cluster >= clusterCount + 2 || !visited.add(cluster)) {
                     throw IOException("Chaîne de clusters exFAT invalide ou cyclique")
@@ -128,18 +129,33 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 val chunk = source.readSourceRange(offset, clusterSize.toInt())
                 out.write(chunk)
                 index++
-                if (index >= needed) break
+
                 if (noFatChain) {
-                    cluster++
-                } else {
-                    val fatAt = cluster * 4
-                    if (fatAt < 0 || fatAt + 4 > fat.size) throw IOException("Entrée FAT exFAT hors limites")
-                    cluster = u32(fat, fatAt.toInt())
-                    if (length == 0L && cluster >= 0xfffffff8L) break
-                    if (cluster >= 0xfffffff8L || cluster == 0xfffffff7L || cluster < 2) {
-                        throw IOException("Chaîne FAT du répertoire terminée prématurément")
-                    }
+                    if (index < needed) cluster++
+                    continue
                 }
+
+                val fatAt = try { Math.multiplyExact(cluster, 4L) }
+                    catch (_: ArithmeticException) { throw IOException("Index FAT exFAT débordant") }
+                if (fatAt < 0 || fatAt + 4 > fat.size) throw IOException("Entrée FAT exFAT hors limites")
+                val next = u32(fat, fatAt.toInt())
+                val isEnd = next >= 0xfffffff8L
+                if (length == 0L && isEnd) {
+                    reachedEndOfChain = true
+                    break
+                }
+                if (index == needed) {
+                    if (!isEnd) throw IOException("Chaîne FAT du répertoire plus longue que DataLength")
+                    reachedEndOfChain = true
+                    break
+                }
+                if (isEnd || next == 0xfffffff7L || next < 2 || next >= clusterCount + 2) {
+                    throw IOException("Chaîne FAT du répertoire invalide ou terminée prématurément")
+                }
+                cluster = next
+            }
+            if (length == 0L && !reachedEndOfChain) {
+                throw IOException("Répertoire exFAT supérieur à la limite de lecture autorisée")
             }
             val all = out.toByteArray()
             return if (length > 0) all.copyOf(length.coerceAtMost(all.size.toLong()).toInt()) else all

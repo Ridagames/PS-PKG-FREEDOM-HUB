@@ -16,7 +16,7 @@ internal object EditorFormatSupport {
         return when (extension.lowercase().removePrefix(".")) {
             "pkg", "fpkg" -> listOf(
                 Capability(Operation.INSPECT, true, "Table PKG externe"),
-                Capability(Operation.REPLACE, true, "Entrée externe, taille identique, 32 Mio maximum ; empreintes et signature invalidées"),
+                Capability(Operation.REPLACE, true, "Entrées de la table PKG externe uniquement (pas le PFS interne chiffré), taille identique, 32 Mio maximum ; empreintes et signature invalidées"),
                 Capability(Operation.ADD, false, "Mise à jour de la table et des empreintes non implémentée"),
                 Capability(Operation.DELETE, false, "Mise à jour de la table et des empreintes non implémentée")
             )

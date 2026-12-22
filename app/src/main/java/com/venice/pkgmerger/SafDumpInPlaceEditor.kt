@@ -25,13 +25,24 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         if (sceSys?.isDirectory != true || eboot?.isFile != true) {
             throw IOException("Dump refusé : sce_sys/ ou eboot.bin manquant")
         }
+        if ((eboot.length() ?: 0L) <= 0L) throw IOException("Dump refusé : eboot.bin est vide")
         val ps5Param = sceSys.findFile("param.json")
         val ps4Param = sceSys.findFile("param.sfo")
-        return when {
-            ps5Param?.isFile == true -> Platform.PS5
-            ps4Param?.isFile == true -> Platform.PS4
-            else -> throw IOException("Dump refusé : sce_sys/param.json ou param.sfo manquant")
+        if (ps4Param?.isFile == true) {
+            val magic = readPrefix(ps4Param.uri, 4)
+            if (!magic.contentEquals(byteArrayOf(0x00, 0x50, 0x53, 0x46))) {
+                throw IOException("Dump PS4 refusé : signature param.sfo invalide")
+            }
+            return Platform.PS4
         }
+        if (ps5Param?.isFile == true) {
+            val jsonBytes = readUriBounded(ps5Param.uri, 1024 * 1024)
+            val json = try { org.json.JSONObject(String(jsonBytes, Charsets.UTF_8)) }
+                catch (_: Exception) { throw IOException("Dump PS5 refusé : param.json invalide") }
+            if (json.length() == 0) throw IOException("Dump PS5 refusé : param.json vide")
+            return Platform.PS5
+        }
+        throw IOException("Dump refusé : sce_sys/param.json ou param.sfo manquant")
     }
 
     fun addFile(relativePath: String, replacementUri: Uri, mimeType: String? = null) {
@@ -95,6 +106,20 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             throw IOException("Suppression d'un dossier non vide refusée : supprime d'abord son contenu explicitement")
         }
         if (!target.delete()) throw IOException("Le fournisseur SAF refuse la suppression directe")
+    }
+
+    private fun readPrefix(uri: Uri, length: Int): ByteArray {
+        val input = resolver.openInputStream(uri) ?: throw IOException("Lecture du fichier de validation impossible")
+        input.use { stream ->
+            val bytes = ByteArray(length)
+            var done = 0
+            while (done < length) {
+                val count = stream.read(bytes, done, length - done)
+                if (count < 0) throw IOException("Fichier de validation tronqué")
+                done += count
+            }
+            return bytes
+        }
     }
 
     private fun readUriBounded(uri: Uri, maxBytes: Int): ByteArray {

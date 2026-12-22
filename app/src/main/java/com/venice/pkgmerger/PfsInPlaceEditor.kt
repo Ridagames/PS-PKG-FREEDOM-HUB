@@ -29,7 +29,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     )
 
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
-        val parts = internalPath.replace('\\\\', '/').split('/').filter { it.isNotBlank() }
+        val parts = internalPath.replace('\\', '/').split('/').filter { it.isNotBlank() }
         if (parts.isEmpty() || parts.any { it == "." || it == ".." }) throw IOException("Chemin PFS invalide")
         val geometry = loadGeometry()
         val superRoot = readInode(geometry, geometry.superRoot)

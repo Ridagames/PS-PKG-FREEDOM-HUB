@@ -30,6 +30,10 @@ internal object NativeEngine {
 
     external fun parseUfs2Superblock(bytes: ByteArray, imageOffset: Long, superblockOffset: Long): String
 
+    external fun planUfs2InodeRange(superblock: ByteArray, inodeBytes: ByteArray, imageOffset: Long, superblockOffset: Long, sourceSize: Long, logicalOffset: Long, length: Long): String
+
+    external fun parseUfs2Directory(bytes: ByteArray, inodeLimit: Long): String
+
     external fun ufs2InodeOffset(superblock: ByteArray, imageOffset: Long, superblockOffset: Long, inodeNumber: Long): String
 
     external fun planUfs2Replace(superblock: ByteArray, inodeBytes: ByteArray, imageOffset: Long, superblockOffset: Long, sourceSize: Long, replacementLength: Long): String

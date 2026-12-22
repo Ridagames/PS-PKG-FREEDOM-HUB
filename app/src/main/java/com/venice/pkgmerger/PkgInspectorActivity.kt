@@ -74,6 +74,9 @@ class PkgInspectorActivity : Activity() {
     private lateinit var rootFrame: FrameLayout
     private var universeVideo: AspectRatioVideoView? = null
     private var universeMusicPlayer: MediaPlayer? = null
+    private var inspectorResumed = false
+    private var universeVideoPositionMs = 0
+    private var universeMusicPositionMs = 0
     private lateinit var actionStrip: LinearLayout
     private lateinit var searchField: EditText
     private lateinit var titleView: TextView
@@ -214,12 +217,16 @@ class PkgInspectorActivity : Activity() {
         rootPanel.addView(content,LinearLayout.LayoutParams(-1,0,1f))
         rootPanel.addView(hubButton("←  "+tr("back"),"secondary",false) { finish() },LinearLayout.LayoutParams(-1,dp(40)))
         rootFrame=FrameLayout(this)
+        universeVideo=AspectRatioVideoView(this).apply {
+            visibility=View.GONE
+            layoutParams=FrameLayout.LayoutParams(-1,-1,Gravity.CENTER)
+        }
+        rootFrame.addView(universeVideo,FrameLayout.LayoutParams(-1,-1))
         rootFrame.addView(rootPanel,FrameLayout.LayoutParams(-1,-1))
         setContentView(rootFrame)
-        // Les médias d'univers sont pilotés par MainActivity/ConverterActivity.
-        // Pkg Inspector ne crée aucun lecteur indépendant.
         styleTree()
         translateInspectorViewTree(rootPanel)
+        setupInspectorUniverseMedia()
     }
 
     private fun translateInspectorViewTree(view:View) {
@@ -231,8 +238,83 @@ class PkgInspectorActivity : Activity() {
     }
 
     private data class HubPalette(val first:Int,val second:Int,val third:Int,val fourth:Int,val card:Int,val border:String,val primary:String,val secondary:String,val press:String)
-    override fun onResume() { super.onResume() }
-    override fun onPause() { super.onPause() }
+    override fun onResume() {
+        super.onResume()
+        inspectorResumed=true
+        resumeInspectorUniverseMedia()
+    }
+    override fun onPause() {
+        inspectorResumed=false
+        runCatching { universeVideo?.currentPosition?.let { if(it>0) universeVideoPositionMs=it } }
+        runCatching { universeMusicPlayer?.currentPosition?.let { if(it>0) universeMusicPositionMs=it } }
+        runCatching { universeVideo?.pause() }
+        runCatching { universeMusicPlayer?.pause() }
+        super.onPause()
+    }
+
+    private fun setupInspectorUniverseMedia() {
+        runCatching { universeVideo?.stopPlayback() }
+        runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
+        universeMusicPlayer=null
+        val palette=themeColors()
+        if(currentTheme=="CLASSIC") {
+            universeVideo?.visibility=View.GONE
+            rootPanel.setBackgroundColor(palette.first)
+            return
+        }
+        rootPanel.setBackgroundColor(Color.TRANSPARENT)
+        val videoName=if(currentTheme=="FORTNITE") "fn_bg" else "gow_bg"
+        val musicName=if(currentTheme=="FORTNITE") "fn_music" else "gow_music"
+        val videoId=resources.getIdentifier(videoName,"raw",packageName)
+        if(videoId==0) {
+            universeVideo?.visibility=View.GONE
+            rootPanel.setBackgroundColor(palette.first)
+        } else {
+            universeVideo?.visibility=View.VISIBLE
+            universeVideo?.setOnPreparedListener { player ->
+                player.isLooping=true
+                player.setVolume(0f,0f)
+                universeVideo?.setVideoSize(player.videoWidth,player.videoHeight)
+                if(universeVideoPositionMs>0) {
+                    player.setOnSeekCompleteListener {
+                        universeVideoPositionMs=0
+                        if(inspectorResumed) runCatching { universeVideo?.start() }
+                    }
+                    universeVideo?.seekTo(universeVideoPositionMs)
+                } else if(inspectorResumed) {
+                    universeVideo?.start()
+                }
+            }
+            universeVideo?.setVideoURI(Uri.parse("android.resource://$packageName/$videoId"))
+        }
+        val musicId=resources.getIdentifier(musicName,"raw",packageName)
+        if(musicId!=0) {
+            universeMusicPlayer=MediaPlayer.create(this,musicId)?.apply {
+                isLooping=true
+                setOnCompletionListener { if(inspectorResumed) runCatching { start() } }
+            }
+        }
+        resumeInspectorUniverseMedia()
+    }
+
+    private fun resumeInspectorUniverseMedia() {
+        if(!inspectorResumed) return
+        runCatching {
+            universeVideo?.takeIf { it.visibility==View.VISIBLE && !it.isPlaying }?.start()
+        }
+        runCatching {
+            universeMusicPlayer?.let { player ->
+                if(!player.isPlaying) {
+                    if(universeMusicPositionMs>0) {
+                        val position=universeMusicPositionMs
+                        universeMusicPositionMs=0
+                        player.setOnSeekCompleteListener { if(inspectorResumed) runCatching { player.start() } }
+                        player.seekTo(position)
+                    } else player.start()
+                }
+            }
+        }
+    }
 
     private fun themeColors():HubPalette = when(currentTheme) {
         "FORTNITE" -> HubPalette(Color.rgb(12,8,38),Color.rgb(0,217,255),Color.rgb(255,230,0),Color.rgb(157,178,245),Color.rgb(35,34,83),"#00D9FF","#1E2D6E","#4B1E6E","#123C68")

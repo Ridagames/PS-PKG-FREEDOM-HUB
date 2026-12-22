@@ -1,0 +1,126 @@
+package com.venice.pkgmerger
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONObject
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Résolution de chemins exFAT depuis la racine d'un volume/partition exFAT brut.
+ * Aucun montage Android ni extraction : toutes les lectures/écritures ciblent l'URI source.
+ */
+internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val partitionOffset: Long = 0L) {
+    private val source = SafWritableSourceAdapter(context.applicationContext, sourceUri)
+    private val direct = ExfatInPlaceEditor(context.applicationContext, sourceUri)
+
+    fun replacePath(internalPath: String, replacementUri: Uri): ExfatInPlaceEditor.ReplaceResult {
+        if (partitionOffset < 0L) throw IOException("Offset de partition exFAT invalide")
+        val parts = internalPath.replace('\\\\', '/').split('/').filter { it.isNotBlank() }
+        if (parts.isEmpty() || parts.any { it == "." || it == ".." }) {
+            throw IOException("Chemin interne exFAT invalide")
+        }
+        val boot = source.readSourceRange(partitionOffset, 512)
+        if (boot.size < 512 || !boot.copyOfRange(3, 11).contentEquals("EXFAT   ".toByteArray()) ||
+            boot[510] != 0x55.toByte() || boot[511] != 0xAA.toByte()) {
+            throw IOException("La source sélectionnée ne commence pas par un volume exFAT valide")
+        }
+        val sectorShift = boot[108].toInt() and 0xff
+        val clusterShift = boot[109].toInt() and 0xff
+        if (sectorShift !in 9..12 || clusterShift > 25) throw IOException("Géométrie exFAT non prise en charge")
+        val sectorSize = 1L shl sectorShift
+        val clusterSize = sectorSize * (1L shl clusterShift)
+        if (clusterSize <= 0 || clusterSize > MAX_DIRECTORY_BYTES) throw IOException("Taille de cluster exFAT non prise en charge")
+        val fatOffset = u32(boot, 80)
+        val fatLength = u32(boot, 84)
+        val heapOffset = u32(boot, 88)
+        val clusterCount = u32(boot, 92)
+        val rootCluster = u32(boot, 96).toLong()
+        if (fatOffset == 0L || fatLength == 0L || clusterCount == 0L || rootCluster < 2 ||
+            rootCluster >= clusterCount + 2 || fatLength * sectorSize > MAX_FAT_BYTES) {
+            throw IOException("Géométrie FAT/cluster exFAT invalide ou trop volumineuse")
+        }
+        val fat = source.readSourceRange(partitionOffset + fatOffset * sectorSize, (fatLength * sectorSize).toInt())
+        val volume = Volume(sectorSize, clusterSize, heapOffset, clusterCount, fat)
+        var directory = volume.readDirectory(rootCluster)
+        for (index in parts.indices) {
+            val item = findEntry(directory, parts[index])
+                ?: throw IOException("Entrée exFAT introuvable : ${parts[index]}")
+            val isLast = index == parts.lastIndex
+            if (isLast) {
+                if ((item.optInt("attributes") and 0x10) != 0) throw IOException("Le chemin sélectionné est un dossier, pas un fichier")
+                val offset = item.getInt("recordOffset")
+                val count = directory[offset + 1].toInt() and 0xff
+                val length = (count + 1) * 32
+                if (offset < 0 || offset > directory.size - length) throw IOException("Entry-set exFAT hors limites")
+                return direct.replaceFile(directory.copyOfRange(offset, offset + length), partitionOffset, replacementUri)
+            }
+            if ((item.optInt("attributes") and 0x10) == 0) throw IOException("Un composant du chemin n'est pas un dossier")
+            val first = item.getLong("firstCluster")
+            val size = item.getLong("dataLength")
+            if (first < 2 || size <= 0) throw IOException("Dossier exFAT invalide")
+            directory = volume.readDirectory(first, size, item.optBoolean("noFatChain"))
+        }
+        throw IOException("Chemin exFAT non résolu")
+    }
+
+    private fun findEntry(bytes: ByteArray, name: String): JSONObject? {
+        val result = NativeEngine.parseExfatDirectory(bytes)
+        if (!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
+        val entries = JSONObject(result.removePrefix("OK:")).getJSONArray("entries")
+        for (i in 0 until entries.length()) {
+            val entry = entries.getJSONObject(i)
+            if (entry.optString("name").equals(name, ignoreCase = true)) return entry
+        }
+        return null
+    }
+
+    private inner class Volume(
+        private val sectorSize: Long,
+        private val clusterSize: Long,
+        private val heapOffset: Long,
+        private val clusterCount: Long,
+        private val fat: ByteArray
+    ) {
+        fun readDirectory(first: Long, length: Long = 0L, noFatChain: Boolean = false): ByteArray {
+            val needed = if (length > 0) (length + clusterSize - 1) / clusterSize else clusterCount
+            if (needed <= 0 || needed > MAX_DIRECTORY_BYTES / clusterSize) throw IOException("Répertoire exFAT trop volumineux")
+            val out = java.io.ByteArrayOutputStream()
+            var cluster = first
+            val visited = HashSet<Long>()
+            var index = 0L
+            while (index < needed) {
+                if (cluster < 2 || cluster >= clusterCount + 2 || !visited.add(cluster)) {
+                    throw IOException("Chaîne de clusters exFAT invalide ou cyclique")
+                }
+                val sector = heapOffset + (cluster - 2) * (clusterSize / sectorSize)
+                val offset = partitionOffset + sector * sectorSize
+                val chunk = source.readSourceRange(offset, clusterSize.toInt())
+                out.write(chunk)
+                index++
+                if (noFatChain) {
+                    cluster++
+                } else {
+                    val fatAt = cluster * 4
+                    if (fatAt < 0 || fatAt + 4 > fat.size) throw IOException("Entrée FAT exFAT hors limites")
+                    cluster = u32(fat, fatAt.toInt())
+                    if (length == 0L && cluster >= 0xfffffff8L) break
+                    if (cluster >= 0xfffffff8L || cluster == 0xfffffff7L || cluster < 2) {
+                        throw IOException("Chaîne FAT du répertoire terminée prématurément")
+                    }
+                }
+            }
+            val all = out.toByteArray()
+            return if (length > 0) all.copyOf(length.coerceAtMost(all.size.toLong()).toInt()) else all
+        }
+    }
+
+    private fun u32(bytes: ByteArray, offset: Int): Long =
+        ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL
+
+    private companion object {
+        const val MAX_FAT_BYTES = 64L * 1024 * 1024
+        const val MAX_DIRECTORY_BYTES = 32L * 1024 * 1024
+    }
+}

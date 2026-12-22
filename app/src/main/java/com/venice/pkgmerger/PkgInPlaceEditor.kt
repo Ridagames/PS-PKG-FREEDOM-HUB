@@ -12,7 +12,8 @@ import java.util.Locale
 
 /**
  * Opérations directes sur la table externe du PKG source sélectionné :
- * remplacement à taille identique, réduction ou croissance dans un espace adjacent vérifié nul, et suppression d'une entrée ordinaire de l'index.
+ * ajout dans des zones préallouées nulles, remplacement à taille identique/réduction/croissance
+ * dans un espace adjacent vérifié nul, et suppression d'une entrée ordinaire de l'index.
  *
  * Aucun fichier PKG temporaire n'est créé. Une suppression laisse les octets du payload
  * orphelins dans le conteneur ; signatures et empreintes ne sont pas recalculées.
@@ -100,8 +101,9 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
      */
     fun addEntry(internalPath:String,replacementUri:Uri,allowIntegrityInvalidation:Boolean=false):AddResult {
         if(!allowIntegrityInvalidation) throw IOException("L'ajout invalide les signatures et empreintes PKG ; confirmation experte requise")
-        val normalized=internalPath.replace('\\','/').trimStart('/')
-        if(normalized.isBlank() || normalized.length>1024 || normalized.contains('\u0000') ||
+        if(internalPath.startsWith('/') || internalPath.startsWith('\\')) throw IOException("Chemin interne PKG absolu interdit")
+        val normalized=internalPath.replace('\\','/')
+        if(normalized.isBlank() || normalized.length>1024 || normalized.any { it.code<32 } ||
             normalized.split('/').any { it.isBlank() || it=="." || it==".." }) {
             throw IOException("Chemin interne PKG invalide")
         }

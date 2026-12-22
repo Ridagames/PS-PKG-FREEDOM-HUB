@@ -22,11 +22,13 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
 
     private data class Geometry(
         val blockSize: Int, val inodeCount: Long, val dataBlockCount: Long,
-        val inodeBlockCount: Long, val superRoot: Long, val filesystemReadOnly: Boolean, val caseInsensitive: Boolean
+        val inodeBlockCount: Long, val superRoot: Long, val filesystemReadOnly: Boolean, val caseInsensitive: Boolean,
+        val superblockBytes:ByteArray
     )
     private data class Inode(
         val number: Long, val mode: Int, val linkCount: Int, val flags: Long, val size: Long,
-        val compressedSize: Long, val blockCount: Long, val direct: LongArray
+        val compressedSize: Long, val blockCount: Long, val direct: LongArray,
+        val sourceOffset:Long,val rawBytes:ByteArray
     )
 
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
@@ -79,7 +81,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val inodeEnd = Math.multiplyExact(inodeStartBlock, blockSize.toLong())
         val dataEnd = Math.addExact(inodeEnd, Math.multiplyExact(dataBlocks, blockSize.toLong()))
         if (dataEnd > source.sourceSize()) throw IOException("Les blocs PFS dépassent la taille de l'image")
-        return Geometry(blockSize, inodeCount, dataBlocks, inodeBlocks, superRoot, filesystemReadOnly, caseInsensitive)
+        return Geometry(blockSize, inodeCount, dataBlocks, inodeBlocks, superRoot, filesystemReadOnly, caseInsensitive,header.copyOf())
     }
 
     private fun readInode(g: Geometry, number: Long): Inode {
@@ -98,7 +100,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val linkCount = b.getShort(2).toInt() and 0xffff
         if (mode == 0 || linkCount == 0) throw IOException("L'inode PFS sélectionné est libre ou invalide")
         return Inode(number, mode, linkCount, b.getInt(4).toLong() and 0xffffffffL,
-            b.getLong(8), b.getLong(16), b.getInt(0x60).toLong() and 0xffffffffL, direct)
+            b.getLong(8), b.getLong(16), b.getInt(0x60).toLong() and 0xffffffffL, direct,offset,bytes.copyOf())
     }
 
     private fun readInodeData(g: Geometry, inode: Inode): ByteArray {
@@ -165,6 +167,10 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             logical += length
         }
         if (logical != replacement.size) throw IOException("Cartographie directe PFS incomplète")
+        // Guard the parsed superblock and inode record in the same write transaction.
+        // This prevents stale geometry or block pointers from being used after inspection.
+        patches+=SourceRangePatch(0L,g.superblockBytes,g.superblockBytes.copyOf())
+        patches+=SourceRangePatch(inode.sourceOffset,inode.rawBytes,inode.rawBytes.copyOf())
         source.writeSourceSegments(patches)
         return ReplaceResult(inode.number, replacement.size, patches.size, g.filesystemReadOnly, (inode.flags and READ_ONLY_FLAG) != 0L)
     }

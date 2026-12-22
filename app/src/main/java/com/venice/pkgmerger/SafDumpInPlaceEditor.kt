@@ -59,10 +59,16 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
                 ?: throw IOException("Le fournisseur SAF refuse la création du fichier dans le dump")
             try {
                 copyIntoExisting(created.uri, replacementUri)
+                val visible=findUniqueChild(parent,name)
+                if(visible==null || visible.uri!=created.uri || !visible.isFile) {
+                    throw IOException("Le fichier ajouté n'est pas visible à son emplacement final dans le dump")
+                }
             } catch (failure: Exception) {
-                if (!created.delete()) {
+                val deleted=runCatching { created.delete() }.getOrDefault(false)
+                val remains=runCatching { findUniqueChild(parent,name)!=null }.getOrDefault(true)
+                if(!deleted || remains) {
                     throw IOException(
-                        "Ajout interrompu : le fournisseur SAF n'a pas supprimé l'entrée partielle '$name'. Vérifie le dump avant toute autre modification.",
+                        "Ajout interrompu : l'entrée partielle '$name' n'a pas pu être supprimée et vérifiée. Vérifie le dump avant toute autre modification.",
                         failure
                     )
                 }

@@ -235,7 +235,7 @@ class PkgInspectorActivity : Activity() {
             "Aucun élément à afficher" to listOf("Nothing to display","Nada que mostrar","Nada para mostrar","Nichts anzuzeigen"),
             "Informations du package copiées." to listOf("Package information copied.","Información del paquete copiada.","Informações do pacote copiadas.","Paketinformationen kopiert."),
             "Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS." to listOf("Unsupported format. Supported: PKG, EXFAT, FFPKG and FFPFS.","Formato no compatible. Admitidos: PKG, EXFAT, FFPKG y FFPFS.","Formato não suportado. Aceites: PKG, EXFAT, FFPKG e FFPFS.","Nicht unterstütztes Format. Unterstützt: PKG, EXFAT, FFPKG und FFPFS."),
-            localizedInspectorText("Sélectionne d'abord un package.") to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus."),
+            "Sélectionne d'abord un package." to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus."),
             "Ce fichier est vide." to listOf("This file is empty.","Este archivo está vacío.","Este ficheiro está vazio.","Diese Datei ist leer."),
             "Aperçu impossible." to listOf("Preview unavailable.","Vista previa no disponible.","Pré-visualização indisponível.","Vorschau nicht verfügbar."),
             "Rapport exporté." to listOf("Report exported.","Informe exportado.","Relatório exportado.","Bericht exportiert."),
@@ -1189,29 +1189,26 @@ class PkgInspectorActivity : Activity() {
 
         private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> {
         fun normalize(path:String)=path.replace('\\','/').trim().trim('/').replace(Regex("/+"),"/")
-        // Conserver les chemins physiques exacts du package.
-        // Fusionner Image0/ et Sc0/ masquait des entrées distinctes.
+        // Les chemins sont sensibles à la casse : ne jamais fusionner deux fichiers
+        // distincts uniquement parce que leur nom ne diffère que par les majuscules.
         fun logicalPath(raw:String):String = normalize(raw)
         val byPath=linkedMapOf<String,TreeEntry>()
         data.files.forEach { file ->
             val raw=normalize(file.path)
             val logical=logicalPath(raw)
             if(logical.isNotBlank()) {
-                val entry=TreeEntry(logical,false,file.size,raw)
-                val key=logical.lowercase(Locale.ROOT)
-                val old=byPath[key]
-                val isImage0=raw.startsWith("Image0/",true)
-                if(old==null || (isImage0 && !old.rawPath.startsWith("Image0/",true))) byPath[key]=entry
+                // Une même entrée physique ne doit apparaître qu'une fois, mais les
+                // variantes de casse et Image0/Sc0 restent toutes visibles.
+                byPath.putIfAbsent(logical,TreeEntry(logical,false,file.size,raw))
             }
         }
-        // Keep original path casing for directories: byPath keys are lowercase lookup keys only.
-        val dirsByKey=linkedMapOf<String,String>()
+        val dirsByPath=linkedMapOf<String,String>()
         fun addDirectoryAndParents(path:String) {
             if(path.isBlank()) return
             val parts=path.split('/')
             for(i in 1..parts.size) {
                 val directory=parts.take(i).joinToString("/")
-                dirsByKey.putIfAbsent(directory.lowercase(Locale.ROOT),directory)
+                dirsByPath.putIfAbsent(directory,directory)
             }
         }
         byPath.values.forEach { entry ->
@@ -1228,14 +1225,14 @@ class PkgInspectorActivity : Activity() {
                 if(index==parts.lastIndex) part
                 else {
                     val parent=parts.take(index+1).joinToString("/")
-                    dirsByKey[parent.lowercase(Locale.ROOT)] ?: parent
+                    dirsByPath[parent] ?: parent
                 }
             }.joinToString("/")
             TreeEntry(canonicalPath,false,entry.size,entry.rawPath)
         }
-        val entries=(dirsByKey.values.map { TreeEntry(it,true,0L,it) }+canonicalFiles)
-            .distinctBy { it.path.lowercase(Locale.ROOT) }
-        val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) }))
+        val entries=(dirsByPath.values.map { TreeEntry(it,true,0L,it) }+canonicalFiles)
+            .distinctBy { it.path }
+        val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) },{it.path}))
         val grouped=sorted.groupBy { it.path.substringBeforeLast('/',"") }
         return Pair(sorted,grouped)
     }
@@ -2101,7 +2098,7 @@ class PkgInspectorActivity : Activity() {
         val generation=inspectionGeneration
         val snapshot=files.toList()
         if(snapshot.isEmpty()) {
-            Toast.makeText(this,localizedInspectorText("Aucun fichier ")+localizedInspectorText(title)+" "+localizedInspectorText("détecté dans l’index du package.")",Toast.LENGTH_LONG).show()
+            Toast.makeText(this,localizedInspectorText("Aucun fichier ")+localizedInspectorText(title)+" "+localizedInspectorText("détecté dans l’index du package."),Toast.LENGTH_LONG).show()
             return
         }
         val ordered=snapshot.sortedBy { it.path.lowercase(Locale.ROOT) }

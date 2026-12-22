@@ -132,6 +132,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         }
         val fatOffsetBytes=Math.addExact(partitionOffset,Math.multiplyExact(fatOffset,sectorSize))
         val fat=source.readSourceRange(fatOffsetBytes,fatBytesLength.toInt())
+        if(clusterCount>Int.MAX_VALUE.toLong()) throw IOException("Volume exFAT trop grand pour le validateur Android")
         val volume=Volume(sectorSize,clusterSize,heapOffset,clusterCount,fat)
         var directoryFirst=rootCluster
         var directoryNoFatChain=false

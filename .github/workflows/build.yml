@@ -3978,7 +3978,7 @@ jobs:
                   if(ext=="pkg" || ext=="fpkg") options.add("REMPLACER UNE ENTRÉE PKG")
                   if(ext=="ffpkg") options.add("REMPLACER UN FICHIER UFS2")
                   if(ext=="exfat") options.add("REMPLACER UN FICHIER exFAT")
-                  if(ext=="ffpfs") options.add("INSPECTION FFPFS")
+                  if(ext=="ffpfs") options.add("REMPLACER UN FICHIER PFS")
                   options.add("ÉDITER UN DUMP PS4 / PS5")
                   options.add("CAPACITÉS ET LIMITES")
                   showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
@@ -3986,7 +3986,7 @@ jobs:
                           "REMPLACER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg",path) }
                           "REMPLACER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG") { path -> pickDirectReplacement("ffpkg",path) }
                           "REMPLACER UN FICHIER exFAT" -> promptDirectPath("CHEMIN INTERNE exFAT") { path -> pickDirectReplacement("exfat",path) }
-                          "INSPECTION FFPFS" -> showStyledText("FFPFS",caps+"\n\nLe format reste en lecture seule tant que la cartographie et l'intégrité ne sont pas validées.",false)
+                          "REMPLACER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS") { path -> pickDirectReplacement("ffpfs",path) }
                           "ÉDITER UN DUMP PS4 / PS5" -> {
                               val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
                               startActivityForResult(intent,directDumpTreePick)
@@ -4169,6 +4169,10 @@ jobs:
                       else if(mode=="exfat") runDirectEditorTask("REMPLACEMENT exFAT") {
                           val result=ExfatPathEditor(this,source).replacePath(path,replacement)
                           "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
+                      }
+                      else if(mode=="ffpfs") runDirectEditorTask("REMPLACEMENT FFPFS") {
+                          val result=PfsInPlaceEditor(this,source).replaceFileByPath(path,replacement)
+                          "Fichier "+path+" remplacé directement dans l'image PFS. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments."
                       }
                       return
                   }

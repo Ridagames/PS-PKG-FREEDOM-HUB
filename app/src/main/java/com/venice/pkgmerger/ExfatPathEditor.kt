@@ -136,7 +136,9 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         val volume=Volume(sectorSize,clusterSize,heapOffset,clusterCount,fat)
         var directoryFirst=rootCluster
         var directoryNoFatChain=false
-        var directory=volume.readDirectory(rootCluster)
+        val rootDirectory=volume.readDirectory(rootCluster)
+        val rootClusters=volume.fileClusters(rootCluster,rootDirectory.size.toLong(),false).toHashSet()
+        var directory=rootDirectory
         // Load and validate the active allocation bitmap before any destructive edit.
         // This is a consistency check only; clusters are not yet reclaimed by deletePath.
         val bitmapInfoText=NativeEngine.parseExfatAllocationBitmap(directory,clusterCount.toInt())
@@ -178,7 +180,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             }
             val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
             val parentClusters=volume.fileClusters(directoryFirst,directory.size.toLong(),directoryNoFatChain).toHashSet()
-            if(targetClusters.any { it in bitmapClusters || it in parentClusters }) {
+            if(targetClusters.any { it in bitmapClusters || it in parentClusters || it in rootClusters }) {
                 throw IOException("Suppression refusée : les clusters du fichier chevauchent des métadonnées exFAT")
             }
             val reclaimPatches=ArrayList<SourceRangePatch>()
@@ -198,12 +200,15 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             }
             // FAT chains are cleared only for files whose NoFatChain flag is not set.
             if(!targetNoFatChain) {
-                for(cluster in targetClusters) {
+                for((index,cluster) in targetClusters.withIndex()) {
                     val fatAt=Math.multiplyExact(cluster,4L)
                     if(fatAt<0L || fatAt+4L>fat.size.toLong()) throw IOException("Entrée FAT exFAT hors limites")
                     val expectedFat=fat.copyOfRange(fatAt.toInt(),fatAt.toInt()+4)
                     val value=u32(fat,fatAt.toInt())
-                    if(value>=0xfffffff8L || value==0xfffffff7L || value<2L || value>=clusterCount+2L) {
+                    val last=index==targetClusters.lastIndex
+                    if(last) {
+                        if(value<0xfffffff8L) throw IOException("Fin de chaîne FAT exFAT invalide pendant la libération")
+                    } else if(value>=0xfffffff8L || value==0xfffffff7L || value<2L || value>=clusterCount+2L) {
                         throw IOException("Chaîne FAT exFAT incohérente pendant la libération")
                     }
                     reclaimPatches+=SourceRangePatch(

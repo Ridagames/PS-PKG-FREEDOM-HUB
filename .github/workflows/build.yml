@@ -4170,9 +4170,11 @@ jobs:
                               "Fichier "+path+" modifié directement dans la source. Inode "+result.inodeNumber+" ; "+result.segmentCount+" segments. Les éventuels hashes ou manifestes externes ne sont pas recalculés."
                           }
                       }
-                      else if(mode=="exfat") runDirectEditorTask("REMPLACEMENT exFAT") {
-                          val result=ExfatPathEditor(this,source).replacePath(path,replacement)
-                          "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
+                      else if(mode=="exfat") showStyledChoices("ÉCRITURE DIRECTE DANS LE VOLUME exFAT",listOf("ANNULER","CONFIRMER L'ÉCRITURE")) { selected ->
+                          if(selected==1) runDirectEditorTask("REMPLACEMENT exFAT") {
+                              val result=ExfatPathEditor(this,source).replacePath(path,replacement)
+                              "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
+                          }
                       }
                       else if(mode=="ffpfs") showStyledChoices("PFS : CRC / MANIFESTES / FLAGS READ-ONLY NON MIS À JOUR",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
                           if(selected==1) runDirectEditorTask("REMPLACEMENT FFPFS") {

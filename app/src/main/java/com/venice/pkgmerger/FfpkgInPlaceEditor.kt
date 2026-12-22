@@ -76,34 +76,152 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if (mode != 0x4000) throw IOException("Un composant du chemin UFS2 n'est pas un dossier")
         val length = ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(16)
         if (length <= 0L || length > MAX_DIRECTORY_BYTES) throw IOException("Répertoire UFS2 trop volumineux ou vide")
-        val plan = NativeEngine.planUfs2InodeRange(sb, inode, 0L, sbOffset, source.sourceSize(), 0L, length)
-        if (!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
-        val segments = JSONObject(plan.removePrefix("OK:")).getJSONArray("segments")
-        val output = ByteArray(length.toInt())
-        var covered = 0L
-        val physicalRanges = ArrayList<Pair<Long, Long>>()
-        for (i in 0 until segments.length()) {
-            val segment = segments.getJSONObject(i)
-            val sourceOffset = segment.getLong("sourceOffset")
-            val segmentLength = segment.getLong("length")
-            val logicalOffset = segment.getLong("logicalOffset")
-            if (segmentLength <= 0L || logicalOffset != covered || segmentLength > length - covered ||
-                sourceOffset < 0L || sourceOffset > source.sourceSize() ||
-                segmentLength > source.sourceSize() - sourceOffset || segmentLength > Int.MAX_VALUE) {
+        val segments=mapInodeRange(sb,inode,sbOffset,0L,length)
+        val output=ByteArray(length.toInt())
+        var covered=0L
+        for(segment in segments) {
+            if(segment.logicalOffset!=covered || segment.length<=0 || segment.length.toLong()>length-covered) {
                 throw IOException("Cartographie de répertoire UFS2 incohérente")
             }
-            val physicalEnd = sourceOffset + segmentLength
-            if (physicalRanges.any { sourceOffset < it.second && physicalEnd > it.first }) {
-                throw IOException("Les blocs du répertoire UFS2 se chevauchent")
-            }
-            physicalRanges += sourceOffset to physicalEnd
-            val bytes = source.readSourceRange(sourceOffset, segmentLength.toInt())
-            if (bytes.size.toLong() != segmentLength) throw IOException("Lecture UFS2 incomplète")
-            bytes.copyInto(output, logicalOffset.toInt())
-            covered += segmentLength
+            val bytes=source.readSourceRange(segment.sourceOffset,segment.length)
+            if(bytes.size!=segment.length) throw IOException("Lecture UFS2 incomplète")
+            bytes.copyInto(output,segment.logicalOffset.toInt())
+            covered+=segment.length.toLong()
         }
-        if (covered != length) throw IOException("Cartographie UFS2 incomplète")
+        if(covered!=length) throw IOException("Cartographie UFS2 incomplète")
         return output
+    }
+
+
+    private data class Ufs2MappedSegment(val sourceOffset:Long,val length:Int,val logicalOffset:Long)
+
+    /**
+     * Maps direct, single-, double- and triple-indirect UFS2 blocks without modifying
+     * allocation metadata. All pointer blocks and data extents are bounds/alias checked.
+     */
+    private fun mapInodeRange(
+        sb:ByteArray,
+        inode:ByteArray,
+        sbOffset:Long,
+        logicalOffset:Long,
+        rangeLength:Long
+    ):List<Ufs2MappedSegment> {
+        val parsed=NativeEngine.parseUfs2Superblock(sb,0L,sbOffset)
+        if(!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
+        val geometry=JSONObject(parsed.removePrefix("OK:"))
+        val blockSize=geometry.getLong("blockSize")
+        val fragmentSize=geometry.getLong("fragmentSize")
+        val fragmentsPerBlock=geometry.getLong("fragmentsPerBlock")
+        val filesystemFragments=geometry.getLong("filesystemFragments")
+        val fileSize=ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(16)
+        if(blockSize !in 4096L..65536L || fragmentSize<=0L || fragmentsPerBlock<=0L ||
+            blockSize!=fragmentSize*fragmentsPerBlock || fileSize<=0L ||
+            logicalOffset<0L || rangeLength<=0L || logicalOffset>fileSize || rangeLength>fileSize-logicalOffset) {
+            throw IOException("Géométrie ou plage de fichier UFS2 invalide")
+        }
+        val filesystemBytes=try { Math.multiplyExact(filesystemFragments,fragmentSize) }
+            catch(_:ArithmeticException) { throw IOException("Taille du système UFS2 débordante") }
+        if(filesystemBytes>source.sourceSize()) throw IOException("Le système UFS2 dépasse l'image sélectionnée")
+        val pointersPerBlock=(blockSize/8L).toLong()
+        val maximumBlocks=try {
+            Math.addExact(12L,Math.addExact(pointersPerBlock,
+                Math.addExact(Math.multiplyExact(pointersPerBlock,pointersPerBlock),
+                    Math.multiplyExact(Math.multiplyExact(pointersPerBlock,pointersPerBlock),pointersPerBlock))))
+        } catch(_:ArithmeticException) { Long.MAX_VALUE }
+        val blockCount=try { Math.addExact(fileSize,blockSize-1L)/blockSize }
+            catch(_:ArithmeticException) { throw IOException("Nombre de blocs UFS2 débordant") }
+        if(blockCount<=0L || blockCount>maximumBlocks || blockCount>1_000_000L) {
+            throw IOException("Arborescence d'indirection UFS2 trop volumineuse ou invalide")
+        }
+        val pointerBlocks=LinkedHashMap<Long,ByteArray>()
+        val pointerRanges=ArrayList<Pair<Long,Long>>()
+        fun readPointerBlock(fragment:Long):ByteArray {
+            if(fragment<=0L || fragment%fragmentsPerBlock!=0L ||
+                fragment>filesystemFragments || fragmentsPerBlock>filesystemFragments-fragment) {
+                throw IOException("Pointeur de bloc indirect UFS2 invalide")
+            }
+            if(pointerBlocks.containsKey(fragment)) throw IOException("Cycle ou bloc indirect UFS2 partagé détecté")
+            val offset=try { Math.multiplyExact(fragment,fragmentSize) }
+                catch(_:ArithmeticException) { throw IOException("Offset de bloc indirect UFS2 débordant") }
+            if(offset<0L || offset>filesystemBytes || blockSize>filesystemBytes-offset ||
+                offset>source.sourceSize() || blockSize>source.sourceSize()-offset) {
+                throw IOException("Bloc indirect UFS2 hors de l'image")
+            }
+            val bytes=source.readSourceRange(offset,blockSize.toInt())
+            if(bytes.size!=blockSize.toInt()) throw IOException("Lecture incomplète d'un bloc indirect UFS2")
+            pointerBlocks[fragment]=bytes
+            pointerRanges+=offset to (offset+blockSize)
+            return bytes
+        }
+        fun indirectValue(bytes:ByteArray,index:Long):Long {
+            if(index<0L || index>=pointersPerBlock) throw IOException("Index de bloc indirect UFS2 hors limites")
+            val at=Math.multiplyExact(index,8L).toInt()
+            return ByteBuffer.wrap(bytes,at,8).order(ByteOrder.LITTLE_ENDIAN).long
+        }
+        val direct=LongArray(12) { index ->
+            ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(112+index*8)
+        }
+        val indirect=LongArray(3) { index ->
+            ByteBuffer.wrap(inode).order(ByteOrder.LITTLE_ENDIAN).getLong(208+index*8)
+        }
+        fun dataFragmentFor(blockIndex:Long):Long {
+            if(blockIndex<12L) return direct[blockIndex.toInt()]
+            var relative=blockIndex-12L
+            if(relative<pointersPerBlock) {
+                if(indirect[0]==0L) throw IOException("Pointeur UFS2 single-indirect absent")
+                return indirectValue(readPointerBlock(indirect[0]),relative)
+            }
+            relative-=pointersPerBlock
+            val doubleCapacity=Math.multiplyExact(pointersPerBlock,pointersPerBlock)
+            if(relative<doubleCapacity) {
+                if(indirect[1]==0L) throw IOException("Pointeur UFS2 double-indirect absent")
+                val first=indirectValue(readPointerBlock(indirect[1]),relative/pointersPerBlock)
+                if(first==0L) throw IOException("Pointeur UFS2 double-indirect intermédiaire absent")
+                return indirectValue(readPointerBlock(first),relative%pointersPerBlock)
+            }
+            relative-=doubleCapacity
+            val tripleCapacity=Math.multiplyExact(doubleCapacity,pointersPerBlock)
+            if(relative>=tripleCapacity || indirect[2]==0L) throw IOException("Pointeur UFS2 triple-indirect absent ou hors limites")
+            val first=indirectValue(readPointerBlock(indirect[2]),relative/tripleCapacity.coerceAtLeast(1L))
+            if(first==0L) throw IOException("Pointeur UFS2 triple-indirect de premier niveau absent")
+            val remainder=relative%tripleCapacity
+            val second=indirectValue(readPointerBlock(first),remainder/doubleCapacity)
+            if(second==0L) throw IOException("Pointeur UFS2 triple-indirect de deuxième niveau absent")
+            return indirectValue(readPointerBlock(second),remainder%pointersPerBlock)
+        }
+        val dataRanges=ArrayList<Pair<Long,Long>>()
+        val result=ArrayList<Ufs2MappedSegment>()
+        var logical=logicalOffset
+        val requestedEnd=Math.addExact(logicalOffset,rangeLength)
+        while(logical<requestedEnd) {
+            val blockIndex=logical/blockSize
+            val within=logical%blockSize
+            val fragment=dataFragmentFor(blockIndex)
+            if(fragment<=0L || fragment%fragmentsPerBlock!=0L ||
+                fragment>filesystemFragments) throw IOException("Pointeur de données UFS2 invalide")
+            val chunk=minOf(blockSize-within,requestedEnd-logical)
+            val fragmentCount=Math.addExact(chunk,fragmentSize-1L)/fragmentSize
+            if(fragmentCount>filesystemFragments-fragment) throw IOException("Plage de données UFS2 hors du système de fichiers")
+            val offset=Math.addExact(Math.multiplyExact(fragment,fragmentSize),within)
+            if(offset<0L || offset>filesystemBytes || chunk>filesystemBytes-offset ||
+                offset>source.sourceSize() || chunk>source.sourceSize()-offset || chunk>Int.MAX_VALUE) {
+                throw IOException("Plage physique UFS2 hors limites")
+            }
+            val end=Math.addExact(offset,chunk)
+            if(dataRanges.any { offset<it.second && end>it.first }) {
+                throw IOException("Les blocs de données UFS2 se chevauchent")
+            }
+            if(pointerRanges.any { offset<it.second && end>it.first }) {
+                throw IOException("Les données UFS2 chevauchent un bloc indirect")
+            }
+            dataRanges+=offset to end
+            result+=Ufs2MappedSegment(offset,chunk.toInt(),logical)
+            logical=Math.addExact(logical,chunk)
+        }
+        if(dataRanges.any { data -> pointerRanges.any { pointer -> data.first<pointer.second && data.second>pointer.first } }) {
+            throw IOException("Les données UFS2 chevauchent un bloc de pointeurs indirects")
+        }
+        return result
     }
 
     data class DeleteResult(val parentInode:Long,val targetInode:Long,val recordOffset:Long,val directoryBytesPatched:Int,val inodeAndDataReclaimed:Boolean)

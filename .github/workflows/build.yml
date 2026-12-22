@@ -4135,14 +4135,17 @@ jobs:
               }
           
               private fun showDirectEditor() {
-                  if (selectedUri == null) { showStyledText("ÉDITEUR DIRECT","Aucune source sélectionnée.",false); return }
+                  val source=selectedUri ?: run { showStyledText("ÉDITEUR DIRECT","Aucune source sélectionnée.",false); return }
                   val ext=selectedExtension.lowercase(Locale.ROOT)
                   val caps=EditorFormatSupport.forExtension(ext).joinToString("\n") { c ->
                       val label=when(c.operation) { EditorFormatSupport.Operation.INSPECT->"LECTURE"; EditorFormatSupport.Operation.ADD->"AJOUT"; EditorFormatSupport.Operation.DELETE->"SUPPRESSION"; EditorFormatSupport.Operation.REPLACE->"REMPLACEMENT" }
                       label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit
                   }
                   val options=mutableListOf<String>()
-                  if(ext=="pkg" || ext=="fpkg") options.add("REMPLACER UNE ENTRÉE PKG")
+                  if(ext=="pkg" || ext=="fpkg") {
+                      options.add("REMPLACER UNE ENTRÉE PKG")
+                      options.add("SUPPRIMER UNE ENTRÉE PKG")
+                  }
                   if(ext=="ffpkg") options.add("REMPLACER UN FICHIER UFS2")
                   if(ext=="exfat") options.add("REMPLACER UN FICHIER exFAT")
                   if(ext=="ffpfs") options.add("REMPLACER UN FICHIER PFS")
@@ -4151,6 +4154,14 @@ jobs:
                   showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
                       when(options[choice]) {
                           "REMPLACER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg",path) }
+                          "SUPPRIMER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG À SUPPRIMER") { path ->
+                              showStyledChoices("PKG : SUPPRESSION DIRECTE DANS LA TABLE",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
+                                  if(selected==1) runDirectEditorTask("SUPPRESSION PKG") {
+                                      val result=PkgInPlaceEditor(this,source).deleteEntryByName(path,true)
+                                      "Entrée "+path+" retirée de la table du PKG d'origine. Nouvelle table : "+result.newEntryCount+" entrées. Les octets de données restent dans le conteneur ; signature et empreintes invalidées."
+                                  }
+                              }
+                          }
                           "REMPLACER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG") { path -> pickDirectReplacement("ffpkg",path) }
                           "REMPLACER UN FICHIER exFAT" -> promptDirectPath("CHEMIN INTERNE exFAT") { path -> pickDirectReplacement("exfat",path) }
                           "REMPLACER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS") { path -> pickDirectReplacement("ffpfs",path) }

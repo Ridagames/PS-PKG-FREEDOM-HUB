@@ -65,7 +65,8 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         val volume = Volume(sectorSize, clusterSize, heapOffset, clusterCount, fat)
         var directoryFirst=rootCluster
         var directoryNoFatChain=false
-        var directory = volume.readDirectory(rootCluster)
+        val rootDirectory=volume.readDirectory(rootCluster)
+        var directory=rootDirectory
         val bitmapInfoText=NativeEngine.parseExfatAllocationBitmap(directory,clusterCount.toInt())
         if(!bitmapInfoText.startsWith("OK:")) {
             throw IOException(bitmapInfoText.removePrefix("ERROR: ").ifBlank { bitmapInfoText })
@@ -79,7 +80,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
         if(allocationBitmap.size.toLong()!=bitmapLength) throw IOException("Lecture incomplète du bitmap exFAT")
         validateAllocationBitmap(allocationBitmap,clusterCount)
-        val rootClusters=volume.fileClusters(rootCluster,directory.size.toLong(),false).toHashSet()
+        val rootClusters=volume.fileClusters(rootCluster,rootDirectory.size.toLong(),false).toHashSet()
         val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
         val upcaseClusters=HashSet<Long>()
         var systemOffset=0
@@ -113,6 +114,9 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 if(clusters.any { it in systemClusters || it in parentClusters }) {
                     throw IOException("Remplacement refusé : le fichier chevauche des métadonnées ou son répertoire parent")
                 }
+                assertNoOtherClusterReferences(
+                    rootDirectory,rootCluster,internalPath.replace('\\','/').trim('/'),clusters.toHashSet(),volume
+                )
                 for(cluster in clusters) {
                     val bit=(cluster-2L).toInt()
                     if((allocationBitmap[bit/8].toInt() and (1 shl (bit%8)))==0) {

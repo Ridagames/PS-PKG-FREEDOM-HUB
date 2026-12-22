@@ -24,7 +24,7 @@ internal object EditorFormatSupport {
                 Capability(Operation.INSPECT, true, "Volume exFAT brut ou partition MBR/GPT détectée ; parcours des chemins et entry-sets à l'offset réel"),
                 Capability(Operation.REPLACE, true, "Fichier interne, taille identique, 32 Mio maximum ; chaîne FAT et bitmap d'allocation validés"),
                 Capability(Operation.ADD, false, "Allocation clusters, bitmap et répertoire non implémentés"),
-                Capability(Operation.DELETE, true, "Fichiers et dossiers vides : entry-set, bitmap et chaîne FAT mis à jour dans une transaction ; références croisées et métadonnées système protégées")
+                Capability(Operation.DELETE, true, "Fichiers et dossiers vides : entry-set, bitmap et FAT mis à jour ensemble ; VolumeDirty géré dans les deux boot regions, PercentInUse recalculé ; références croisées protégées")
             )
             "ffpkg" -> listOf(
                 Capability(Operation.INSPECT, true, "Image UFS2 brute ; superbloc recherché aux offsets standards"),

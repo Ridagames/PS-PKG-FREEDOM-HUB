@@ -473,7 +473,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
     }
 
     /**
-     * Refuse de libérer un cluster encore référencé par un autre fichier ou dossier.
+     * Refuse d'écrire ou de libérer des clusters encore référencés par un autre élément.
      * exFAT ne possède pas de liens physiques : toute référence concurrente indique
      * une corruption ou un chevauchement de chaînes, donc l'édition doit s'arrêter.
      */
@@ -511,7 +511,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                     throw IOException("Volume exFAT trop volumineux pour vérifier toutes les références de clusters")
                 }
                 if(clusters.any { it in targetClusters }) {
-                    throw IOException("Suppression refusée : un autre élément exFAT référence les mêmes clusters")
+                    throw IOException("Opération refusée : un autre élément exFAT référence les mêmes clusters")
                 }
                 if(isDirectory) {
                     if(!visitedDirectories.add(first)) throw IOException("Référence de dossier exFAT cyclique ou partagée")

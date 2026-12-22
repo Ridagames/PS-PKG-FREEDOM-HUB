@@ -607,7 +607,7 @@ class PkgInspectorActivity : Activity() {
             else if(mode=="ffpfs") showStyledChoices("AVERTISSEMENT PFS",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPFS") {
                     val result=PfsInPlaceEditor(this,source).replaceFileByPath(path,replacement)
-                    "Fichier "+path+" remplacé directement dans l'image PFS. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments. Indicateur read-only de l'image : "+result.filesystemReadOnly+". Les CRC, manifestes ou contrôles externes éventuels ne sont pas recalculés."
+                    "Fichier "+path+" remplacé directement dans l'image PFS. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments. Image read-only : "+result.filesystemReadOnly+" ; fichier read-only : "+result.fileReadOnly+". Les CRC, manifestes ou contrôles externes éventuels ne sont pas recalculés."
                 }
             }
             return

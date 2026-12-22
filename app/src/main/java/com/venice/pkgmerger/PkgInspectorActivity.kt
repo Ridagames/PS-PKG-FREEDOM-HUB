@@ -2077,6 +2077,16 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showDirectEntryActions(entry:TreeEntry,mode:String) {
+        if(mode=="exfat") {
+            val source=selectedUri ?: return
+            val partition=detectExfatPartition(source,selectedExtension)
+            if(partition==null) {
+                showStyledText("ÉDITEUR exFAT","Aucun volume exFAT valide n'a été détecté dans la source sélectionnée.",false)
+                return
+            }
+            selectedExfatPartitionOffset=partition.first
+            selectedExfatPartitionLength=partition.second
+        }
         val actions=listOf("REMPLACER CETTE ENTRÉE","SUPPRIMER CETTE ENTRÉE")
         showStyledChoices("ÉDITION DIRECTE • "+entry.path,actions) { choice ->
             if(choice==0) {

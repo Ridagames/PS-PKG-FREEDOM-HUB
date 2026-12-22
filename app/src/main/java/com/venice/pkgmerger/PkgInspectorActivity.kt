@@ -2142,9 +2142,11 @@ class PkgInspectorActivity : Activity() {
                     if (parent.listFiles().any { it.name == fileName }) {
                         throw IOException("Le fichier existe déjà dans la destination : "+entry.path)
                     }
+                    if(entry.size<0L) throw IOException("Taille de fichier négative : "+entry.path)
                     val destination = parent.createFile("application/octet-stream",fileName)
                         ?: throw IOException("Création du fichier impossible : "+entry.path)
                     var written = 0L
+                    val sourceDigest = java.security.MessageDigest.getInstance("SHA-256")
                     try {
                         contentResolver.openOutputStream(destination.uri,"w")?.use { output ->
                             val chunkSize = 1024 * 1024
@@ -2152,14 +2154,33 @@ class PkgInspectorActivity : Activity() {
                                 val count = minOf(chunkSize.toLong(),entry.size-written).toInt()
                                 val bytes = DumpForgeInspector.readRange(this,source,extension,entry.rawPath,written,count)
                                     ?: throw IOException("Lecture impossible : "+entry.path+" à l'offset "+written)
-                                if (bytes.isEmpty() || bytes.size > count) throw IOException("Bloc de données invalide : "+entry.path)
+                                if (bytes.isEmpty() || bytes.size > count || bytes.size.toLong()>entry.size-written) {
+                                    throw IOException("Bloc de données invalide : "+entry.path)
+                                }
                                 output.write(bytes)
+                                sourceDigest.update(bytes)
                                 written = Math.addExact(written,bytes.size.toLong())
                             }
                             output.flush()
                         } ?: throw IOException("Ouverture de destination impossible : "+entry.path)
                         if (written != entry.size || destination.length() != entry.size) {
                             throw IOException("Vérification de taille échouée : "+entry.path)
+                        }
+                        val destinationDigest=java.security.MessageDigest.getInstance("SHA-256")
+                        var verified=0L
+                        contentResolver.openInputStream(destination.uri)?.use { input ->
+                            val buffer=ByteArray(1024*1024)
+                            while(true) {
+                                val count=input.read(buffer)
+                                if(count<0) break
+                                if(count==0) continue
+                                verified=Math.addExact(verified,count.toLong())
+                                if(verified>entry.size) throw IOException("La destination contient plus de données que prévu : "+entry.path)
+                                destinationDigest.update(buffer,0,count)
+                            }
+                        } ?: throw IOException("Relecture de destination impossible : "+entry.path)
+                        if(verified!=entry.size || !sourceDigest.digest().contentEquals(destinationDigest.digest())) {
+                            throw IOException("Vérification SHA-256 après extraction échouée : "+entry.path)
                         }
                     } catch (failureForFile: Exception) {
                         if (!destination.delete()) {

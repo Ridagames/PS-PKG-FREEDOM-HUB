@@ -304,7 +304,7 @@ class PkgInspectorActivity : Activity() {
         val soundId=resources.getIdentifier("bus_sound","raw",packageName)
         if(soundId!=0) {
             runCatching { inspectorBusPlayer?.release() }
-            inspectorBusPlayer=MediaPlayer.create(this,soundId)?.apply {
+            inspectorBusPlayer=runCatching { MediaPlayer.create(this,soundId) }.getOrNull()?.apply {
                 setOnCompletionListener { player ->
                     runCatching { player.release() }
                     if(inspectorBusPlayer===player) inspectorBusPlayer=null
@@ -326,7 +326,8 @@ class PkgInspectorActivity : Activity() {
 
     private fun setupInspectorUniverseMedia() {
         runCatching { universeVideo?.stopPlayback() }
-        runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
+        runCatching { universeMusicPlayer?.stop() }
+        runCatching { universeMusicPlayer?.release() }
         universeMusicPlayer=null
         val palette=themeColors()
         if(currentTheme=="CLASSIC") {
@@ -361,7 +362,7 @@ class PkgInspectorActivity : Activity() {
         }
         val musicId=resources.getIdentifier(musicName,"raw",packageName)
         if(musicId!=0) {
-            universeMusicPlayer=MediaPlayer.create(this,musicId)?.apply {
+            universeMusicPlayer=runCatching { MediaPlayer.create(this,musicId) }.getOrNull()?.apply {
                 isLooping=true
                 setOnCompletionListener { if(inspectorResumed) runCatching { start() } }
             }
@@ -3586,5 +3587,5 @@ class PkgInspectorActivity : Activity() {
 
     private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
     private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
-    override fun onDestroy() { inspectorResumed=false; stopInspectorBusAnimation(); coverGlowAnimator?.cancel(); runCatching { universeVideo?.stopPlayback() }; universeVideo=null; runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }; universeMusicPlayer=null; inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { inspectorResumed=false; stopInspectorBusAnimation(); coverGlowAnimator?.cancel(); runCatching { universeVideo?.stopPlayback() }; universeVideo=null; runCatching { universeMusicPlayer?.stop() }; runCatching { universeMusicPlayer?.release() }; universeMusicPlayer=null; inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
 }

@@ -2101,26 +2101,30 @@ class PkgInspectorActivity : Activity() {
                 }
                 showStyledChoices("CONFIRMER LA SUPPRESSION DIRECTE",listOf("ANNULER",warning,"CONFIRMER")) { selected ->
                     if(selected==2) {
-                        val source=selectedUri ?: return@showStyledChoices
-                        runDirectEditorTask("SUPPRESSION DIRECTE") {
-                            when(mode) {
-                                "pkg" -> {
-                                    val result=PkgInPlaceEditor(this,source).deleteEntryByName(entry.rawPath,true)
-                                    "Entrée "+entry.rawPath+" retirée de la table du PKG d'origine. Nouvelle table : "+result.newEntryCount+" entrées. Signature et empreintes invalidées."
+                        val source=selectedUri
+                        if(source==null) {
+                            showStyledText("SUPPRESSION DIRECTE","La source n'est plus sélectionnée.",false)
+                        } else {
+                            runDirectEditorTask("SUPPRESSION DIRECTE") {
+                                when(mode) {
+                                    "pkg" -> {
+                                        val result=PkgInPlaceEditor(this,source).deleteEntryByName(entry.rawPath,true)
+                                        "Entrée "+entry.rawPath+" retirée de la table du PKG d'origine. Nouvelle table : "+result.newEntryCount+" entrées. Signature et empreintes invalidées."
+                                    }
+                                    "ffpkg" -> {
+                                        val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
+                                        "Entrée "+entry.rawPath+" retirée du répertoire UFS2. Inode "+result.targetInode+" ; compteur de liens décrémenté. Inode et blocs non libérés."
+                                    }
+                                    "exfat" -> {
+                                        val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(entry.rawPath)
+                                        "Entrée "+entry.rawPath+" supprimée directement. "+result.entrySetBytes+" octets d'entry-set traités ; clusters libérés : "+result.clustersReclaimed+"."
+                                    }
+                                    "ffpfs" -> {
+                                        val result=PfsInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
+                                        "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+" ; liens restants "+result.linkCountAfter+". Inode et blocs non libérés."
+                                    }
+                                    else -> throw IOException("Format non pris en charge pour cette opération")
                                 }
-                                "ffpkg" -> {
-                                    val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
-                                    "Entrée "+entry.rawPath+" retirée du répertoire UFS2. Inode "+result.targetInode+" ; compteur de liens décrémenté. Inode et blocs non libérés."
-                                }
-                                "exfat" -> {
-                                    val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(entry.rawPath)
-                                    "Entrée "+entry.rawPath+" supprimée directement. "+result.entrySetBytes+" octets d'entry-set traités ; clusters libérés : "+result.clustersReclaimed+"."
-                                }
-                                "ffpfs" -> {
-                                    val result=PfsInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
-                                    "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+" ; liens restants "+result.linkCountAfter+". Inode et blocs non libérés."
-                                }
-                                else -> throw IOException("Format non pris en charge pour cette opération")
                             }
                         }
                     }

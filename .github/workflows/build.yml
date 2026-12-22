@@ -1542,7 +1542,10 @@ jobs:
                       currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC" else (prefs.getString("theme", "CLASSIC") ?: "CLASSIC")
                       ui.post {
                           showRestartPrompt(
-                              onLater = { startActivity(Intent(this, PkgInspectorActivity::class.java)) },
+                              onLater = {
+                                  prefs.edit().remove("reopen_pkg_inspector_after_restart").apply()
+                                  startActivity(Intent(this, PkgInspectorActivity::class.java))
+                              },
                               reopenConverter = false
                           )
                           intent.removeExtra("open_inspector_language_restart")
@@ -3663,13 +3666,13 @@ jobs:
                   heading.addView(titleView)
                   heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB"; textSize=9f; letterSpacing=.16f; setTextColor(cfg.second) })
                   header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
-                  header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(136),dp(50)))
+                  header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(150),dp(56)))
                   rootPanel.addView(header)
                   val content=ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
                   val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                   val selectCard=hubCard()
                   val selectRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-                  selectRow.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(0,dp(72),1f))
+                  selectRow.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(0,dp(102),1f))
                   coverFrame=FrameLayout(this).apply {
                       visibility=View.GONE
                       setPadding(dp(3),dp(3),dp(3),dp(3))
@@ -3683,9 +3686,9 @@ jobs:
                       outlineProvider=android.view.ViewOutlineProvider.BACKGROUND
                       contentDescription="Jaquette du package"
                   }
-                  coverFrame.addView(coverImage,FrameLayout.LayoutParams(dp(66),dp(66),Gravity.CENTER))
-                  selectRow.addView(coverFrame,LinearLayout.LayoutParams(dp(72),dp(72)).apply { leftMargin=dp(8) })
-                  selectCard.addView(selectRow,LinearLayout.LayoutParams(-1,dp(72)))
+                  coverFrame.addView(coverImage,FrameLayout.LayoutParams(dp(96),dp(96),Gravity.CENTER))
+                  selectRow.addView(coverFrame,LinearLayout.LayoutParams(dp(102),dp(102)).apply { leftMargin=dp(8) })
+                  selectCard.addView(selectRow,LinearLayout.LayoutParams(-1,dp(102)))
                   column.addView(selectCard,cardLp())
                   val infoCard=hubCard()
                   metadata=TextView(this).apply {
@@ -3798,7 +3801,37 @@ jobs:
                       "Aucun élément à afficher" to listOf("Nothing to display","Nada que mostrar","Nada para mostrar","Nichts anzuzeigen"),
                       "Informations du package copiées." to listOf("Package information copied.","Información del paquete copiada.","Informações do pacote copiadas.","Paketinformationen kopiert."),
                       "Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS." to listOf("Unsupported format. Supported: PKG, EXFAT, FFPKG and FFPFS.","Formato no compatible. Admitidos: PKG, EXFAT, FFPKG y FFPFS.","Formato não suportado. Aceites: PKG, EXFAT, FFPKG e FFPFS.","Nicht unterstütztes Format. Unterstützt: PKG, EXFAT, FFPKG und FFPFS."),
-                      localizedInspectorText("Sélectionne d'abord un package.") to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus."),
+                      "Sélectionne d'abord un package." to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus."),
+                      "Informations du fichier" to listOf("File information","Información del archivo","Informações do ficheiro","Dateiinformationen"),
+                      "Aperçu du fichier" to listOf("File preview","Vista previa del archivo","Pré-visualização do ficheiro","Dateivorschau"),
+                      "Extraire uniquement ce fichier" to listOf("Export this file only","Extraer solo este archivo","Exportar apenas este ficheiro","Nur diese Datei exportieren"),
+                      "Informations copiées." to listOf("Information copied.","Información copiada.","Informação copiada.","Informationen kopiert."),
+                      "Lecture impossible à cet offset." to listOf("Unable to read at this offset.","No se puede leer en este desplazamiento.","Não foi possível ler neste deslocamento.","Lesen an diesem Offset nicht möglich."),
+                      "Offset " to listOf("Offset ","Desplazamiento ","Deslocamento ","Offset "),
+                      "octets / " to listOf("bytes / ","bytes / ","bytes / ","Bytes / "),
+                      "Arborescence volumineuse" to listOf("Large file tree","Árbol de archivos grande","Árvore de ficheiros extensa","Großer Dateibaum"),
+                      "Ce package contient " to listOf("This package contains ","Este paquete contiene ","Este pacote contém ","Dieses Paket enthält "),
+                      " entrées. Pour éviter de bloquer le téléphone, ouvre les dossiers progressivement ou utilise la recherche." to listOf(" entries. To avoid freezing the phone, expand folders gradually or use search."," entradas. Para evitar bloquear el teléfono, abre las carpetas poco a poco o usa la búsqueda."," entradas. Para evitar bloquear o telemóvel, abre as pastas gradualmente ou usa a pesquisa."," Einträge. Um das Telefon nicht zu blockieren, öffne Ordner schrittweise oder verwende die Suche."),
+                      "FICHIER :" to listOf("FILE:","ARCHIVO:","FICHEIRO:","DATEI:"),
+                      "Nom : " to listOf("Name: ","Nombre: ","Nome: ","Name: "),
+                      "Chemin dans le package : " to listOf("Package path: ","Ruta del paquete: ","Caminho no pacote: ","Paketpfad: "),
+                      "Chemin source : " to listOf("Source path: ","Ruta de origen: ","Caminho de origem: ","Quellpfad: "),
+                      "Extension : " to listOf("Extension: ","Extensión: ","Extensão: ","Erweiterung: "),
+                      "Taille exacte : " to listOf("Exact size: ","Tamaño exacto: ","Tamanho exato: ","Exakte Größe: "),
+                      "Taille lisible : " to listOf("Readable size: ","Tamaño legible: ","Tamanho legível: ","Lesbare Größe: "),
+                      "Taille hexadécimale : " to listOf("Hex size: ","Tamaño hexadecimal: ","Tamanho hexadecimal: ","Hexadezimale Größe: "),
+                      "Type : fichier" to listOf("Type: file","Tipo: archivo","Tipo: ficheiro","Typ: Datei"),
+                      "Source : lecture directe dans le package" to listOf("Source: direct read from package","Origen: lectura directa del paquete","Origem: leitura direta do pacote","Quelle: direktes Lesen aus dem Paket"),
+                      "Aucun fichier " to listOf("No ","Ningún archivo ","Nenhum ficheiro ","Keine Datei "),
+                      "détecté dans l’index du package." to listOf("detected in the package index.","detectado en el índice del paquete.","detetado no índice do pacote.","im Paketindex erkannt."),
+                      "Aperçu limité à 1 Mio." to listOf("Preview limited to 1 MiB.","Vista previa limitada a 1 MiB.","Pré-visualização limitada a 1 MiB.","Vorschau auf 1 MiB begrenzt."),
+                      "… limite d’affichage atteinte" to listOf("… display limit reached","… se alcanzó el límite de visualización","… limite de visualização atingido","… Anzeigelimit erreicht"),
+                      "Sans nom" to listOf("Unnamed","Sin nombre","Sem nome","Unbenannt"),
+                      "Caché" to listOf("Hidden","Oculto","Oculto","Versteckt"),
+                      "Trophées" to listOf("Trophies","Trofeos","Troféus","Trophäen"),
+                      "Activités" to listOf("Activities","Actividades","Atividades","Aktivitäten"),
+                      "Exécutables" to listOf("Executables","Ejecutables","Executáveis","Ausführbare Dateien"),
+                      "racine" to listOf("root","raíz","raiz","Stamm"),
                       "Ce fichier est vide." to listOf("This file is empty.","Este archivo está vacío.","Este ficheiro está vazio.","Diese Datei ist leer."),
                       "Aperçu impossible." to listOf("Preview unavailable.","Vista previa no disponible.","Pré-visualização indisponível.","Vorschau nicht verfügbar."),
                       "Rapport exporté." to listOf("Report exported.","Informe exportado.","Relatório exportado.","Bericht exportiert."),
@@ -3806,7 +3839,6 @@ jobs:
                       "Jaquette illisible." to listOf("Artwork could not be read.","No se pudo leer la carátula.","Não foi possível ler a capa.","Cover konnte nicht gelesen werden."),
                       "Impossible d'ouvrir le sélecteur d'enregistrement." to listOf("Unable to open the save picker.","No se puede abrir el selector de guardado.","Não foi possível abrir o seletor de gravação.","Dateiauswahl kann nicht geöffnet werden."),
                       "Échec de l'export :" to listOf("Export failed:","Error de exportación:","Falha na exportação:","Export fehlgeschlagen:"),
-                      "FICHIER :" to listOf("FILE:","ARCHIVO:","FICHEIRO:","DATEI:"),
                       "TYPE :" to listOf("TYPE:","TIPO:","TIPO:","TYP:"),
                       "PLATEFORME :" to listOf("PLATFORM:","PLATAFORMA:","PLATAFORMA:","PLATTFORM:"),
                       "JEU :" to listOf("GAME:","JUEGO:","JOGO:","SPIEL:"),
@@ -3838,7 +3870,6 @@ jobs:
                       "Page copiée." to listOf("Page copied.","Página copiada.","Página copiada.","Seite kopiert."),
                       "Page hex copiée." to listOf("Hex page copied.","Página hexadecimal copiada.","Página hexadecimal copiada.","Hex-Seite kopiert."),
                       "JSON copié." to listOf("JSON copied.","JSON copiado.","JSON copiado.","JSON kopiert."),
-                      "Informations copiées." to listOf("Information copied.","Información copiada.","Informação copiada.","Informationen kopiert."),
                       "Aucun PARAM.SFO ou param.json trouvé dans ce package." to listOf("No PARAM.SFO or param.json found in this package.","No se encontró PARAM.SFO ni param.json en este paquete.","Não foi encontrado PARAM.SFO ou param.json neste pacote.","Keine PARAM.SFO oder param.json in diesem Paket gefunden."),
                       "Aucun pack de trophées décodable dans ce package." to listOf("No decodable trophy pack found in this package.","No se encontró un paquete de trofeos descodificable.","Não foi encontrado pacote de troféus descodificável.","Kein dekodierbares Trophäenpaket gefunden."),
                       "Aucun trophée défini dans ce package." to listOf("No trophies defined in this package.","No hay trofeos definidos en este paquete.","Não existem troféus definidos neste pacote.","Keine Trophäen in diesem Paket definiert."),
@@ -3848,9 +3879,6 @@ jobs:
                       "Lecture " to listOf("Reading ","Lectura ","Leitura ","Lesevorgang "),
                       "Fichier extrait : " to listOf("File extracted: ","Archivo extraído: ","Ficheiro extraído: ","Datei extrahiert: "),
                       "Extraction incomplète : " to listOf("Incomplete extraction: ","Extracción incompleta: ","Extração incompleta: ","Unvollständige Extraktion: "),
-                      "Aucun fichier " to listOf("No ","Ningún archivo ","Nenhum ficheiro ","Keine Datei "),
-                      "détecté dans l’index du package." to listOf("detected in the package index.","detectado en el índice del paquete.","detetado no índice do pacote.","im Paketindex erkannt."),
-                      "Sélectionne d'abord un package." to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus.")
                   )
                   return translations.entries.sortedByDescending { it.key.length }
                       .fold(value) { result, entry -> result.replace(entry.key, entry.value[index]) }
@@ -3862,7 +3890,7 @@ jobs:
                       "select" to listOf("SÉLECTIONNER UN PACKAGE","SELECT PACKAGE","SELECCIONAR PAQUETE","SELECIONAR PACOTE","PAKET AUSWÄHLEN"),
                       "select_hint" to listOf("Sélectionne un package pour afficher ses informations.","Select a package to view its information.","Selecciona un paquete para ver su información.","Selecione um pacote para ver as informações.","Wähle ein Paket aus, um Informationen anzuzeigen."),
                       "tree_title" to listOf("ARBORESCENCE DU PACKAGE","PACKAGE FILE TREE","ÁRBOL DE ARCHIVOS","ÁRVORE DE ARQUIVOS","PAKET-DATEIBAUM"),
-                      "search" to listOf("Rechercher un fichier ou dossier…","Search files or folders…","Buscar archivos o carpetas…","Pesquisar arquivos ou pastas…","Dateien oder Ordner suchen…"),
+                      "search" to listOf("Rechercher dans tous les dossiers et fichiers…","Search all folders and files…","Buscar en todas las carpetas y archivos…","Pesquisar em todas as pastas e ficheiros…","Alle Ordner und Dateien durchsuchen…"),
                       "back" to listOf("RETOUR AU MENU","BACK TO MENU","VOLVER AL MENÚ","VOLTAR AO MENU","ZURÜCK ZUM MENÜ"),
                       "param" to listOf("📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO"),
                       "report" to listOf("📄 RAPPORT","📄 REPORT","📄 INFORME","📄 RELATÓRIO","📄 BERICHT"),
@@ -3906,7 +3934,7 @@ jobs:
                   }
                   content.background=normalBg
                   content.addView(TextView(this).apply {
-                      text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=10.5f
+                      text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=if(label.contains("MENU")) 12f else 10.5f
                       setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
                       maxLines=1
                   },LinearLayout.LayoutParams(-2,-2))
@@ -4070,11 +4098,17 @@ jobs:
                       indexedTrophies=emptyList()
                       indexedActivities=emptyList()
                       indexedExecutables=emptyList()
+                      coverGlowAnimator?.cancel()
+                      coverFrame.visibility=View.GONE
+                      coverImage.setImageDrawable(null)
                       tree.removeAllViews()
                       metadata.text=styledInfo("FORMAT NON PRIS EN CHARGE\nFormats acceptés : PKG, EXFAT, FFPKG et FFPFS.")
                       Toast.makeText(this,localizedInspectorText("Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS."),Toast.LENGTH_LONG).show()
                       return
                   }
+                  coverGlowAnimator?.cancel()
+                  coverFrame.visibility=View.GONE
+                  coverImage.setImageDrawable(null)
                   selectedUri=uri
                   selectedExtension=ext
                   val generation=++inspectionGeneration
@@ -4752,29 +4786,26 @@ jobs:
           
                   private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> {
                   fun normalize(path:String)=path.replace('\\','/').trim().trim('/').replace(Regex("/+"),"/")
-                  // Conserver les chemins physiques exacts du package.
-                  // Fusionner Image0/ et Sc0/ masquait des entrées distinctes.
+                  // Les chemins sont sensibles à la casse : ne jamais fusionner deux fichiers
+                  // distincts uniquement parce que leur nom ne diffère que par les majuscules.
                   fun logicalPath(raw:String):String = normalize(raw)
                   val byPath=linkedMapOf<String,TreeEntry>()
                   data.files.forEach { file ->
                       val raw=normalize(file.path)
                       val logical=logicalPath(raw)
                       if(logical.isNotBlank()) {
-                          val entry=TreeEntry(logical,false,file.size,raw)
-                          val key=logical.lowercase(Locale.ROOT)
-                          val old=byPath[key]
-                          val isImage0=raw.startsWith("Image0/",true)
-                          if(old==null || (isImage0 && !old.rawPath.startsWith("Image0/",true))) byPath[key]=entry
+                          // Une même entrée physique ne doit apparaître qu'une fois, mais les
+                          // variantes de casse et Image0/Sc0 restent toutes visibles.
+                          byPath.putIfAbsent(logical,TreeEntry(logical,false,file.size,raw))
                       }
                   }
-                  // Keep original path casing for directories: byPath keys are lowercase lookup keys only.
-                  val dirsByKey=linkedMapOf<String,String>()
+                  val dirsByPath=linkedMapOf<String,String>()
                   fun addDirectoryAndParents(path:String) {
                       if(path.isBlank()) return
                       val parts=path.split('/')
                       for(i in 1..parts.size) {
                           val directory=parts.take(i).joinToString("/")
-                          dirsByKey.putIfAbsent(directory.lowercase(Locale.ROOT),directory)
+                          dirsByPath.putIfAbsent(directory,directory)
                       }
                   }
                   byPath.values.forEach { entry ->
@@ -4791,14 +4822,14 @@ jobs:
                           if(index==parts.lastIndex) part
                           else {
                               val parent=parts.take(index+1).joinToString("/")
-                              dirsByKey[parent.lowercase(Locale.ROOT)] ?: parent
+                              dirsByPath[parent] ?: parent
                           }
                       }.joinToString("/")
                       TreeEntry(canonicalPath,false,entry.size,entry.rawPath)
                   }
-                  val entries=(dirsByKey.values.map { TreeEntry(it,true,0L,it) }+canonicalFiles)
-                      .distinctBy { it.path.lowercase(Locale.ROOT) }
-                  val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) }))
+                  val entries=(dirsByPath.values.map { TreeEntry(it,true,0L,it) }+canonicalFiles)
+                      .distinctBy { it.path }
+                  val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) },{it.path}))
                   val grouped=sorted.groupBy { it.path.substringBeforeLast('/',"") }
                   return Pair(sorted,grouped)
               }
@@ -5664,7 +5695,7 @@ jobs:
                   val generation=inspectionGeneration
                   val snapshot=files.toList()
                   if(snapshot.isEmpty()) {
-                      Toast.makeText(this,localizedInspectorText("Aucun fichier ")+localizedInspectorText(title)+" "+localizedInspectorText("détecté dans l’index du package.")",Toast.LENGTH_LONG).show()
+                      Toast.makeText(this,localizedInspectorText("Aucun fichier ")+localizedInspectorText(title)+" "+localizedInspectorText("détecté dans l’index du package."),Toast.LENGTH_LONG).show()
                       return
                   }
                   val ordered=snapshot.sortedBy { it.path.lowercase(Locale.ROOT) }
@@ -5678,6 +5709,25 @@ jobs:
                   metadata.visibility=View.VISIBLE
               }
           
+              // Même taille, coins arrondis et lueur animée que ConverterActivity.startCoverGlow().
+              private fun applyPackageCover(bitmap:Bitmap) {
+                  coverImage.setImageBitmap(bitmap)
+                  coverFrame.visibility=View.VISIBLE
+                  coverGlowAnimator?.cancel()
+                  val base=Color.parseColor(themeColors().border)
+                  coverGlowAnimator=ValueAnimator.ofArgb(base,Color.WHITE).apply {
+                      duration=950L
+                      repeatCount=ValueAnimator.INFINITE
+                      repeatMode=ValueAnimator.REVERSE
+                      addUpdateListener { animator ->
+                          val color=animator.animatedValue as Int
+                          (coverFrame.background as? GradientDrawable)?.setStroke(dp(2),color)
+                          coverFrame.invalidate()
+                      }
+                      start()
+                  }
+              }
+          
               private fun showArtwork() {
                   val data=inspection?.coverDataUrl.orEmpty()
                   val encoded=data.substringAfter(',',"")
@@ -5686,18 +5736,7 @@ jobs:
                       BitmapFactory.decodeByteArray(bytes,0,bytes.size)
                   }.getOrNull() else null
                   if(bitmap!=null) {
-                      coverFrame.visibility=View.VISIBLE
-                      coverImage.setImageBitmap(bitmap)
-                      coverGlowAnimator?.cancel()
-                      val base=Color.parseColor(themeColors().border)
-                      coverGlowAnimator=ValueAnimator.ofArgb(base,Color.WHITE).apply {
-                          duration=950L; repeatCount=ValueAnimator.INFINITE; repeatMode=ValueAnimator.REVERSE
-                          addUpdateListener { anim ->
-                              (coverFrame.background as? GradientDrawable)?.setStroke(dp(2),anim.animatedValue as Int)
-                              coverFrame.invalidate()
-                          }
-                          start()
-                      }
+                      applyPackageCover(bitmap)
                       return
                   }
                   val artwork=inspection?.files.orEmpty().firstOrNull {
@@ -5717,14 +5756,7 @@ jobs:
                           if(generation!=inspectionGeneration) return@runOnUiThread
                           if(decoded==null) Toast.makeText(this,localizedInspectorText("Jaquette illisible."),Toast.LENGTH_SHORT).show()
                           else {
-                              coverFrame.visibility=View.VISIBLE
-                              coverImage.setImageBitmap(decoded)
-                              coverGlowAnimator?.cancel()
-                              coverGlowAnimator=ValueAnimator.ofArgb(Color.parseColor(themeColors().border),Color.WHITE).apply {
-                                  duration=950L; repeatCount=ValueAnimator.INFINITE; repeatMode=ValueAnimator.REVERSE
-                                  addUpdateListener { anim -> (coverFrame.background as? GradientDrawable)?.setStroke(dp(2),anim.animatedValue as Int); coverFrame.invalidate() }
-                                  start()
-                              }
+                              applyPackageCover(decoded)
                           }
                       }
                   }
@@ -5909,7 +5941,7 @@ jobs:
                                   busy=false
                                   if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
                                   content.text=rendered ?: ""
-                                  status.text=if(rendered==null) "Lecture impossible à cet offset." else "Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+" • "+bytes!!.size+" octets / "+humanSize(fileSize)
+                                  status.text=localizedInspectorText(if(rendered==null) "Lecture impossible à cet offset." else "Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+" • "+bytes!!.size+" octets / "+humanSize(fileSize))
                                   scroll.scrollTo(0,0)
                                   previous.isEnabled=currentOffset>0L
                                   next.isEnabled=currentOffset+pageSize<fileSize
@@ -5983,7 +6015,7 @@ jobs:
                                   busy=false
                                   if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
                                   content.text=rendered ?: ""
-                                  status.text=if(rendered==null) "Lecture impossible à cet offset." else "Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+" • "+bytes!!.size+" octets / "+humanSize(fileSize)
+                                  status.text=localizedInspectorText(if(rendered==null) "Lecture impossible à cet offset." else "Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+" • "+bytes!!.size+" octets / "+humanSize(fileSize))
                                   scroll.scrollTo(0,0)
                                   previous.isEnabled=currentOffset>0L
                                   next.isEnabled=currentOffset+pageSize<fileSize
@@ -6045,21 +6077,21 @@ jobs:
                                   }
                                   is org.json.JSONArray -> for(i in 0 until minOf(value.length(),10000-rendered)) addNode(children,"[$i]",value.opt(i),depth+1)
                               }
-                              if(rendered>=10000) children.addView(TextView(this).apply { text="… limite d’affichage atteinte"; setTextColor(Color.LTGRAY); setPadding(dp(12),dp(8),dp(8),dp(8)) })
+                              if(rendered>=10000) children.addView(TextView(this).apply { text=localizedInspectorText("… limite d’affichage atteinte"); setTextColor(Color.LTGRAY); setPadding(dp(12),dp(8),dp(8),dp(8)) })
                           }
                       }
                   }
                   addNode(content,"racine",rootValue,0)
-                  if(truncated) content.addView(TextView(this).apply { text="Aperçu limité : le fichier dépasse 1 Mio."; setTextColor(Color.YELLOW); setPadding(dp(8),dp(10),dp(8),dp(8)) })
+                  if(truncated) content.addView(TextView(this).apply { text=localizedInspectorText("Aperçu limité : le fichier dépasse 1 Mio."); setTextColor(Color.YELLOW); setPadding(dp(8),dp(10),dp(8),dp(8)) })
                   val dialog=Dialog(this)
                   val panel=LinearLayout(this).apply {
                       orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+                      addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
                   }
                   panel.addView(scroll,LinearLayout.LayoutParams(-1,dp(340)))
-                  if(truncated) panel.addView(TextView(this).apply { text="Aperçu limité à 1 Mio."; setTextColor(Color.YELLOW); textSize=11f })
+                  if(truncated) panel.addView(TextView(this).apply { text=localizedInspectorText("Aperçu limité à 1 Mio."); setTextColor(Color.YELLOW); textSize=11f })
                   val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
                   actions.addView(hubButton("📋 COPIER JSON","primary",false) {
                       val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -6146,18 +6178,20 @@ jobs:
           
               private fun showStyledText(title:String,content:String,copy:Boolean=true) {
                   val dialog=Dialog(this)
+                  val shownTitle=localizedInspectorText(title)
+                  val shownContent=localizedInspectorText(content)
                   val panel=LinearLayout(this).apply {
                       orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+                      addView(TextView(this@PkgInspectorActivity).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
                   }
-                  val text=TextView(this).apply { this.text=content; textSize=11.5f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setTextIsSelectable(true); setPadding(dp(10),dp(10),dp(10),dp(10)) }
+                  val text=TextView(this).apply { this.text=shownContent; textSize=11.5f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setTextIsSelectable(true); setPadding(dp(10),dp(10),dp(10),dp(10)) }
                   panel.addView(ScrollView(this).apply { addView(text); isFillViewport=false },LinearLayout.LayoutParams(-1,dp(340)))
                   val buttons=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
                   if(copy) buttons.addView(hubButton("📋 COPIER","primary",false) {
                       val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                      cb.setPrimaryClip(android.content.ClipData.newPlainText(title,content))
+                      cb.setPrimaryClip(android.content.ClipData.newPlainText(shownTitle,shownContent))
                       Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Informations copiées."),Toast.LENGTH_SHORT).show()
                   },LinearLayout.LayoutParams(0,dp(42),1f))
                   buttons.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
@@ -6169,18 +6203,20 @@ jobs:
           
               private fun showStyledChoices(title:String,items:List<String>,onSelect:(Int)->Unit) {
                   val dialog=Dialog(this)
+                  val shownTitle=localizedInspectorText(title)
+                  val shownItems=items.map(::localizedInspectorText)
                   val panel=LinearLayout(this).apply {
                       orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+                      addView(TextView(this@PkgInspectorActivity).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
                   }
                   val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                   val scroll=ScrollView(this).apply { addView(list) }
-                  items.forEachIndexed { index,label ->
+                  shownItems.forEachIndexed { index,label ->
                       list.addView(hubButton(label,"secondary",false) { dialog.dismiss(); onSelect(index) },LinearLayout.LayoutParams(-1,dp(42)).apply { bottomMargin=dp(6) })
                   }
-                  panel.addView(scroll,LinearLayout.LayoutParams(-1,dp((items.size.coerceAtMost(7)*48).coerceIn(100,336))))
+                  panel.addView(scroll,LinearLayout.LayoutParams(-1,dp((shownItems.size.coerceAtMost(7)*48).coerceIn(100,336))))
                   panel.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(-1,dp(40)))
                   dialog.setContentView(panel); dialog.show()
                   dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -6193,8 +6229,8 @@ jobs:
                       orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(20),dp(18),dp(20),dp(18))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD })
-                      addView(TextView(this@PkgInspectorActivity).apply { text=message; textSize=12f; setTextColor(p.fourth); setPadding(0,dp(8),0,dp(10)) })
+                      addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD })
+                      addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(message); textSize=12f; setTextColor(p.fourth); setPadding(0,dp(8),0,dp(10)) })
                       addView(android.widget.ProgressBar(this@PkgInspectorActivity).apply { isIndeterminate=true })
                   }
                   dialog.setContentView(panel); dialog.setCancelable(false); dialog.show()
@@ -6209,7 +6245,7 @@ jobs:
                       orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+                      addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
                   }
                   val image=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER }
                   panel.addView(ScrollView(this).apply { addView(image) },LinearLayout.LayoutParams(-1,dp(340)))

@@ -1,7 +1,7 @@
 //! Conservative PS4/PS5 PKG index reader for the independent in-place editor.
 //!
 //! This module deliberately does not rebuild packages. It validates the outer PKG
-//! header and entry table, then emits bounded plans for same-size data replacement.
+//! header and entry table, then emits bounded plans for same-size data replacement. The Android transaction layer also permits shrinking an entry inside its existing allocation.
 //! Add and variable-size replacement remain disabled. Logical index deletion is
 //! supported without payload reclamation; signatures/digests are not rebuilt, and
 //! internal PFS mutation is outside this module.
@@ -172,7 +172,7 @@ impl PkgIndex {
         self.entries.iter().find(|entry| entry.id == id).ok_or(PkgEditError::EntryNotFound(id))
     }
 
-    /// Safe first-stage replacement plan: same-size data only, no relocation.
+    /// Native planner for same-size data replacement. The Android editor separately supports bounded shrink-only edits without relocation.
     /// The caller must invalidate/recompute package digests and signatures before
     /// claiming the resulting package is installable.
     pub fn plan_same_size_replace(&self, id: u32, replacement_size: u64) -> Result<InPlacePatch, PkgEditError> {

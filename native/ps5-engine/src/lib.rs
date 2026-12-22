@@ -786,7 +786,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseUfs2Directory
     let data=match env.convert_byte_array(bytes){Ok(v)=>v,Err(e)=>return into_java_string(&mut env,format!("ERROR: Répertoire UFS2 illisible : {e}"))};
     let result=catch_unwind(AssertUnwindSafe(||{
         let entries=ufs2_editor::Ufs2Dirent::parse_all(&data,inode_limit as u64).map_err(|e|e.to_string())?;
-        let values:Vec<serde_json::Value>=entries.into_iter().map(|e|json!({"inode":e.inode,"type":e.kind,"name":e.name,"recordLength":e.record_length})).collect();
+        let values:Vec<serde_json::Value>=entries.into_iter().map(|e|json!({"inode":e.inode,"type":e.kind,"name":e.name,"recordLength":e.record_length,"recordOffset":e.record_offset})).collect();
         Ok::<serde_json::Value,String>(json!({"entries":values}))
     }));
     match result{Ok(Ok(v))=>into_java_string(&mut env,format!("OK:{}",v)),Ok(Err(e))=>into_java_string(&mut env,format!("ERROR: {e}")),Err(_)=>into_java_string(&mut env,"ERROR: Analyse du répertoire UFS2 interrompue.".to_string())}

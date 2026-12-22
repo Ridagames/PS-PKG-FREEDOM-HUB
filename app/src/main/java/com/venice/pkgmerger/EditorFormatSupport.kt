@@ -34,7 +34,7 @@ internal object EditorFormatSupport {
             )
             "ffpfs" -> listOf(
                 Capability(Operation.INSPECT, true, "Superbloc, inodes 32 bits et entrées de répertoire"),
-                Capability(Operation.REPLACE, false, "Cartographie des blocs PFS et intégrité non finalisées"),
+                Capability(Operation.REPLACE, true, "PFS simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs, taille identique, 4 Mio maximum ; autres variantes refusées"),
                 Capability(Operation.ADD, false, "Allocation des inodes et blocs PFS non implémentée"),
                 Capability(Operation.DELETE, false, "Allocation des inodes et blocs PFS non implémentée")
             )

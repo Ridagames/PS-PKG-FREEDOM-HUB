@@ -379,15 +379,18 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             } catch(failure:Exception) {
                 throw IOException("Échec de suppression ; le volume exFAT reste marqué comme modifié pour contrôle.",failure)
             }
+            val updatedAllocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
+            if(updatedAllocationBitmap.size.toLong()!=bitmapLength) {
+                throw IOException("Relecture du bitmap exFAT incomplète après suppression")
+            }
             var allocatedClusters=0L
-            for(index in allocationBitmap.indices) {
-                var value=allocationBitmap[index].toInt() and 0xff
+            for(index in updatedAllocationBitmap.indices) {
+                var value=updatedAllocationBitmap[index].toInt() and 0xff
                 val remaining=clusterCount-index.toLong()*8L
                 if(remaining<8L) value=value and ((1 shl remaining.toInt())-1)
                 allocatedClusters+=Integer.bitCount(value).toLong()
             }
-            val newAllocated=(allocatedClusters-targetClusters.size.toLong()).coerceAtLeast(0L)
-            val newPercent=((newAllocated*100L+clusterCount/2L)/clusterCount).toInt().coerceIn(0,100)
+            val newPercent=((allocatedClusters*100L+clusterCount/2L)/clusterCount).toInt().coerceIn(0,100)
             try { clearVolumeDirty(dirtyState,newPercent) }
             catch(failure:Exception) {
                 throw IOException("Suppression effectuée, mais le volume exFAT reste marqué comme modifié ; une vérification du volume est nécessaire.",failure)
@@ -626,6 +629,9 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             return if (length > 0) all.copyOf(length.coerceAtMost(all.size.toLong()).toInt()) else all
         }
     }
+
+    private fun u16(bytes:ByteArray,offset:Int):Int =
+        ByteBuffer.wrap(bytes,offset,2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xffff
 
     private fun u32(bytes: ByteArray, offset: Int): Long =
         ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL

@@ -17,7 +17,7 @@ internal object EditorFormatSupport {
             "pkg", "fpkg" -> listOf(
                 Capability(Operation.INSPECT, true, "Table PKG externe"),
                 Capability(Operation.REPLACE, true, "Entrées de la table PKG externe uniquement (pas le PFS interne chiffré), remplacement de taille identique, réduction ou croissance uniquement dans l'espace adjacent vérifié entièrement nul, 32 Mio maximum ; empreintes et signature invalidées"),
-                Capability(Operation.ADD, false, "Mise à jour de la table et des empreintes non implémentée"),
+                Capability(Operation.ADD, true, "Ajout direct uniquement si la table possède un slot nul préalloué, la table des noms une zone nulle contiguë et le PKG une zone de payload contiguë entièrement nulle ; aucune extension du fichier source, 32 Mio maximum par transaction ; signature et empreintes invalidées"),
                 Capability(Operation.DELETE, true, "Suppression d’une entrée ordinaire dans la table en place ; données conservées comme espace orphelin, signature et empreintes invalidées")
             )
             "exfat" -> listOf(

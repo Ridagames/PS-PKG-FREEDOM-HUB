@@ -712,6 +712,28 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseExfatDirector
 
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseExfatAllocationBitmap(
+    mut env: JNIEnv, _object: JObject, directory: JByteArray, cluster_count: jint,
+) -> jstring {
+    if cluster_count <= 0 {
+        return into_java_string(&mut env, "ERROR: Nombre de clusters exFAT invalide.".to_string());
+    }
+    let bytes = match env.convert_byte_array(directory) {
+        Ok(v) => v, Err(e) => return into_java_string(&mut env, format!("ERROR: Répertoire exFAT illisible : {e}")),
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let bitmap = exfat_editor::parse_active_allocation_bitmap(&bytes, cluster_count as u32)
+            .map_err(|e| e.to_string())?;
+        Ok::<serde_json::Value,String>(json!({"firstCluster":bitmap.first_cluster,"dataLength":bitmap.data_length}))
+    }));
+    match result {
+        Ok(Ok(value)) => into_java_string(&mut env, format!("OK:{value}")),
+        Ok(Err(error)) => into_java_string(&mut env, format!("ERROR: {error}")),
+        Err(_) => into_java_string(&mut env, "ERROR: Analyse du bitmap exFAT interrompue.".to_string()),
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_ufs2InodeOffset(
     mut env: JNIEnv, _object: JObject, superblock: JByteArray,
     image_offset: jlong, superblock_offset: jlong, inode_number: jlong,

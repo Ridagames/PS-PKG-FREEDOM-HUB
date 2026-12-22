@@ -7,6 +7,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.Locale
 
 /** Remplacement direct d'un fichier UFS2 identifié par son numéro d'inode. */
 internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
@@ -106,6 +107,10 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
     data class DeleteResult(val parentInode:Long,val targetInode:Long,val recordOffset:Long,val directoryBytesPatched:Int,val inodeAndDataReclaimed:Boolean)
 
     fun deleteFileByPath(internalPath:String):DeleteResult {
+        val normalizedPath=internalPath.replace('\\','/').trimStart('/').lowercase(Locale.ROOT)
+        if(normalizedPath in setOf("sce_sys/param.sfo","sce_sys/param.json","sce_sys/eboot.bin","eboot.bin")) {
+            throw IOException("Suppression refusée pour un fichier d'identité ou d'exécution essentiel")
+        }
         val parts=internalPath.replace('\\','/').split('/')
         if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
             throw IOException("Chemin interne UFS2 invalide")

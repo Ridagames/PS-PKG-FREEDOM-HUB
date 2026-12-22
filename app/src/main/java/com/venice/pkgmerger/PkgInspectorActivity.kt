@@ -680,8 +680,9 @@ class PkgInspectorActivity : Activity() {
         coverGlowAnimator?.cancel()
         coverFrame.visibility=View.GONE
         coverImage.setImageDrawable(null)
+        val sourceExt=if(ext=="fpkg") "pkg" else ext
         selectedUri=uri
-        selectedExtension=ext
+        selectedExtension=sourceExt
         val generation=++inspectionGeneration
         inspection=null
         treeEntries=emptyList()
@@ -692,9 +693,9 @@ class PkgInspectorActivity : Activity() {
         metadata.text=styledInfo("ANALYSE DU PACKAGE\nLecture des index internes, sans extraction.")
         tree.removeAllViews()
         worker.execute {
-            val result=DumpForgeInspector.inspectFile(this,uri,ext)
+            val result=DumpForgeInspector.inspectFile(this,uri,sourceExt)
             val index=result?.let { buildTreeIndex(it) }
-            val classification=if(result!=null) classifyPackage(uri,ext) else ""
+            val classification=if(result!=null) classifyPackage(uri,sourceExt) else ""
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
                 if(result==null) {

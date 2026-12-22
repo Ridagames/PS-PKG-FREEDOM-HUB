@@ -14,6 +14,8 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.Gravity
@@ -34,6 +36,7 @@ import android.widget.Toast
 import androidx.documentfile.provider.DocumentFile
 import java.io.IOException
 import java.util.Locale
+import java.util.Random
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
@@ -77,6 +80,11 @@ class PkgInspectorActivity : Activity() {
     private var inspectorResumed = false
     private var universeVideoPositionMs = 0
     private var universeMusicPositionMs = 0
+    private var inspectorBusView:ImageView?=null
+    private var inspectorBusPlayer:MediaPlayer?=null
+    private var inspectorBusActive=false
+    private val inspectorBusHandler=Handler(Looper.getMainLooper())
+    private val inspectorRandom=Random()
     private lateinit var actionStrip: LinearLayout
     private lateinit var searchField: EditText
     private lateinit var titleView: TextView
@@ -223,6 +231,15 @@ class PkgInspectorActivity : Activity() {
         }
         rootFrame.addView(universeVideo,FrameLayout.LayoutParams(-1,-1))
         rootFrame.addView(rootPanel,FrameLayout.LayoutParams(-1,-1))
+        val busResource=resources.getIdentifier("fn_bus","drawable",packageName)
+        if(busResource!=0) {
+            inspectorBusView=ImageView(this).apply {
+                setImageResource(busResource)
+                visibility=View.GONE
+                scaleType=ImageView.ScaleType.FIT_CENTER
+            }
+            rootFrame.addView(inspectorBusView,FrameLayout.LayoutParams(dp(180),dp(110),Gravity.TOP or Gravity.START))
+        }
         setContentView(rootFrame)
         styleTree()
         translateInspectorViewTree(rootPanel)
@@ -249,7 +266,60 @@ class PkgInspectorActivity : Activity() {
         runCatching { universeMusicPlayer?.currentPosition?.let { if(it>0) universeMusicPositionMs=it } }
         runCatching { universeVideo?.pause() }
         runCatching { universeMusicPlayer?.pause() }
+        stopInspectorBusAnimation()
         super.onPause()
+    }
+
+    private fun startInspectorBusAnimation() {
+        if(!inspectorResumed || currentTheme!="FORTNITE" || inspectorBusActive || inspectorBusView==null) return
+        inspectorBusHandler.removeCallbacksAndMessages(null)
+        inspectorBusHandler.postDelayed({ runInspectorBus() },800)
+    }
+
+    private fun runInspectorBus() {
+        if(!inspectorResumed || currentTheme!="FORTNITE") return
+        val bus=inspectorBusView ?: return
+        if(inspectorBusActive) return
+        inspectorBusActive=true
+        val width=if(rootFrame.width>0) rootFrame.width.toFloat() else resources.displayMetrics.widthPixels.toFloat()
+        val height=if(rootFrame.height>0) rootFrame.height.toFloat() else resources.displayMetrics.heightPixels.toFloat()
+        val goRight=inspectorRandom.nextBoolean()
+        val startX=if(goRight) -dp(240).toFloat() else width+dp(240).toFloat()
+        val endX=if(goRight) width+dp(240).toFloat() else -dp(240).toFloat()
+        bus.translationX=startX
+        bus.translationY=dp(30)+inspectorRandom.nextFloat()*(height*0.42f)
+        bus.scaleX=if(goRight) 1.2f else -1.2f
+        bus.scaleY=1.2f
+        bus.visibility=View.VISIBLE
+        bus.bringToFront()
+        bus.animate().translationX(endX).setDuration(9500L).withEndAction {
+            bus.visibility=View.GONE
+            inspectorBusActive=false
+            if(inspectorResumed && currentTheme=="FORTNITE") {
+                inspectorBusHandler.postDelayed({ runInspectorBus() },(5000+inspectorRandom.nextInt(3500)).toLong())
+            }
+        }.start()
+        val soundId=resources.getIdentifier("bus_sound","raw",packageName)
+        if(soundId!=0) {
+            runCatching { inspectorBusPlayer?.release() }
+            inspectorBusPlayer=MediaPlayer.create(this,soundId)?.apply {
+                setOnCompletionListener { player ->
+                    runCatching { player.release() }
+                    if(inspectorBusPlayer===player) inspectorBusPlayer=null
+                }
+                runCatching { start() }
+            }
+        }
+    }
+
+    private fun stopInspectorBusAnimation() {
+        inspectorBusHandler.removeCallbacksAndMessages(null)
+        inspectorBusView?.animate()?.cancel()
+        inspectorBusView?.visibility=View.GONE
+        inspectorBusActive=false
+        runCatching { inspectorBusPlayer?.stop() }
+        runCatching { inspectorBusPlayer?.release() }
+        inspectorBusPlayer=null
     }
 
     private fun setupInspectorUniverseMedia() {
@@ -314,6 +384,7 @@ class PkgInspectorActivity : Activity() {
                 }
             }
         }
+        if(currentTheme=="FORTNITE") startInspectorBusAnimation()
     }
 
     private fun themeColors():HubPalette = when(currentTheme) {
@@ -3370,5 +3441,5 @@ class PkgInspectorActivity : Activity() {
 
     private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
     private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
-    override fun onDestroy() { coverGlowAnimator?.cancel(); runCatching { universeVideo?.stopPlayback() }; universeVideo=null; runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }; universeMusicPlayer=null; inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { stopInspectorBusAnimation(); coverGlowAnimator?.cancel(); runCatching { universeVideo?.stopPlayback() }; universeVideo=null; runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }; universeMusicPlayer=null; inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
 }

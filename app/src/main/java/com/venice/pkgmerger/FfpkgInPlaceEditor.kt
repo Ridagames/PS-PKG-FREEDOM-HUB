@@ -267,6 +267,9 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             covered += segmentLength
         }
         if (covered != replacement.size.toLong()) throw IOException("Cartographie UFS2 incomplète")
+        // Keep the parsed superblock and inode pointers stable until the data transaction commits.
+        patches+=SourceRangePatch(superblockOffset,sb,sb.copyOf())
+        patches+=SourceRangePatch(inodeOffset,inode,inode.copyOf())
         source.writeSourceSegments(patches)
         return ReplaceResult(inodeNumber, replacement.size, patches.size)
     }

@@ -12,7 +12,7 @@ import java.util.Locale
 
 /**
  * Opérations directes sur la table externe du PKG source sélectionné :
- * remplacement à taille identique et suppression d'une entrée ordinaire de l'index.
+ * remplacement à taille identique ou plus petit dans l'espace déjà alloué, et suppression d'une entrée ordinaire de l'index.
  *
  * Aucun fichier PKG temporaire n'est créé. Une suppression laisse les octets du payload
  * orphelins dans le conteneur ; signatures et empreintes ne sont pas recalculées.
@@ -240,8 +240,8 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             }
         }
         if (selectedRecord < 0) throw IOException("Entrée PKG introuvable")
-        if (selectedSize <= 0L || replacement.size.toLong() > selectedSize) {
-            throw IOException("Le remplacement PKG doit être non vide et ne pas dépasser la taille actuellement allouée à l'entrée")
+        if (selectedSize <= 0L || replacement.size.toLong() > selectedSize || replacement.size.toLong() > 0xFFFF_FFFFL) {
+            throw IOException("Le remplacement PKG doit être non vide et ne pas dépasser la taille actuellement allouée à l'entrée (taille encodée sur 32 bits)")
         }
         ranges.sortBy { it.first }
         for (i in 1 until ranges.size) {

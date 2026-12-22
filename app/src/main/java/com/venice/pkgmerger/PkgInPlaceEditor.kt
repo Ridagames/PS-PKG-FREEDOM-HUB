@@ -59,6 +59,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             throw IOException("Table des noms PKG absente ou invalide")
         }
         val names = source.readSourceRange(namesOffset, namesLength.toInt())
+        var matchingEntryId: Int? = null
         for (i in 0 until count) {
             val record = i * ENTRY_SIZE
             val id = tableView.getInt(record)
@@ -70,9 +71,13 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             while (end < names.size && names[end].toInt() != 0) end++
             if (end == names.size) continue
             val name = String(names, nameOffset, end - nameOffset, Charsets.UTF_8)
-            if (name == internalPath) return replaceExistingEntry(id, replacementUri, allowIntegrityInvalidation)
+            if (name == internalPath) {
+                if (matchingEntryId != null) throw IOException("Chemin PKG ambigu : plusieurs entrées portent ce nom")
+                matchingEntryId = id
+            }
         }
-        throw IOException("Entrée PKG introuvable : $internalPath")
+        val entryId = matchingEntryId ?: throw IOException("Entrée PKG introuvable : $internalPath")
+        return replaceExistingEntry(entryId, replacementUri, allowIntegrityInvalidation)
     }
 
     fun replaceExistingEntry(entryId: Int, replacementUri: Uri, allowIntegrityInvalidation: Boolean = false): ReplaceResult {

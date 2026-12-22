@@ -196,6 +196,15 @@ class PkgInspectorActivity : Activity() {
         // Les médias d'univers sont pilotés par MainActivity/ConverterActivity.
         // Pkg Inspector ne crée aucun lecteur indépendant.
         styleTree()
+        translateInspectorViewTree(rootPanel)
+    }
+
+    private fun translateInspectorViewTree(view:View) {
+        if(view is TextView) {
+            view.text=localizedInspectorText(view.text?.toString().orEmpty())
+            if(view is EditText) view.hint=localizedInspectorText(view.hint?.toString().orEmpty())
+        }
+        if(view is ViewGroup) for(i in 0 until view.childCount) translateInspectorViewTree(view.getChildAt(i))
     }
 
     private data class HubPalette(val first:Int,val second:Int,val third:Int,val fourth:Int,val card:Int,val border:String,val primary:String,val secondary:String,val press:String)
@@ -207,6 +216,35 @@ class PkgInspectorActivity : Activity() {
         "GOW" -> HubPalette(Color.rgb(18,10,10),Color.rgb(255,69,0),Color.rgb(255,215,0),Color.rgb(184,134,11),Color.rgb(55,25,22),"#FF4500","#3D1414","#4A3B12","#6B2417")
         else -> HubPalette(Color.rgb(15,23,42),Color.rgb(56,189,248),Color.WHITE,Color.rgb(148,163,184),Color.rgb(30,41,59),"#334155","#0369A1","#334155","#0F4C75")
     }
+    private fun localizedInspectorText(value:String):String {
+        val index=when(currentLang){"en"->0;"es"->1;"pt"->2;"de"->3;else->-1}
+        if(index<0) return value
+        val translations=mapOf(
+            "INDEX DUMP FORGE" to listOf("DUMP FORGE INDEX","ÍNDICE DUMP FORGE","ÍNDICE DUMP FORGE","DUMP-FORGE-INDEX"),
+            "＋ OUVRIR TOUT" to listOf("＋ EXPAND ALL","＋ ABRIR TODO","＋ ABRIR TUDO","＋ ALLE ÖFFNEN"),
+            "－ FERMER TOUT" to listOf("－ COLLAPSE ALL","－ CERRAR TODO","－ FECHAR TUDO","－ ALLE SCHLIESSEN"),
+            "📋 COPIER LES INFORMATIONS" to listOf("📋 COPY PACKAGE INFO","📋 COPIAR INFORMACIÓN","📋 COPIAR INFORMAÇÕES","📋 PAKETINFOS KOPIEREN"),
+            "← PRÉCÉDENT" to listOf("← PREVIOUS","← ANTERIOR","← ANTERIOR","← ZURÜCK"),
+            "SUIVANT →" to listOf("NEXT →","SIGUIENTE →","SEGUINTE →","WEITER →"),
+            "FERMER" to listOf("CLOSE","CERRAR","FECHAR","SCHLIESSEN"),
+            "📋 COPIER" to listOf("📋 COPY","📋 COPIAR","📋 COPIAR","📋 KOPIEREN"),
+            "📋 COPIER JSON" to listOf("📋 COPY JSON","📋 COPIAR JSON","📋 COPIAR JSON","📋 JSON KOPIEREN"),
+            "Aucun package chargé" to listOf("No package loaded","No hay paquete cargado","Nenhum pacote carregado","Kein Paket geladen"),
+            "Aucun fichier indexé." to listOf("No indexed files.","No hay archivos indexados.","Nenhum ficheiro indexado.","Keine Dateien indexiert."),
+            "Aucun résultat." to listOf("No results.","Sin resultados.","Sem resultados.","Keine Ergebnisse."),
+            "Aucun élément à afficher" to listOf("Nothing to display","Nada que mostrar","Nada para mostrar","Nichts anzuzeigen"),
+            "Informations du package copiées." to listOf("Package information copied.","Información del paquete copiada.","Informações do pacote copiadas.","Paketinformationen kopiert."),
+            "Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS." to listOf("Unsupported format. Supported: PKG, EXFAT, FFPKG and FFPFS.","Formato no compatible. Admitidos: PKG, EXFAT, FFPKG y FFPFS.","Formato não suportado. Aceites: PKG, EXFAT, FFPKG e FFPFS.","Nicht unterstütztes Format. Unterstützt: PKG, EXFAT, FFPKG und FFPFS."),
+            "Sélectionne d'abord un package." to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus."),
+            "Ce fichier est vide." to listOf("This file is empty.","Este archivo está vacío.","Este ficheiro está vazio.","Diese Datei ist leer."),
+            "Aperçu impossible." to listOf("Preview unavailable.","Vista previa no disponible.","Pré-visualização indisponível.","Vorschau nicht verfügbar."),
+            "Rapport exporté." to listOf("Report exported.","Informe exportado.","Relatório exportado.","Bericht exportiert."),
+            "Aucune jaquette reconnue dans ce package." to listOf("No artwork found in this package.","No se encontró carátula en este paquete.","Nenhuma capa encontrada neste pacote.","Kein Cover in diesem Paket gefunden."),
+            "Jaquette illisible." to listOf("Artwork could not be read.","No se pudo leer la carátula.","Não foi possível ler a capa.","Cover konnte nicht gelesen werden.")
+        )
+        return translations[value]?.get(index) ?: value
+    }
+
     private fun tr(key:String):String {
         val lang=currentLang
         val words=mapOf(
@@ -257,7 +295,7 @@ class PkgInspectorActivity : Activity() {
         }
         content.background=normalBg
         content.addView(TextView(this).apply {
-            text=label; setTextColor(Color.WHITE); textSize=10.5f
+            text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=10.5f
             setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
             maxLines=1
         },LinearLayout.LayoutParams(-2,-2))

@@ -57,7 +57,12 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             try {
                 copyIntoExisting(created.uri, replacementUri)
             } catch (failure: Exception) {
-                created.delete()
+                if (!created.delete()) {
+                    throw IOException(
+                        "Ajout interrompu : le fournisseur SAF n'a pas supprimé l'entrée partielle '$name'. Vérifie le dump avant toute autre modification.",
+                        failure
+                    )
+                }
                 throw failure
             }
         } catch (failure: Exception) {

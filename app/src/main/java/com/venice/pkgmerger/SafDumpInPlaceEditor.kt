@@ -55,7 +55,15 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         val target = parent.findFile(name)
             ?: throw IOException("Le fichier à remplacer n'existe pas dans le dump")
         if (!target.isFile) throw IOException("La cible n'est pas un fichier")
-        copyIntoExisting(target.uri, replacementUri)
+        if (target.uri == replacementUri) throw IOException("Le fichier source et la cible sont identiques")
+        val replacement = readReplacementBounded(replacementUri)
+        val writable = SafWritableSourceAdapter(app, target.uri)
+        val size = writable.sourceSize()
+        if (size != replacement.size.toLong()) {
+            throw IOException("Le remplacement d'un fichier de dump exige actuellement une taille identique")
+        }
+        val expected = writable.readSourceRange(0L, replacement.size)
+        writable.writeSourceRange(0L, expected, replacement)
     }
 
     fun deleteEntry(relativePath: String) {
@@ -68,6 +76,24 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         val (parent, name) = parentAndName(normalized, createParents = false)
         val target = parent.findFile(name) ?: throw IOException("Entrée introuvable dans le dump")
         if (!target.delete()) throw IOException("Le fournisseur SAF refuse la suppression directe")
+    }
+
+    private fun readReplacementBounded(uri: Uri): ByteArray {
+        val input = resolver.openInputStream(uri) ?: throw IOException("Fichier de remplacement inaccessible")
+        input.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                if (output.size() + count > MAX_REPLACE_BYTES) {
+                    throw IOException("Remplacement supérieur à 4 Mio : aucune modification effectuée")
+                }
+                output.write(buffer, 0, count)
+            }
+            if (output.size() == 0) throw IOException("Le fichier de remplacement est vide")
+            return output.toByteArray()
+        }
     }
 
     private fun copyIntoExisting(target: Uri, input: Uri) {

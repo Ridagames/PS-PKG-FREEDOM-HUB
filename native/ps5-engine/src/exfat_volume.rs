@@ -76,4 +76,6 @@ impl ExfatVolume {
  #[test]fn rejects_fat_cluster_heap_overlap(){let mut b=boot();b[88..92].copy_from_slice(&100u32.to_le_bytes());assert_eq!(ExfatVolume::parse_boot_sector(&b,0),Err(VolumeError::InvalidGeometry));}
  #[test]fn rejects_cyclic_fat_chain(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();let mut fat=vec![0u8;(v.cluster_count as usize+2)*4];fat[8..12].copy_from_slice(&9u32.to_le_bytes());fat[36..40].copy_from_slice(&2u32.to_le_bytes());assert_eq!(v.file_clusters(2,5000,false,&fat),Err(VolumeError::CorruptFatChain(2)));}
  #[test]fn rejects_short_fat_table(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();assert_eq!(v.file_clusters(2,3000,false,&[0u8;16]),Err(VolumeError::FatTableTooShort));}
+ #[test]fn detects_partition_offset_overflow(){let v=ExfatVolume::parse_boot_sector(&boot(),u64::MAX).unwrap();assert_eq!(v.cluster_offset(2),Err(VolumeError::ArithmeticOverflow));}
+ #[test]fn rejects_file_range_past_eof(){let v=ExfatVolume::parse_boot_sector(&boot(),0).unwrap();assert_eq!(v.map_file_range(&[2],100,90,11),Err(VolumeError::FileRangeOutOfBounds));}
 }

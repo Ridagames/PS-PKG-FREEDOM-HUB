@@ -475,9 +475,14 @@ class PkgInspectorActivity : Activity() {
                         "Entrée supprimée dans le dump sélectionné : "+path
                     }
                 } else {
-                    directDumpUri=treeUri; directDumpPath=path; directDumpMode=mode
-                    val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*"; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
-                    startActivityForResult(intent,directDumpFilePick)
+                    val actionLabel=if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "REMPLACEMENT DIRECT DANS LE DUMP"
+                    showStyledChoices(actionLabel+" — SOURCE MODIFIÉE SUR PLACE",listOf("ANNULER","CHOISIR LE FICHIER")) { selected ->
+                        if(selected==1) {
+                            directDumpUri=treeUri; directDumpPath=path; directDumpMode=mode
+                            val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*"; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
+                            startActivityForResult(intent,directDumpFilePick)
+                        }
+                    }
                 }
             }
         }

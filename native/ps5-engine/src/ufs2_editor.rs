@@ -192,9 +192,15 @@ impl Ufs2Superblock {
             .and_then(|v|v.checked_add(index*UFS2_INODE_SIZE as u64)).ok_or(Ufs2Error::OffsetOverflow)
     }
 
-    /// Map only direct-block files. Any file requiring indirect pointers is rejected.
+    /// Map regular files backed entirely by direct pointers.
     pub fn map_direct_file_range(&self,inode:&Ufs2Inode,logical_offset:u64,length:u64)->Result<Vec<Ufs2Segment>,Ufs2Error>{
-        if !inode.is_regular_file()||length==0||logical_offset>inode.size||length>inode.size-logical_offset{return Err(Ufs2Error::FileRangeOutOfBounds)}
+        if !inode.is_regular_file(){return Err(Ufs2Error::InvalidInode)}
+        self.map_direct_data_range(inode,logical_offset,length)
+    }
+
+    /// Map a regular file or directory backed entirely by direct pointers.
+    pub fn map_direct_data_range(&self,inode:&Ufs2Inode,logical_offset:u64,length:u64)->Result<Vec<Ufs2Segment>,Ufs2Error>{
+        if length==0||logical_offset>inode.size||length>inode.size-logical_offset{return Err(Ufs2Error::FileRangeOutOfBounds)}
         let direct_capacity=(UFS2_DIRECT_BLOCKS as u64).checked_mul(self.block_size as u64).ok_or(Ufs2Error::OffsetOverflow)?;
         if inode.size>direct_capacity{return Err(Ufs2Error::UnsupportedIndirectBlocks)}
         let end=logical_offset.checked_add(length).ok_or(Ufs2Error::OffsetOverflow)?;

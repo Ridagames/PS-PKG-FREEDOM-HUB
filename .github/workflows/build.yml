@@ -3600,6 +3600,8 @@ jobs:
           import androidx.documentfile.provider.DocumentFile
           import java.io.IOException
           import java.util.Locale
+          import java.net.HttpURLConnection
+          import java.net.URL
           import java.nio.ByteBuffer
           import java.nio.ByteOrder
           import org.json.JSONObject
@@ -4124,11 +4126,75 @@ jobs:
                       onInspector={},
                       onUniverse={ if(includeUniverse) chooseInspectorTheme() },
                       onLanguage={ chooseInspectorLanguage() },
-                      onUpdates={ openMainHub("open_update_check") },
+                      onUpdates={ checkInspectorUpdates() },
                       onBug={ openMainHub("open_bug_report") },
                       onAbout={ openMainHub("open_about") }
                   )
               }
+              private fun checkInspectorUpdates() {
+                  Toast.makeText(this,localizedInspectorText("Recherche des mises à jour…"),Toast.LENGTH_SHORT).show()
+                  Thread {
+                      var latestVersion: String? = null
+                      var releaseUrl = "https://github.com/Ridagames/PS-PKG-FREEDOM-HUB/releases/latest"
+                      var failure: String? = null
+                      var connection: HttpURLConnection? = null
+                      try {
+                          connection = (URL("https://api.github.com/repos/Ridagames/PS-PKG-FREEDOM-HUB/releases/latest").openConnection() as HttpURLConnection).apply {
+                              requestMethod = "GET"
+                              connectTimeout = 8000
+                              readTimeout = 10000
+                              setRequestProperty("User-Agent","PS-PKG-Freedom-Hub-Inspector")
+                              setRequestProperty("Accept","application/vnd.github+json")
+                          }
+                          if (connection.responseCode == HttpURLConnection.HTTP_OK) {
+                              val json = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                              latestVersion = json.optString("tag_name").removePrefix("v").takeIf { it.isNotBlank() }
+                              releaseUrl = json.optString("html_url").ifBlank { releaseUrl }
+                              if (latestVersion == null) failure = "La version publiée est introuvable."
+                          } else {
+                              failure = "Serveur GitHub : HTTP "+connection.responseCode
+                          }
+                      } catch (error: Exception) {
+                          failure = error.message ?: "Connexion impossible"
+                      } finally {
+                          connection?.disconnect()
+                      }
+                      runOnUiThread {
+                          if (isFinishing || isDestroyed) return@runOnUiThread
+                          if (failure != null) {
+                              showStyledText("MISES À JOUR",failure!!,false)
+                              return@runOnUiThread
+                          }
+                          val remote = latestVersion ?: return@runOnUiThread
+                          if (isInspectorVersionNewer(remote,"2.2.0")) {
+                              showStyledChoices(
+                                  "MISE À JOUR DISPONIBLE • v"+remote,
+                                  listOf("OUVRIR LA PAGE DE TÉLÉCHARGEMENT","PLUS TARD")
+                              ) { choice ->
+                                  if (choice == 0) {
+                                      try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(releaseUrl))) }
+                                      catch (_:Exception) { showStyledText("MISES À JOUR","Impossible d'ouvrir la page de téléchargement.",false) }
+                                  }
+                              }
+                          } else {
+                              showStyledText("MISES À JOUR","Pkg Inspector est à jour. Version installée : 2.2.0",false)
+                          }
+                      }
+                  }.start()
+              }
+          
+              private fun isInspectorVersionNewer(remote: String, local: String): Boolean {
+                  val remoteParts = remote.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+                  val localParts = local.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+                  for (index in 0 until maxOf(remoteParts.size,localParts.size)) {
+                      val r = remoteParts.getOrNull(index) ?: 0
+                      val l = localParts.getOrNull(index) ?: 0
+                      if (r > l) return true
+                      if (r < l) return false
+                  }
+                  return false
+              }
+          
               private fun openMainHub(action:String) {
                   val intent=Intent(this,MainActivity::class.java).apply {
                       addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

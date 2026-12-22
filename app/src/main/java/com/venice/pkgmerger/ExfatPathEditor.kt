@@ -79,8 +79,24 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         validateAllocationBitmap(allocationBitmap,clusterCount)
         val rootClusters=volume.fileClusters(rootCluster,directory.size.toLong(),false).toHashSet()
         val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
-        if(rootClusters.any { it in bitmapClusters }) throw IOException("Les clusters de la racine et du bitmap exFAT se chevauchent")
-        ensureClustersAllocated(allocationBitmap,rootClusters+bitmapClusters)
+        val upcaseClusters=HashSet<Long>()
+        var systemOffset=0
+        while(systemOffset+ENTRY_SIZE<=directory.size) {
+            val kind=directory[systemOffset].toInt() and 0xff
+            if(kind==0) break
+            if(kind==0x82) {
+                val first=u32(directory,systemOffset+20)
+                val length=u64(directory,systemOffset+24)
+                if(first<2L || first>=clusterCount+2L || length<=0L) throw IOException("Entrée de table up-case exFAT invalide")
+                upcaseClusters.addAll(volume.fileClusters(first,length,false))
+            }
+            systemOffset+=ENTRY_SIZE
+        }
+        val systemClusters=HashSet<Long>().apply { addAll(rootClusters); addAll(bitmapClusters); addAll(upcaseClusters) }
+        if(systemClusters.size!=rootClusters.size+bitmapClusters.size+upcaseClusters.size) {
+            throw IOException("Les flux de métadonnées exFAT partagent des clusters")
+        }
+        ensureClustersAllocated(allocationBitmap,systemClusters)
         for (index in parts.indices) {
             val item = findEntry(directory, parts[index])
                 ?: throw IOException("Entrée exFAT introuvable : ${parts[index]}")
@@ -90,7 +106,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
                 val first=item.getLong("firstCluster")
                 val dataLength=item.getLong("dataLength")
                 val clusters=volume.fileClusters(first,dataLength,item.optBoolean("noFatChain"))
-                if(clusters.any { it in rootClusters || it in bitmapClusters }) {
+                if(clusters.any { it in systemClusters }) {
                     throw IOException("Remplacement refusé : le fichier chevauche des métadonnées système exFAT")
                 }
                 for(cluster in clusters) {

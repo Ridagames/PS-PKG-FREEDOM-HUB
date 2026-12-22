@@ -139,7 +139,7 @@ mod tests {
         b
     }
     #[test] fn parses_ufs2_superblock() {
-        let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();
+        let sb=Ufs2Superblock::parse(0,65536,&test_ufs2_superblock_fixture()).unwrap();
         assert_eq!(sb.block_size,32768);assert_eq!(sb.fragment_size,4096);assert_eq!(sb.inode_size,256);
     }
     #[test]
@@ -314,6 +314,21 @@ impl Ufs2Dirent{
    out.push(Self{inode:ino,kind,name,record_length:reclen,record_offset:offset as u64});offset+=reclen as usize;
   }Ok(out)
  }
+}
+
+#[cfg(test)]
+fn test_ufs2_superblock_fixture() -> Vec<u8> {
+    let mut bytes=vec![0u8;SUPERBLOCK_SIZE];
+    bytes[16..20].copy_from_slice(&32u32.to_le_bytes());
+    bytes[44..48].copy_from_slice(&4u32.to_le_bytes());
+    bytes[48..52].copy_from_slice(&32768u32.to_le_bytes());
+    bytes[52..56].copy_from_slice(&4096u32.to_le_bytes());
+    bytes[56..60].copy_from_slice(&8u32.to_le_bytes());
+    bytes[184..188].copy_from_slice(&1024u32.to_le_bytes());
+    bytes[188..192].copy_from_slice(&8192u32.to_le_bytes());
+    bytes[1080..1088].copy_from_slice(&65536u64.to_le_bytes());
+    bytes[MAGIC_OFFSET..MAGIC_OFFSET+4].copy_from_slice(&UFS2_MAGIC.to_le_bytes());
+    bytes
 }
 
 #[cfg(test)]

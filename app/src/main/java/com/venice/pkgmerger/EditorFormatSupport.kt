@@ -36,7 +36,7 @@ internal object EditorFormatSupport {
                 Capability(Operation.INSPECT, true, "Image PFS brute à l'offset 0 ; superbloc, inodes 32 bits et entrées de répertoire"),
                 Capability(Operation.REPLACE, true, "PFS simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs, taille identique, 4 Mio maximum ; superbloc/inode revérifiés dans la transaction ; écritures refusées si filesystem/fichier en lecture seule ou blocs dupliqués ; autres variantes refusées"),
                 Capability(Operation.ADD, false, "Allocation des inodes et blocs PFS non implémentée"),
-                Capability(Operation.DELETE, true, "Fichiers réguliers : record de répertoire compacté et compteur de liens décrémenté ; inode/blocs non récupérés, dossiers refusés, CRC et manifestes non recalculés")
+                Capability(Operation.DELETE, true, "Fichiers réguliers : record de répertoire compacté et compteur de liens décrémenté ; inode/blocs non récupérés, dossiers refusés ; images signées/chiffrées/inode64 et lecture seule refusées ; CRC/manifestes non recalculés")
             )
             "ffpfsc" -> listOf(
                 Capability(Operation.INSPECT, false, "Format volontairement exclu"),

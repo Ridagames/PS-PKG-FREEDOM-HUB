@@ -40,7 +40,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val tableOffset = headerView.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if (count < 0 || count > MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide")
         val tableLength = count.toLong() * ENTRY_SIZE
-        if (tableLength > MAX_METADATA_BYTES || tableOffset > size || tableLength > size - tableOffset) {
+        if (tableLength > MAX_TABLE_BYTES || tableOffset > size || tableLength > size - tableOffset) {
             throw IOException("Table PKG invalide")
         }
         val table = source.readSourceRange(tableOffset, tableLength.toInt())
@@ -152,6 +152,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         const val PKG_HEADER_SIZE = 0x1000
         const val ENTRY_SIZE = 32
         const val MAX_METADATA_BYTES = 4 * 1024 * 1024
+        const val MAX_TABLE_BYTES = 32 * 1024 * 1024
         const val MAX_ENTRY_COUNT = 1_000_000
         const val MAX_WRITE_BYTES = 32 * 1024 * 1024
     }

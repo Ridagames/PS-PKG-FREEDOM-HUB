@@ -154,6 +154,12 @@ mod tests {
         bytes[1080..1088].copy_from_slice(&u64::MAX.to_le_bytes());
         assert_eq!(Ufs2Superblock::parse(0,65536,&bytes),Err(Ufs2Error::OffsetOverflow));
     }
+    #[test]
+    fn rejects_inode_table_start_outside_cylinder_group() {
+        let mut bytes=fixture();
+        bytes[16..20].copy_from_slice(&8192u32.to_le_bytes());
+        assert_eq!(Ufs2Superblock::parse(0,65536,&bytes),Err(Ufs2Error::InvalidGeometry));
+    }
     #[test] fn scans_standard_superblock_offsets() {
         let bytes=fixture();
         let sb=Ufs2Superblock::scan(0,200000,|offset,len| {

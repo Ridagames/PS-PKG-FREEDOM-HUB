@@ -1,5 +1,7 @@
 //! PFS reader and conservative direct-block replacement support for .ffpfs images.
-//! Structural add/delete, indirect-block allocation, and signature/hash updates remain disabled.
+//! The Rust structural planners remain disabled; Android Kotlin additionally supports bounded
+//! regular-file directory-record compaction and link-count decrement without inode/data reclamation.
+//! Add/allocation, indirect-block allocation, and signature/hash updates remain disabled.
 
 use std::fmt;
 pub const PFS_MAGIC: u64 = 20_130_315;
@@ -54,7 +56,7 @@ impl PfsSuperblock {
   Err(PfsError::UnsupportedEdit("PFS inode allocation, directory entries, indirect blocks and integrity metadata are not implemented"))
  }
  pub fn plan_delete(&self,_inode:u64)->Result<(),PfsError>{
-  Err(PfsError::UnsupportedEdit("PFS inode allocation, directory entries, indirect blocks and integrity metadata are not implemented"))
+  Err(PfsError::UnsupportedEdit("Native PFS delete planning is disabled; Android only compacts simple regular-file directory records without reclaiming inode/data blocks"))
  }
 }
 #[cfg(test)]mod tests{

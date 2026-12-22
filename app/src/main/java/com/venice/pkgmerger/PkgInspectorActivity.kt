@@ -2449,7 +2449,7 @@ class PkgInspectorActivity : Activity() {
                         busy=false
                         if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
                         content.text=rendered ?: ""
-                        status.text=if(rendered==null) "Lecture impossible à cet offset." else "Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+" • "+bytes!!.size+" octets / "+humanSize(fileSize)
+                        status.text=localizedInspectorText(if(rendered==null) "Lecture impossible à cet offset." else "Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+" • "+bytes!!.size+" octets / "+humanSize(fileSize))
                         scroll.scrollTo(0,0)
                         previous.isEnabled=currentOffset>0L
                         next.isEnabled=currentOffset+pageSize<fileSize
@@ -2612,6 +2612,8 @@ class PkgInspectorActivity : Activity() {
 
     private fun showStyledText(title:String,content:String,copy:Boolean=true) {
         val dialog=Dialog(this)
+        val shownTitle=localizedInspectorText(title)
+        val shownContent=localizedInspectorText(content)
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
             val p=themeColors()
@@ -2621,8 +2623,6 @@ class PkgInspectorActivity : Activity() {
         val text=TextView(this).apply { this.text=shownContent; textSize=11.5f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setTextIsSelectable(true); setPadding(dp(10),dp(10),dp(10),dp(10)) }
         panel.addView(ScrollView(this).apply { addView(text); isFillViewport=false },LinearLayout.LayoutParams(-1,dp(340)))
         val buttons=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
-        val shownTitle=localizedInspectorText(title)
-        val shownContent=localizedInspectorText(content)
         if(copy) buttons.addView(hubButton("📋 COPIER","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cb.setPrimaryClip(android.content.ClipData.newPlainText(shownTitle,shownContent))

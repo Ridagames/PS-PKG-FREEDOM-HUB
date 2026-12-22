@@ -17,7 +17,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     private val app = context.applicationContext
     private val source = SafWritableSourceAdapter(app, sourceUri)
 
-    data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int)
+    data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int, val filesystemReadOnly: Boolean)
 
     private data class Geometry(
         val blockSize: Int, val inodeCount: Long, val dataBlockCount: Long,
@@ -140,7 +140,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             logical += length
         }
         source.writeSourceSegments(patches)
-        return ReplaceResult(inode.number, replacement.size, patches.size)
+        return ReplaceResult(inode.number, replacement.size, patches.size, g.filesystemReadOnly)
     }
 
     private fun readReplacement(uri: Uri): ByteArray {

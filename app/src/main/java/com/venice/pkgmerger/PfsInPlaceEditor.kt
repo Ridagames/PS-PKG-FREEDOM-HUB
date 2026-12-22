@@ -116,6 +116,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         if(moveLength>0) System.arraycopy(directoryBytes,moveStart,compacted,selectedOffset,moveLength)
         java.util.Arrays.fill(compacted,directoryBytes.size-recordSize,directoryBytes.size,0.toByte())
 
+        if(parent.blockCount>geometry.dataBlockCount) throw IOException("Nombre de blocs du répertoire PFS invalide")
         val count=(parent.size+geometry.blockSize-1)/geometry.blockSize
         if(count<=0L || count>DIRECT_COUNT || parent.blockCount<count) {
             throw IOException("Répertoire PFS utilisant des blocs indirects ou incomplets")

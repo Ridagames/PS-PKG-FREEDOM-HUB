@@ -274,28 +274,21 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
                 throw IOException("Croissance PKG refusée : l'espace libre adjacent n'est pas entièrement nul")
             }
         }
-        val transactionOverhead = PKG_HEADER_SIZE.toLong() + ENTRY_SIZE.toLong()
-        if (replacement.size.toLong() + transactionOverhead > MAX_TRANSACTION_BYTES) {
-            throw IOException("Remplacement trop volumineux pour la transaction directe sécurisée")
+        val transactionBytes=try {
+            Math.addExact(replacement.size.toLong(),Math.addExact(tableLength,PKG_HEADER_SIZE.toLong()))
+        } catch(_:ArithmeticException) { throw IOException("Taille de transaction PKG débordante") }
+        if(transactionBytes>MAX_TRANSACTION_BYTES) {
+            throw IOException("Remplacement et table PKG trop volumineux pour une transaction directe sécurisée")
         }
-        val sizeFieldOffset = Math.addExact(tableOffset, selectedRecord.toLong() + 20L)
-        val expectedPayload = source.readSourceRange(selectedOffset, replacement.size)
-        if (expectedPayload.size != replacement.size) throw IOException("Lecture PKG incomplète avant remplacement")
-        val expectedSizeField = source.readSourceRange(sizeFieldOffset, 4)
-        val currentSize = ByteBuffer.wrap(expectedSizeField).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFF_FFFFL
-        if (currentSize != selectedSize) throw IOException("La table PKG a changé depuis son inspection")
-        val newSizeField = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN)
-            .putInt(replacement.size).array()
-        val selectedRecordOffset=Math.addExact(tableOffset,selectedRecord.toLong())
-        val selectedRecordBytes=table.copyOfRange(selectedRecord,selectedRecord+ENTRY_SIZE)
-        val beforeSize=selectedRecordBytes.copyOfRange(0,20)
-        val afterSize=selectedRecordBytes.copyOfRange(24,ENTRY_SIZE)
-        val transaction=ArrayList<SourceRangePatch>(5)
-        transaction+=SourceRangePatch(selectedOffset,expectedPayload,replacement)
-        transaction+=SourceRangePatch(sizeFieldOffset,expectedSizeField,newSizeField)
-        transaction+=SourceRangePatch(0L,header,header.copyOf())
-        transaction+=SourceRangePatch(selectedRecordOffset,beforeSize,beforeSize.copyOf())
-        transaction+=SourceRangePatch(selectedRecordOffset+24L,afterSize,afterSize.copyOf())
+        val expectedPayload=source.readSourceRange(selectedOffset,replacement.size)
+        if(expectedPayload.size!=replacement.size) throw IOException("Lecture PKG incomplète avant remplacement")
+        val updatedTable=table.copyOf()
+        ByteBuffer.wrap(updatedTable).order(ByteOrder.BIG_ENDIAN).putInt(selectedRecord+20,replacement.size)
+        val transaction=arrayListOf(
+            SourceRangePatch(selectedOffset,expectedPayload,replacement),
+            SourceRangePatch(0L,header,header.copyOf()),
+            SourceRangePatch(tableOffset,table,updatedTable)
+        )
         source.writeSourceSegments(transaction)
         return ReplaceResult(entryId, selectedOffset, replacement.size, signatureInvalidated = true, integrityDigestsUpdated = false)
     }

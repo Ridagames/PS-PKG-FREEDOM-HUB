@@ -76,14 +76,23 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if (!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
         val segments = JSONObject(plan.removePrefix("OK:")).getJSONArray("segments")
         val output = ByteArray(length.toInt())
+        var covered = 0L
         for (i in 0 until segments.length()) {
             val segment = segments.getJSONObject(i)
             val sourceOffset = segment.getLong("sourceOffset")
-            val segmentLength = segment.getLong("length").toInt()
-            val logicalOffset = segment.getLong("logicalOffset").toInt()
-            val bytes = source.readSourceRange(sourceOffset, segmentLength)
-            bytes.copyInto(output, logicalOffset)
+            val segmentLength = segment.getLong("length")
+            val logicalOffset = segment.getLong("logicalOffset")
+            if (segmentLength <= 0L || logicalOffset != covered || segmentLength > length - covered ||
+                sourceOffset < 0L || sourceOffset > source.sourceSize() ||
+                segmentLength > source.sourceSize() - sourceOffset || segmentLength > Int.MAX_VALUE) {
+                throw IOException("Cartographie de répertoire UFS2 incohérente")
+            }
+            val bytes = source.readSourceRange(sourceOffset, segmentLength.toInt())
+            if (bytes.size.toLong() != segmentLength) throw IOException("Lecture UFS2 incomplète")
+            bytes.copyInto(output, logicalOffset.toInt())
+            covered += segmentLength
         }
+        if (covered != length) throw IOException("Cartographie UFS2 incomplète")
         return output
     }
 
@@ -118,14 +127,23 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if (!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
         val segments = JSONObject(plan.removePrefix("OK:")).getJSONArray("segments")
         val patches = ArrayList<SourceRangePatch>(segments.length())
+        var covered = 0L
         for (i in 0 until segments.length()) {
             val segment = segments.getJSONObject(i)
             val offset = segment.getLong("sourceOffset")
-            val length = segment.getLong("length").toInt()
-            val logicalOffset = segment.getLong("logicalOffset").toInt()
+            val segmentLength = segment.getLong("length")
+            val logicalOffset = segment.getLong("logicalOffset")
+            if (segmentLength <= 0L || logicalOffset != covered || segmentLength > replacement.size - covered ||
+                offset < 0L || offset > size || segmentLength > size - offset || segmentLength > Int.MAX_VALUE) {
+                throw IOException("Cartographie de remplacement UFS2 incohérente")
+            }
+            val length = segmentLength.toInt()
             val expected = source.readSourceRange(offset, length)
-            patches += SourceRangePatch(offset, expected, replacement.copyOfRange(logicalOffset, logicalOffset + length))
+            if (expected.size != length) throw IOException("Lecture UFS2 incomplète avant écriture")
+            patches += SourceRangePatch(offset, expected, replacement.copyOfRange(logicalOffset.toInt(), logicalOffset.toInt() + length))
+            covered += segmentLength
         }
+        if (covered != replacement.size.toLong()) throw IOException("Cartographie UFS2 incomplète")
         source.writeSourceSegments(patches)
         return ReplaceResult(inodeNumber, replacement.size, patches.size)
     }

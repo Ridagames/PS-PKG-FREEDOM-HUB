@@ -30,13 +30,15 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             val parsed = NativeEngine.parseUfs2Directory(directoryBytes, inodeLimit)
             if (!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
             val entries = JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
-            var found = -1L
+            var found:Long?=null
             for (i in 0 until entries.length()) {
                 val entry = entries.getJSONObject(i)
-                if (entry.optString("name") == part) { found = entry.getLong("inode"); break }
+                if (entry.optString("name") == part) {
+                    if(found!=null) throw IOException("Chemin UFS2 ambigu : plusieurs entrées portent le nom '$part'")
+                    found=entry.getLong("inode")
+                }
             }
-            if (found < 0L) throw IOException("Entrée UFS2 introuvable : $part")
-            currentInode = found
+            currentInode = found ?: throw IOException("Entrée UFS2 introuvable : $part")
         }
         return replaceInode(currentInode, replacementUri)
     }

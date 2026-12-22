@@ -134,14 +134,25 @@ impl ExfatAllocationBitmap {
   if count==0||count>self.cluster_count{return Err(VolumeError::NoFreeClusters)}
   let last=self.cluster_count+2-count;
   let first=hint.clamp(2,last);
-  for start in (first..=last).chain(2..first){
-   let mut free=true;
-   for cluster in start..start+count{
-    if self.is_allocated(cluster)?{free=false;break}
-   }
-   if free{return Ok(start)}
+  if let Some(start)=self.find_free_run_in_range(first,last+count-1,count)? { return Ok(start); }
+  if first>2 {
+   if let Some(start)=self.find_free_run_in_range(2,first+count-2,count)? { return Ok(start); }
   }
   Err(VolumeError::NoFreeClusters)
+ }
+ fn find_free_run_in_range(&self,scan_start:u32,scan_end:u32,count:u32)->Result<Option<u32>,VolumeError>{
+  let mut run_start=scan_start;
+  let mut run_length=0u32;
+  for cluster in scan_start..=scan_end {
+   if self.is_allocated(cluster)? {
+    run_length=0;
+    run_start=cluster.saturating_add(1);
+   } else {
+    run_length+=1;
+    if run_length==count { return Ok(Some(run_start)); }
+   }
+  }
+  Ok(None)
  }
 }
 

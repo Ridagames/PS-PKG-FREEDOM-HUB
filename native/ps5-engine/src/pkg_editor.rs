@@ -36,6 +36,7 @@ impl fmt::Display for PkgEditError {
             Self::InvalidSourceRange => write!(f, "PKG entry data outside source bounds"),
             Self::EntryNotFound(id) => write!(f, "PKG entry {id:#x} not found"),
             Self::ProtectedMetadataEntry(id) => write!(f, "PKG integrity metadata entry {id:#x} cannot be replaced as ordinary content"),
+            Self::InvalidEntryName(id) => write!(f, "Invalid filename-table offset for PKG entry {id:#x}"),
             Self::SizeMismatch { original, replacement } =>
                 write!(f, "In-place replacement requires equal sizes ({original} != {replacement})"),
             Self::UnsupportedStructuralEdit(reason) => write!(f, "Unsupported PKG structural edit: {reason}"),

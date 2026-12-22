@@ -33,12 +33,6 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en lecture/écriture")
         descriptor.use { pfd ->
             val fd = pfd.fileDescriptor
-            try {
-                Os.flock(fd, OsConstants.LOCK_EX)
-            } catch (failure: Exception) {
-                throw IOException("Le fournisseur SAF ne permet pas de verrouiller la source pour une édition exclusive", failure)
-            }
-            try {
             val size = Os.fstat(fd).st_size
             if (offset > size || length.toLong() > size - offset) {
                 throw IOException("Lecture refusée : la plage dépasse la taille de la source")
@@ -79,6 +73,12 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'écriture directe")
         descriptor.use { pfd ->
             val fd = pfd.fileDescriptor
+            try {
+                Os.flock(fd, OsConstants.LOCK_EX)
+            } catch (failure: Exception) {
+                throw IOException("Le fournisseur SAF ne permet pas de verrouiller la source pour une édition exclusive", failure)
+            }
+            try {
             val size = Os.fstat(fd).st_size
             val originals = ordered.map { patch ->
                 if (patch.offset > size || patch.expected.size.toLong() > size - patch.offset) {

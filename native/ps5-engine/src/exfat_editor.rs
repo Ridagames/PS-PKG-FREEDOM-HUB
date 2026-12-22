@@ -314,6 +314,7 @@ mod directory_tests {
         let mut bytes=vec![0u8;4*ENTRY_SIZE];
         bytes[0]=FILE_ENTRY;bytes[1]=2;
         bytes[ENTRY_SIZE]=STREAM_ENTRY;
+        bytes[ENTRY_SIZE+1]=0x01;
         bytes[ENTRY_SIZE+3]=1;
         bytes[ENTRY_SIZE+20..ENTRY_SIZE+24].copy_from_slice(&7u32.to_le_bytes());
         bytes[ENTRY_SIZE+24..ENTRY_SIZE+32].copy_from_slice(&12u64.to_le_bytes());

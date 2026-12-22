@@ -86,16 +86,31 @@ impl ExfatFileEntry {
         if stream[0] != STREAM_ENTRY {
             return Err(ExfatError::InvalidSecondaryType { index: 0, kind: stream[0] });
         }
-        let mut units = Vec::new();
+        // NameLength is authoritative: a valid entry set may also contain benign
+        // secondary extension records between filename records. Do not mistake
+        // their payload for UTF-16 filename characters.
+        let name_length = stream[3] as usize;
+        if name_length == 0 || name_length > 255 {
+            return Err(ExfatError::InvalidUtf16Name);
+        }
+        let mut units = Vec::with_capacity(name_length);
         for index in 1..=secondary_count as usize {
             let item = &set[index * ENTRY_SIZE..(index + 1) * ENTRY_SIZE];
-            if item[0] != NAME_ENTRY {
-                return Err(ExfatError::InvalidSecondaryType { index, kind: item[0] });
+            match item[0] {
+                NAME_ENTRY => {
+                    for pair in item[2..].chunks_exact(2) {
+                        if units.len() == name_length { break; }
+                        units.push(u16::from_le_bytes([pair[0], pair[1]]));
+                    }
+                }
+                kind if kind & 0xC0 == 0xC0 && kind & 0x20 != 0 => {
+                    // In-use, secondary, benign vendor extension: safely skip.
+                }
+                kind => return Err(ExfatError::InvalidSecondaryType { index, kind }),
             }
-            for pair in item[2..].chunks_exact(2) {
-                let unit = u16::from_le_bytes([pair[0], pair[1]]);
-                if unit != 0 { units.push(unit); }
-            }
+        }
+        if units.len() != name_length {
+            return Err(ExfatError::InvalidUtf16Name);
         }
         let name = String::from_utf16(&units).map_err(|_| ExfatError::InvalidUtf16Name)?;
         Ok(Self {
@@ -147,6 +162,43 @@ mod tests {
         assert_eq!(entry.first_cluster, 5);
         assert_eq!(entry.data_length, 4);
         assert!(entry.no_fat_chain);
+    }
+
+    #[test]
+    fn accepts_benign_secondary_extension_without_treating_it_as_name() {
+        let mut set = vec![0u8; 4 * ENTRY_SIZE];
+        set[0] = FILE_ENTRY;
+        set[1] = 3;
+        set[ENTRY_SIZE] = STREAM_ENTRY;
+        set[ENTRY_SIZE + 3] = 1;
+        set[ENTRY_SIZE + 20..ENTRY_SIZE + 24].copy_from_slice(&5u32.to_le_bytes());
+        set[ENTRY_SIZE + 24..ENTRY_SIZE + 32].copy_from_slice(&4u64.to_le_bytes());
+        set[2 * ENTRY_SIZE] = 0xE2; // In-use, secondary, benign extension.
+        set[2 * ENTRY_SIZE + 2..2 * ENTRY_SIZE + 4].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        set[3 * ENTRY_SIZE] = NAME_ENTRY;
+        set[3 * ENTRY_SIZE + 2..3 * ENTRY_SIZE + 4]
+            .copy_from_slice(&(b'Z' as u16).to_le_bytes());
+        ExfatFileEntry::refresh_checksum(&mut set).unwrap();
+        let entry = ExfatFileEntry::parse(&set).unwrap();
+        assert_eq!(entry.name, "Z");
+    }
+
+    #[test]
+    fn rejects_unknown_critical_secondary_entry() {
+        let mut set = vec![0u8; 4 * ENTRY_SIZE];
+        set[0] = FILE_ENTRY;
+        set[1] = 3;
+        set[ENTRY_SIZE] = STREAM_ENTRY;
+        set[ENTRY_SIZE + 3] = 1;
+        set[2 * ENTRY_SIZE] = 0xC2; // Unknown critical secondary.
+        set[3 * ENTRY_SIZE] = NAME_ENTRY;
+        set[3 * ENTRY_SIZE + 2..3 * ENTRY_SIZE + 4]
+            .copy_from_slice(&(b'Z' as u16).to_le_bytes());
+        ExfatFileEntry::refresh_checksum(&mut set).unwrap();
+        assert!(matches!(
+            ExfatFileEntry::parse(&set),
+            Err(ExfatError::InvalidSecondaryType { kind: 0xC2, .. })
+        ));
     }
 
     #[test]

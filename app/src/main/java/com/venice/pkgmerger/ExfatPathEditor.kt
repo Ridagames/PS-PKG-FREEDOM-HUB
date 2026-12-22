@@ -84,7 +84,7 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
         private val fat: ByteArray
     ) {
         fun readDirectory(first: Long, length: Long = 0L, noFatChain: Boolean = false): ByteArray {
-            val needed = if (length > 0) (length + clusterSize - 1) / clusterSize else clusterCount
+            val needed = if (length > 0) (length + clusterSize - 1) / clusterSize else MAX_DIRECTORY_BYTES / clusterSize
             if (needed <= 0 || needed > MAX_DIRECTORY_BYTES / clusterSize) throw IOException("Répertoire exFAT trop volumineux")
             val out = java.io.ByteArrayOutputStream()
             var cluster = first

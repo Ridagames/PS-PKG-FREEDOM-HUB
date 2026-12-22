@@ -566,3 +566,57 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_planExfatReplace(
         Err(_) => into_java_string(&mut env, "ERROR: Planification exFAT interrompue.".to_string()),
     }
 }
+
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseUfs2Superblock(
+    mut env: JNIEnv, _object: JObject, bytes: JByteArray,
+    image_offset: jlong, superblock_offset: jlong,
+) -> jstring {
+    if image_offset < 0 || superblock_offset < 0 {
+        return into_java_string(&mut env, "ERROR: Offset UFS2 invalide.".to_string());
+    }
+    let data = match env.convert_byte_array(bytes) {
+        Ok(v) => v, Err(e) => return into_java_string(&mut env, format!("ERROR: Superbloc UFS2 illisible : {e}")),
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let sb = ufs2_editor::Ufs2Superblock::parse(image_offset as u64, superblock_offset as u64, &data)
+            .map_err(|e| e.to_string())?;
+        Ok::<serde_json::Value, String>(json!({
+            "format":"FFPKG_UFS2","blockSize":sb.block_size,"fragmentSize":sb.fragment_size,
+            "fragmentsPerBlock":sb.fragments_per_block,"inodeSize":sb.inode_size,
+            "inodesPerGroup":sb.inodes_per_group,"fragmentsPerGroup":sb.fragments_per_group,
+            "filesystemFragments":sb.filesystem_fragments,"cylinderGroups":sb.cylinder_groups,
+            "readOnly":true,"reason":"Lecture UFS2 disponible ; modification d'inodes et allocation non implémentées."
+        }))
+    }));
+    match result {
+        Ok(Ok(value)) => into_java_string(&mut env, format!("OK:{}", value)),
+        Ok(Err(error)) => into_java_string(&mut env, format!("ERROR: {error}")),
+        Err(_) => into_java_string(&mut env, "ERROR: Analyse UFS2 interrompue.".to_string()),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parsePfsSuperblock(
+    mut env: JNIEnv, _object: JObject, bytes: JByteArray,
+) -> jstring {
+    let data = match env.convert_byte_array(bytes) {
+        Ok(v) => v, Err(e) => return into_java_string(&mut env, format!("ERROR: En-tête PFS illisible : {e}")),
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let sb = pfs_editor::PfsSuperblock::parse(&data).map_err(|e| e.to_string())?;
+        Ok::<serde_json::Value, String>(json!({
+            "format":"FFPFS_PFS","version":sb.version,"blockSize":sb.block_size,
+            "blockCount":sb.block_count,"inodeCount":sb.inode_count,"dataBlockCount":sb.data_block_count,
+            "inodeBlockCount":sb.inode_block_count,"superrootInode":sb.superroot_inode,
+            "signed":sb.is_signed(),"encrypted":sb.is_encrypted(),"inode64":sb.has_64bit_inodes(),
+            "readOnly":true,"reason":"Lecture PFS disponible ; allocation, signatures et blocs indirects non modifiables."
+        }))
+    }));
+    match result {
+        Ok(Ok(value)) => into_java_string(&mut env, format!("OK:{}", value)),
+        Ok(Err(error)) => into_java_string(&mut env, format!("ERROR: {error}")),
+        Err(_) => into_java_string(&mut env, "ERROR: Analyse PFS interrompue.".to_string()),
+    }
+}

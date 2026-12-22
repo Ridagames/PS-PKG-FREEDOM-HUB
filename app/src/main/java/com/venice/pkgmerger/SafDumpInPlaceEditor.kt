@@ -50,7 +50,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         val createdParents = ArrayList<DocumentFile>()
         try {
             val (parent, name) = parentAndName(relativePath, createParents = true, createdParents = createdParents)
-            if (parent.findFile(name) != null) throw IOException("Un fichier existe déjà à cet emplacement")
+            if (findUniqueChild(parent, name) != null) throw IOException("Un fichier existe déjà à cet emplacement")
             val type = mimeType?.takeIf { it.isNotBlank() } ?: mimeFromName(name)
             val created = parent.createFile(type, name)
                 ?: throw IOException("Le fournisseur SAF refuse la création du fichier dans le dump")
@@ -76,7 +76,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
     fun replaceFile(relativePath: String, replacementUri: Uri) {
         validateDump()
         val (parent, name) = parentAndName(relativePath, createParents = false)
-        val target = parent.findFile(name)
+        val target = findUniqueChild(parent, name)
             ?: throw IOException("Le fichier à remplacer n'existe pas dans le dump")
         if (!target.isFile) throw IOException("La cible n'est pas un fichier")
         if (target.uri == replacementUri) throw IOException("Le fichier source et la cible sont identiques")
@@ -107,12 +107,12 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             throw IOException("Suppression refusée : élément indispensable à l'identification du dump")
         }
         val (parent, name) = parentAndName(normalized, createParents = false)
-        val target = parent.findFile(name) ?: throw IOException("Entrée introuvable dans le dump")
+        val target = findUniqueChild(parent, name) ?: throw IOException("Entrée introuvable dans le dump")
         if (target.isDirectory && target.listFiles().isNotEmpty()) {
             throw IOException("Suppression d'un dossier non vide refusée : supprime d'abord son contenu explicitement")
         }
         if (!target.delete()) throw IOException("Le fournisseur SAF refuse la suppression directe")
-        if (parent.findFile(name) != null) {
+        if (parent.listFiles().any { it.name == name }) {
             throw IOException("Le fournisseur SAF a signalé la suppression, mais l'entrée existe toujours. Vérifie le dump avant de continuer.")
         }
         if (target.isDirectory && target.listFiles().isNotEmpty()) {
@@ -255,7 +255,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         val parts = normalized.split('/')
         var current = root
         for (part in parts.dropLast(1)) {
-            var next = current.findFile(part)
+            var next = findUniqueChild(current, part)
             if (next == null && createParents) {
                 next = current.createDirectory(part)
                 if (next != null) createdParents?.add(next)
@@ -264,6 +264,14 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             current = next
         }
         return current to parts.last()
+    }
+
+    private fun findUniqueChild(parent: DocumentFile, name: String): DocumentFile? {
+        val matches = parent.listFiles().filter { it.name == name }
+        if (matches.size > 1) {
+            throw IOException("Chemin ambigu dans le dump : plusieurs entrées portent le nom '$name'")
+        }
+        return matches.singleOrNull()
     }
 
     private fun normalize(path: String): String {

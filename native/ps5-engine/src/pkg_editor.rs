@@ -2,8 +2,9 @@
 //!
 //! This module deliberately does not rebuild packages. It validates the outer PKG
 //! header and entry table, then emits bounded plans for same-size data replacement.
-//! Structural add/delete and PFS mutation are rejected until their digest/signature
-//! and filesystem metadata updates are implemented.
+//! Add and variable-size replacement remain disabled. Logical index deletion is
+//! supported without payload reclamation; signatures/digests are not rebuilt, and
+//! internal PFS mutation is outside this module.
 
 use std::fmt;
 use std::collections::HashSet;

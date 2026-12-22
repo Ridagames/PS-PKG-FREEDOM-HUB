@@ -774,7 +774,6 @@ class PkgInspectorActivity : Activity() {
         actionStrip.removeAllViews()
         val actions=listOf(
             Triple("📦 EXTRAIRE SÉLECTION","primary") { requestBatchExport() },
-            Triple("＋ AJOUTER UN FICHIER","primary") { showAddFile() },
             Triple("ℹ INFORMATIONS","secondary") { showPackageInformation() },
             Triple(tr("param"),"secondary") { showPackageParameters() },
             Triple(tr("report"),"secondary") { requestMetadataReport() },
@@ -1994,6 +1993,7 @@ class PkgInspectorActivity : Activity() {
                         val result=PfsInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
                         "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+"."
                     }
+                    else -> throw IOException("Format non pris en charge")
                 }
             }
         }

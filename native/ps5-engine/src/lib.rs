@@ -413,3 +413,52 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
     };
     into_java_string(&mut env, message)
 }
+
+
+/// Writes an existing source range through the guarded SAF adapter.
+/// The adapter verifies the expected bytes and never changes the source length.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_writeSourceRange(
+    mut env: JNIEnv,
+    _object: JObject,
+    adapter: JObject,
+    offset: jlong,
+    expected: JByteArray,
+    replacement: JByteArray,
+) -> jstring {
+    if offset < 0 {
+        return into_java_string(&mut env, "ERROR: Offset négatif.".to_string());
+    }
+    let expected_len = match env.get_array_length(&expected) {
+        Ok(value) => value as usize,
+        Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+    };
+    let replacement_len = match env.get_array_length(&replacement) {
+        Ok(value) => value as usize,
+        Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+    };
+    if expected_len == 0 || expected_len != replacement_len || replacement_len > 4 * 1024 * 1024 {
+        return into_java_string(&mut env, "ERROR: Plage invalide (taille différente, vide ou supérieure à 4 Mio).".to_string());
+    }
+    let expected_object = JObject::from(expected);
+    let replacement_object = JObject::from(replacement);
+    let result = env.call_method(
+        &adapter,
+        "writeSourceRange",
+        "(J[B[B)V",
+        &[
+            JValue::Long(offset),
+            JValue::Object(&expected_object),
+            JValue::Object(&replacement_object),
+        ],
+    );
+    match result {
+        Ok(_) => into_java_string(&mut env, "OK:".to_string()),
+        Err(error) => {
+            if env.exception_check().unwrap_or(false) {
+                let _ = env.exception_clear();
+            }
+            into_java_string(&mut env, format!("ERROR: Écriture directe refusée : {error}"))
+        }
+    }
+}

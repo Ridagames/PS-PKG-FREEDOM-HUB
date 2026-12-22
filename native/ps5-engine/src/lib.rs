@@ -620,3 +620,28 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parsePfsSuperblock
         Err(_) => into_java_string(&mut env, "ERROR: Analyse PFS interrompue.".to_string()),
     }
 }
+
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseExfatDirectory(
+    mut env: JNIEnv, _object: JObject, bytes: JByteArray,
+) -> jstring {
+    let data = match env.convert_byte_array(bytes) {
+        Ok(v) => v, Err(e) => return into_java_string(&mut env, format!("ERROR: Répertoire exFAT illisible : {e}")),
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let entries = exfat_editor::parse_directory_entries(&data).map_err(|e| e.to_string())?;
+        let values: Vec<serde_json::Value> = entries.into_iter().map(|item| json!({
+            "recordOffset":item.record_offset,"name":item.entry.name,
+            "attributes":item.entry.attributes,"firstCluster":item.entry.first_cluster,
+            "dataLength":item.entry.data_length,"validDataLength":item.entry.valid_data_length,
+            "noFatChain":item.entry.no_fat_chain
+        })).collect();
+        Ok::<serde_json::Value,String>(json!({"entries":values}))
+    }));
+    match result {
+        Ok(Ok(value)) => into_java_string(&mut env, format!("OK:{}", value)),
+        Ok(Err(error)) => into_java_string(&mut env, format!("ERROR: {error}")),
+        Err(_) => into_java_string(&mut env, "ERROR: Analyse du répertoire exFAT interrompue.".to_string()),
+    }
+}

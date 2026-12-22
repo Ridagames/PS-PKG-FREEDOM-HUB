@@ -28,13 +28,13 @@ internal object EditorFormatSupport {
             )
             "ffpkg" -> listOf(
                 Capability(Operation.INSPECT, true, "Image UFS2 brute ; superbloc recherché aux offsets standards"),
-                Capability(Operation.REPLACE, true, "Par inode connu, blocs directs uniquement, taille identique, 4 Mio maximum"),
+                Capability(Operation.REPLACE, true, "Par inode connu, blocs directs uniquement, taille identique, 4 Mio maximum ; superbloc et inode revérifiés dans la transaction"),
                 Capability(Operation.ADD, false, "Allocation UFS2 et groupes de cylindres non implémentés"),
                 Capability(Operation.DELETE, true, "Fichiers réguliers : entrée retirée du répertoire et compteur de liens décrémenté ; inode et blocs non libérés, dossiers refusés")
             )
             "ffpfs" -> listOf(
                 Capability(Operation.INSPECT, true, "Image PFS brute à l'offset 0 ; superbloc, inodes 32 bits et entrées de répertoire"),
-                Capability(Operation.REPLACE, true, "PFS simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs, taille identique, 4 Mio maximum ; écritures refusées si filesystem/fichier en lecture seule ou blocs dupliqués ; autres variantes refusées"),
+                Capability(Operation.REPLACE, true, "PFS simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs, taille identique, 4 Mio maximum ; superbloc/inode revérifiés dans la transaction ; écritures refusées si filesystem/fichier en lecture seule ou blocs dupliqués ; autres variantes refusées"),
                 Capability(Operation.ADD, false, "Allocation des inodes et blocs PFS non implémentée"),
                 Capability(Operation.DELETE, false, "Allocation des inodes et blocs PFS non implémentée")
             )

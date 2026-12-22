@@ -15,6 +15,7 @@ import android.text.style.StyleSpan
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.view.Gravity
 import android.view.MotionEvent
 import android.graphics.drawable.GradientDrawable

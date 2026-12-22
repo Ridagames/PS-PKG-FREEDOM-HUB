@@ -1,6 +1,7 @@
 //! exFAT volume geometry, file-cluster mapping and allocation-bitmap primitives.
-//! Bitmap planning is groundwork only: no on-disk allocator transaction or directory
-//! slot reservation is enabled until FAT/bitmap/boot metadata updates are atomic.
+//! This Rust module exposes validated bitmap primitives, not a general-purpose allocator.
+//! Android's direct-delete path separately commits directory, FAT and bitmap deallocation
+//! ranges through one verified SAF transaction; file creation and directory-slot growth remain disabled.
 use std::fmt;
 use std::collections::HashSet;
 #[derive(Debug, Clone, PartialEq, Eq)]

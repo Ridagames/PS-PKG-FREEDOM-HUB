@@ -328,6 +328,47 @@ impl fmt::Display for ExfatDirectoryError {
     }}
 }
 
+
+/// Active allocation-bitmap directory entry (single-FAT exFAT only).
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct ExfatBitmapEntry { pub first_cluster:u32, pub data_length:u64 }
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub enum ExfatBitmapError { Truncated,InvalidFlags(u8),NonZeroReserved,InvalidCluster,InvalidLength,Duplicate }
+impl fmt::Display for ExfatBitmapError {
+ fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result { match self {
+  Self::Truncated=>write!(f,"Truncated exFAT allocation bitmap entry"),
+  Self::InvalidFlags(v)=>write!(f,"Unsupported exFAT allocation bitmap flags: {v:#04x}"),
+  Self::NonZeroReserved=>write!(f,"Non-zero reserved bytes in exFAT allocation bitmap entry"),
+  Self::InvalidCluster=>write!(f,"Invalid exFAT allocation bitmap first cluster"),
+  Self::InvalidLength=>write!(f,"Invalid exFAT allocation bitmap length"),
+  Self::Duplicate=>write!(f,"Multiple active exFAT allocation bitmaps found")
+ }}
+}
+/// Locate and validate the one active bitmap required by a single-FAT volume.
+pub fn parse_active_allocation_bitmap(bytes:&[u8],cluster_count:u32)->Result<ExfatBitmapEntry,ExfatBitmapError>{
+ if cluster_count==0 || cluster_count>0xFFFF_FFF5 { return Err(ExfatBitmapError::InvalidLength); }
+ let required=(cluster_count as u64+7)/8;
+ let mut found:Option<ExfatBitmapEntry>=None;
+ let mut offset=0usize;
+ while offset+ENTRY_SIZE<=bytes.len() {
+  let kind=bytes[offset];
+  if kind==0 { break; }
+  if kind==0x81 {
+   let flags=bytes[offset+1];
+   if flags!=0 { return Err(ExfatBitmapError::InvalidFlags(flags)); }
+   if bytes[offset+2..offset+20].iter().any(|b|*b!=0) { return Err(ExfatBitmapError::NonZeroReserved); }
+   let first_cluster=u32::from_le_bytes(bytes[offset+20..offset+24].try_into().unwrap());
+   let data_length=u64::from_le_bytes(bytes[offset+24..offset+32].try_into().unwrap());
+   if first_cluster<2 || first_cluster>=cluster_count+2 { return Err(ExfatBitmapError::InvalidCluster); }
+   if data_length!=required { return Err(ExfatBitmapError::InvalidLength); }
+   if found.is_some() { return Err(ExfatBitmapError::Duplicate); }
+   found=Some(ExfatBitmapEntry{first_cluster,data_length});
+  }
+  offset+=ENTRY_SIZE;
+ }
+ found.ok_or(ExfatBitmapError::InvalidLength)
+}
+
 /// Parse active file/directory entry sets from one logical directory byte range.
 pub fn parse_directory_entries(bytes:&[u8])->Result<Vec<ExfatDirectoryEntry>,ExfatDirectoryError>{
     let mut result=Vec::new();
@@ -355,7 +396,25 @@ pub fn parse_directory_entries(bytes:&[u8])->Result<Vec<ExfatDirectoryEntry>,Exf
 #[cfg(test)]
 mod directory_tests {
     use super::*;
-    #[test]
+    
+ #[test] fn parses_single_fat_allocation_bitmap_entry(){
+  let mut dir=vec![0u8;ENTRY_SIZE];
+  dir[0]=0x81;dir[1]=0;dir[20..24].copy_from_slice(&7u32.to_le_bytes());dir[24..32].copy_from_slice(&2u64.to_le_bytes());
+  assert_eq!(parse_active_allocation_bitmap(&dir,16).unwrap(),ExfatBitmapEntry{first_cluster:7,data_length:2});
+ }
+ #[test] fn rejects_bitmap_with_fat_selector_or_reserved_flags(){
+  let mut dir=vec![0u8;ENTRY_SIZE];dir[0]=0x81;dir[1]=1;dir[20..24].copy_from_slice(&7u32.to_le_bytes());dir[24..32].copy_from_slice(&2u64.to_le_bytes());
+  assert_eq!(parse_active_allocation_bitmap(&dir,16),Err(ExfatBitmapError::InvalidFlags(1)));
+ }
+ #[test] fn rejects_bitmap_with_wrong_data_length(){
+  let mut dir=vec![0u8;ENTRY_SIZE];dir[0]=0x81;dir[20..24].copy_from_slice(&7u32.to_le_bytes());dir[24..32].copy_from_slice(&1u64.to_le_bytes());
+  assert_eq!(parse_active_allocation_bitmap(&dir,16),Err(ExfatBitmapError::InvalidLength));
+ }
+ #[test] fn rejects_duplicate_active_bitmaps(){
+  let mut dir=vec![0u8;ENTRY_SIZE*2];for offset in [0usize,ENTRY_SIZE]{dir[offset]=0x81;dir[offset+20..offset+24].copy_from_slice(&7u32.to_le_bytes());dir[offset+24..offset+32].copy_from_slice(&2u64.to_le_bytes());}
+  assert_eq!(parse_active_allocation_bitmap(&dir,16),Err(ExfatBitmapError::Duplicate));
+ }
+ #[test]
     fn finds_active_directory_entries() {
         let mut bytes=vec![0u8;4*ENTRY_SIZE];
         bytes[0]=FILE_ENTRY;bytes[1]=2;

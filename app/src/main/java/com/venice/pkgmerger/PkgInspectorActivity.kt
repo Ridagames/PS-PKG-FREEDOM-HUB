@@ -599,7 +599,10 @@ class PkgInspectorActivity : Activity() {
             options.add("REMPLACER UN FICHIER exFAT")
             options.add("SUPPRIMER UN FICHIER exFAT")
         }
-        if(ext=="ffpfs") options.add("REMPLACER UN FICHIER PFS")
+        if(ext=="ffpfs") {
+            options.add("REMPLACER UN FICHIER PFS")
+            options.add("SUPPRIMER UN FICHIER PFS")
+        }
         options.add("ÉDITER UN DUMP PS4 / PS5")
         options.add("CAPACITÉS ET LIMITES")
         showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
@@ -632,6 +635,14 @@ class PkgInspectorActivity : Activity() {
                     }
                 }
                 "REMPLACER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS") { path -> pickDirectReplacement("ffpfs",path) }
+                "SUPPRIMER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS À SUPPRIMER") { path ->
+                    showStyledChoices("PFS : RETRAIT DIRECT DU FICHIER",listOf("ANNULER","CONFIRMER L'OPÉRATION EXPERTE")) { selected ->
+                        if(selected==1) runDirectEditorTask("SUPPRESSION PFS") {
+                            val result=PfsInPlaceEditor(this,source).deleteFileByPath(path)
+                            "Entrée "+path+" retirée du répertoire PFS. "+result.directoryRecordBytes+" octets de record compactés ; lien inode restant : "+result.linkCountAfter+". L'inode et ses blocs de données ne sont pas récupérés ; CRC et manifestes externes non recalculés."
+                        }
+                    }
+                }
                 "ÉDITER UN DUMP PS4 / PS5" -> {
                     val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
                     startActivityForResult(intent,directDumpTreePick)

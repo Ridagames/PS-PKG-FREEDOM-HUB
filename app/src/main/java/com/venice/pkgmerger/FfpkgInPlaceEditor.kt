@@ -171,7 +171,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
         const val SUPERBLOCK_SIZE = 8192
         const val INODE_SIZE = 256
         const val MAX_DIRECTORY_BYTES = 4 * 1024 * 1024
-        const val MAX_EDIT_BYTES = 4 * 1024 * 1024
+        const val MAX_EDIT_BYTES = 32 * 1024 * 1024
         val SUPERBLOCK_CANDIDATES = longArrayOf(65536L, 8192L, 0L, 262144L)
     }
 }

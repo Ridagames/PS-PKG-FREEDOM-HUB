@@ -190,6 +190,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
 
         val header = source.readSourceRange(0, PKG_HEADER_SIZE)
         val view = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
+        if (view.getInt(0) != 0x7F434E54) throw IOException("Signature PKG invalide")
         val entryCount = view.getInt(0x10)
         val tableOffset = view.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if (entryCount < 0 || entryCount > MAX_ENTRY_COUNT) {
@@ -212,12 +213,14 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         }
         val tableView = ByteBuffer.wrap(table).order(ByteOrder.BIG_ENDIAN)
         val ranges = ArrayList<Pair<Long, Long>>()
+        val seenIds = HashSet<Int>(entryCount)
         var selectedRecord = -1
         var selectedOffset = -1L
         var selectedSize = -1L
         for (index in 0 until entryCount) {
             val record = index * ENTRY_SIZE
             val id = tableView.getInt(record)
+            if (!seenIds.add(id)) throw IOException("Identifiant PKG dupliqué : conteneur incohérent")
             val flags1 = tableView.getInt(record + 8)
             val flags2 = tableView.getInt(record + 12)
             val offset = tableView.getInt(record + 16).toLong() and 0xFFFF_FFFFL

@@ -319,6 +319,19 @@ impl Ufs2Dirent{
 #[cfg(test)]
 mod inode_mapping_tests {
     use super::*;
+    fn fixture() -> Vec<u8> {
+        let mut b=vec![0u8;SUPERBLOCK_SIZE];
+        b[16..20].copy_from_slice(&32u32.to_le_bytes());
+        b[44..48].copy_from_slice(&4u32.to_le_bytes());
+        b[48..52].copy_from_slice(&32768u32.to_le_bytes());
+        b[52..56].copy_from_slice(&4096u32.to_le_bytes());
+        b[56..60].copy_from_slice(&8u32.to_le_bytes());
+        b[184..188].copy_from_slice(&1024u32.to_le_bytes());
+        b[188..192].copy_from_slice(&8192u32.to_le_bytes());
+        b[1080..1088].copy_from_slice(&65536u64.to_le_bytes());
+        b[MAGIC_OFFSET..MAGIC_OFFSET+4].copy_from_slice(&UFS2_MAGIC.to_le_bytes());
+        b
+    }
     #[test]
     fn computes_inode_location_and_direct_file_segments() {
         let sb=Ufs2Superblock::parse(0,65536,&fixture()).unwrap();

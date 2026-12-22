@@ -39,7 +39,8 @@ impl PfsSuperblock {
   let inodes_per_block=(block_size as u64)/(PFS_INODE32_SIZE as u64);
   let required_inode_blocks=inode_count.checked_add(inodes_per_block.saturating_sub(1)).ok_or(PfsError::InvalidGeometry)?/inodes_per_block;
   let minimum_accounted_blocks=inode_block_count.checked_add(data_block_count).ok_or(PfsError::InvalidGeometry)?;
-  if block_count==0||inode_count==0||data_block_count==0||inode_block_count==0||superroot_inode>=inode_count||
+  if block_count==0||inode_count==0||inode_count>u32::MAX as u64+1||
+     data_block_count==0||inode_block_count==0||superroot_inode>=inode_count||
      inodes_per_block==0||required_inode_blocks>inode_block_count||minimum_accounted_blocks>block_count {
    return Err(PfsError::InvalidGeometry)
   }

@@ -23,6 +23,9 @@ internal object NativeEngine {
     /** Prépare une plage de remplacement de même taille dans un PKG existant. */
     external fun planPkgReplace(header: ByteArray, table: ByteArray, sourceSize: Long, entryId: Int, replacementSize: Long): String
 
+    /** Calcule les plages physiques d’un remplacement exFAT à taille identique. */
+    external fun planExfatReplace(boot: ByteArray, entrySet: ByteArray, fat: ByteArray, partitionOffset: Long, sourceSize: Long, logicalOffset: Long, replacementLength: Long): String
+
     external fun cancel()
 
     external fun convert(

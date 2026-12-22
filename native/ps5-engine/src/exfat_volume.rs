@@ -2,6 +2,7 @@
 //! No allocator is implemented here: adding/deleting files remains disabled until
 //! bitmap/FAT allocation, directory-slot reservation and crash-safe metadata updates exist.
 use std::fmt;
+use std::collections::HashSet;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VolumeError { TruncatedBootSector, InvalidSignature, InvalidGeometry, ClusterOutOfRange(u32), CorruptFatChain(u32), FatTableTooShort, FileRangeOutOfBounds, ArithmeticOverflow }
 impl fmt::Display for VolumeError {
@@ -47,12 +48,12 @@ impl ExfatVolume {
  pub fn file_clusters(&self,first_cluster:u32,data_length:u64,no_fat_chain:bool,fat:&[u8])->Result<Vec<u32>,VolumeError>{
   if data_length==0{return Ok(Vec::new())}
   let count=data_length.checked_add(self.cluster_size-1).ok_or(VolumeError::ArithmeticOverflow)?/self.cluster_size;
-  if count>self.cluster_count as u64{return Err(VolumeError::InvalidGeometry)}
+  if count>self.cluster_count as u64||count>1_000_000{return Err(VolumeError::InvalidGeometry)}
   if first_cluster<2||first_cluster>=self.cluster_count+2{return Err(VolumeError::ClusterOutOfRange(first_cluster))}
   if no_fat_chain{let last=(first_cluster as u64).checked_add(count-1).ok_or(VolumeError::ArithmeticOverflow)?;if last>=self.cluster_count as u64+2{return Err(VolumeError::ClusterOutOfRange(last as u32))}return Ok((0..count).map(|i|first_cluster+i as u32).collect())}
   let required=(self.cluster_count as usize+2).checked_mul(4).ok_or(VolumeError::ArithmeticOverflow)?;if fat.len()<required{return Err(VolumeError::FatTableTooShort)}
-  let mut chain=Vec::with_capacity(count as usize);let mut current=first_cluster;
-  for i in 0..count{if current<2||current>=self.cluster_count+2||chain.contains(&current){return Err(VolumeError::CorruptFatChain(current))}chain.push(current);if i+1==count{break}
+  let mut chain=Vec::with_capacity(count as usize);let mut seen=HashSet::with_capacity(count as usize);let mut current=first_cluster;
+  for i in 0..count{if current<2||current>=self.cluster_count+2||!seen.insert(current){return Err(VolumeError::CorruptFatChain(current))}chain.push(current);if i+1==count{break}
    let at=current as usize*4;let next=u32::from_le_bytes(fat[at..at+4].try_into().unwrap());
    if next>=0xFFFF_FFF8||next==0xFFFF_FFF7||next<2{return Err(VolumeError::CorruptFatChain(next))}current=next;
   }Ok(chain)

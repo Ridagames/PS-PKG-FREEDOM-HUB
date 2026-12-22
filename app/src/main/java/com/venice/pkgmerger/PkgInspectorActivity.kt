@@ -100,7 +100,7 @@ class PkgInspectorActivity : Activity() {
         heading.addView(titleView)
         heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB"; textSize=9f; letterSpacing=.16f; setTextColor(cfg.second) })
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(136),dp(50)))
+        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(150),dp(56)))
         rootPanel.addView(header)
         val content=ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
         val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
@@ -258,6 +258,17 @@ class PkgInspectorActivity : Activity() {
             "Source : lecture directe dans le package" to listOf("Source: direct read from package","Origen: lectura directa del paquete","Origem: leitura direta do pacote","Quelle: direktes Lesen aus dem Paket"),
             "Aucun fichier " to listOf("No ","Ningún archivo ","Nenhum ficheiro ","Keine Datei "),
             "détecté dans l’index du package." to listOf("detected in the package index.","detectado en el índice del paquete.","detetado no índice do pacote.","im Paketindex erkannt."),
+            "Aperçu du fichier" to listOf("File preview","Vista previa del archivo","Pré-visualização do ficheiro","Dateivorschau"),
+            "Informations du fichier" to listOf("File information","Información del archivo","Informações do ficheiro","Dateiinformationen"),
+            "Extraire uniquement ce fichier" to listOf("Export this file only","Extraer solo este archivo","Exportar apenas este ficheiro","Nur diese Datei exportieren"),
+            "Aperçu limité à 1 Mio." to listOf("Preview limited to 1 MiB.","Vista previa limitada a 1 MiB.","Pré-visualização limitada a 1 MiB.","Vorschau auf 1 MiB begrenzt."),
+            "… limite d’affichage atteinte" to listOf("… display limit reached","… se alcanzó el límite de visualización","… limite de visualização atingido","… Anzeigelimit erreicht"),
+            "Sans nom" to listOf("Unnamed","Sin nombre","Sem nome","Unbenannt"),
+            "Caché" to listOf("Hidden","Oculto","Oculto","Versteckt"),
+            "Trophées" to listOf("Trophies","Trofeos","Troféus","Trophäen"),
+            "Activités" to listOf("Activities","Actividades","Atividades","Aktivitäten"),
+            "Exécutables" to listOf("Executables","Ejecutables","Executáveis","Ausführbare Dateien"),
+            "racine" to listOf("root","raíz","raiz","Stamm"),
             "Ce fichier est vide." to listOf("This file is empty.","Este archivo está vacío.","Este ficheiro está vazio.","Diese Datei ist leer."),
             "Aperçu impossible." to listOf("Preview unavailable.","Vista previa no disponible.","Pré-visualização indisponível.","Vorschau nicht verfügbar."),
             "Rapport exporté." to listOf("Report exported.","Informe exportado.","Relatório exportado.","Bericht exportiert."),
@@ -365,7 +376,7 @@ class PkgInspectorActivity : Activity() {
         }
         content.background=normalBg
         content.addView(TextView(this).apply {
-            text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=10.5f
+            text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=if(label.contains("MENU")) 12f else 10.5f
             setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
             maxLines=1
         },LinearLayout.LayoutParams(-2,-2))
@@ -529,6 +540,9 @@ class PkgInspectorActivity : Activity() {
             indexedTrophies=emptyList()
             indexedActivities=emptyList()
             indexedExecutables=emptyList()
+            coverGlowAnimator?.cancel()
+            coverFrame.visibility=View.GONE
+            coverImage.setImageDrawable(null)
             tree.removeAllViews()
             metadata.text=styledInfo("FORMAT NON PRIS EN CHARGE\nFormats acceptés : PKG, EXFAT, FFPKG et FFPFS.")
             Toast.makeText(this,localizedInspectorText("Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS."),Toast.LENGTH_LONG).show()
@@ -2369,7 +2383,7 @@ class PkgInspectorActivity : Activity() {
                         busy=false
                         if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
                         content.text=rendered ?: ""
-                        status.text=if(rendered==null) "Lecture impossible à cet offset." else "Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+" • "+bytes!!.size+" octets / "+humanSize(fileSize)
+                        status.text=localizedInspectorText(if(rendered==null) "Lecture impossible à cet offset." else "Offset 0x"+requested.toString(16).uppercase(Locale.ROOT).padStart(8,'0')+" • "+bytes!!.size+" octets / "+humanSize(fileSize))
                         scroll.scrollTo(0,0)
                         previous.isEnabled=currentOffset>0L
                         next.isEnabled=currentOffset+pageSize<fileSize
@@ -2505,21 +2519,21 @@ class PkgInspectorActivity : Activity() {
                         }
                         is org.json.JSONArray -> for(i in 0 until minOf(value.length(),10000-rendered)) addNode(children,"[$i]",value.opt(i),depth+1)
                     }
-                    if(rendered>=10000) children.addView(TextView(this).apply { text="… limite d’affichage atteinte"; setTextColor(Color.LTGRAY); setPadding(dp(12),dp(8),dp(8),dp(8)) })
+                    if(rendered>=10000) children.addView(TextView(this).apply { text=localizedInspectorText("… limite d’affichage atteinte"); setTextColor(Color.LTGRAY); setPadding(dp(12),dp(8),dp(8),dp(8)) })
                 }
             }
         }
         addNode(content,"racine",rootValue,0)
-        if(truncated) content.addView(TextView(this).apply { text="Aperçu limité : le fichier dépasse 1 Mio."; setTextColor(Color.YELLOW); setPadding(dp(8),dp(10),dp(8),dp(8)) })
+        if(truncated) content.addView(TextView(this).apply { text=localizedInspectorText("Aperçu limité : le fichier dépasse 1 Mio."); setTextColor(Color.YELLOW); setPadding(dp(8),dp(10),dp(8),dp(8)) })
         val dialog=Dialog(this)
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+            addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
         }
         panel.addView(scroll,LinearLayout.LayoutParams(-1,dp(340)))
-        if(truncated) panel.addView(TextView(this).apply { text="Aperçu limité à 1 Mio."; setTextColor(Color.YELLOW); textSize=11f })
+        if(truncated) panel.addView(TextView(this).apply { text=localizedInspectorText("Aperçu limité à 1 Mio."); setTextColor(Color.YELLOW); textSize=11f })
         val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         actions.addView(hubButton("📋 COPIER JSON","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -2673,7 +2687,7 @@ class PkgInspectorActivity : Activity() {
             orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=title; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+            addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
         }
         val image=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER }
         panel.addView(ScrollView(this).apply { addView(image) },LinearLayout.LayoutParams(-1,dp(340)))

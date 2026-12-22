@@ -63,8 +63,9 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
             }
             if (previousEnd > patch.offset) throw IOException("Les plages d'écriture se chevauchent")
             previousEnd = patch.offset + patch.replacement.size
-            total += patch.replacement.size
-            if (total > MAX_TRANSACTION_BYTES) throw IOException("Transaction supérieure à 4 Mio")
+            total = try { Math.addExact(total, patch.replacement.size.toLong()) }
+                catch (_: ArithmeticException) { throw IOException("Taille de transaction débordante") }
+            if (total > MAX_TRANSACTION_BYTES) throw IOException("Transaction supérieure à 32 Mio")
         }
 
         val descriptor = resolver.openFileDescriptor(source.uri, "rw")

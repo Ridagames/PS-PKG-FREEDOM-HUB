@@ -627,7 +627,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseUfs2Superbloc
             "fragmentsPerBlock":sb.fragments_per_block,"inodeSize":sb.inode_size,
             "inodesPerGroup":sb.inodes_per_group,"fragmentsPerGroup":sb.fragments_per_group,
             "filesystemFragments":sb.filesystem_fragments,"cylinderGroups":sb.cylinder_groups,
-            "inspectionOnly":true,"addDeleteSupported":false,"reason":"Lecture et remplacement direct à taille identique sur blocs directs disponibles ; ajout, suppression et blocs indirects non implémentés."
+            "inspectionOnly":false,"replaceSupported":true,"addDeleteSupported":false,"reason":"Lecture et remplacement direct à taille identique sur blocs directs disponibles ; ajout, suppression et blocs indirects non implémentés."
         }))
     }));
     match result {

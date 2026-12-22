@@ -12,7 +12,12 @@ import java.util.Locale
  * Résolution de chemins exFAT depuis la racine d'un volume/partition exFAT brut.
  * Aucun montage Android ni extraction : toutes les lectures/écritures ciblent l'URI source.
  */
-internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val partitionOffset: Long = 0L) {
+internal class ExfatPathEditor(
+    context: Context,
+    sourceUri: Uri,
+    private val partitionOffset: Long = 0L,
+    private val partitionLength: Long? = null
+) {
     private val source = SafWritableSourceAdapter(context.applicationContext, sourceUri)
     private val direct = ExfatInPlaceEditor(context.applicationContext, sourceUri)
 
@@ -54,7 +59,8 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             rootCluster < 2 || rootCluster >= clusterCount + 2 || fatBytesLength > MAX_FAT_BYTES ||
             fatEnd > volumeLength || heapOffset < fatEnd || heapEnd > volumeLength ||
             fatBytesLength < Math.multiplyExact(clusterCount + 2, 4L) ||
-            volumeBytes <= 0L || volumeBytes > source.sourceSize() - partitionOffset) {
+            volumeBytes <= 0L || volumeBytes > source.sourceSize() - partitionOffset ||
+            (partitionLength!=null && (partitionLength<=0L || volumeBytes>partitionLength || partitionLength>source.sourceSize()-partitionOffset))) {
             throw IOException("Géométrie FAT/cluster exFAT invalide ou trop volumineuse")
         }
         val fat = source.readSourceRange(
@@ -253,7 +259,8 @@ internal class ExfatPathEditor(context: Context, sourceUri: Uri, private val par
             fatEnd>volumeLength || heapOffset<fatEnd || heapEnd>volumeLength ||
             fatBytesLength<Math.multiplyExact(clusterCount+2L,4L) ||
             volumeBytes<=0L || partitionOffset>source.sourceSize() ||
-            volumeBytes>source.sourceSize()-partitionOffset) {
+            volumeBytes>source.sourceSize()-partitionOffset ||
+            (partitionLength!=null && (partitionLength<=0L || volumeBytes>partitionLength || partitionLength>source.sourceSize()-partitionOffset))) {
             throw IOException("Géométrie FAT/cluster exFAT invalide ou trop volumineuse")
         }
         val fatOffsetBytes=Math.addExact(partitionOffset,Math.multiplyExact(fatOffset,sectorSize))

@@ -31,6 +31,9 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         if (eboot.length() <= 0L) throw IOException("Dump refusé : eboot.bin est vide")
         val ps5Param = findUniqueChild(sceSys, "param.json")
         val ps4Param = findUniqueChild(sceSys, "param.sfo")
+        if(ps4Param?.isFile==true && ps5Param?.isFile==true) {
+            throw IOException("Dump ambigu : param.sfo et param.json sont présents simultanément")
+        }
         if (ps4Param?.isFile == true) {
             validateParamSfo(ps4Param.uri)
             return Platform.PS4
@@ -112,7 +115,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             throw IOException("Suppression d'un dossier non vide refusée : supprime d'abord son contenu explicitement")
         }
         if (!target.delete()) throw IOException("Le fournisseur SAF refuse la suppression directe")
-        if (parent.listFiles().any { it.name == name }) {
+        if (parent.listFiles().any { it.name.equals(name,ignoreCase=true) }) {
             throw IOException("Le fournisseur SAF a signalé la suppression, mais l'entrée existe toujours. Vérifie le dump avant de continuer.")
         }
         if (target.isDirectory && target.listFiles().isNotEmpty()) {
@@ -267,7 +270,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
     }
 
     private fun findUniqueChild(parent: DocumentFile, name: String): DocumentFile? {
-        val matches = parent.listFiles().filter { it.name == name }
+        val matches = parent.listFiles().filter { it.name.equals(name,ignoreCase=true) }
         if (matches.size > 1) {
             throw IOException("Chemin ambigu dans le dump : plusieurs entrées portent le nom '$name'")
         }

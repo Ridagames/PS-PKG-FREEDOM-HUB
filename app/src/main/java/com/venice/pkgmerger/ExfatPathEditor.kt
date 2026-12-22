@@ -114,6 +114,9 @@ internal class ExfatPathEditor(
                 if ((item.optInt("attributes") and 0x10) != 0) throw IOException("Le chemin sélectionné est un dossier, pas un fichier")
                 val first=item.getLong("firstCluster")
                 val dataLength=item.getLong("dataLength")
+                if(dataLength<=0L || dataLength>MAX_DIRECTORY_BYTES) {
+                    throw IOException("Fichier exFAT vide ou supérieur à la limite de remplacement direct (32 Mio)")
+                }
                 val clusters=volume.fileClusters(first,dataLength,item.optBoolean("noFatChain"))
                 val parentClusters=volume.fileClusters(directoryFirst,directory.size.toLong(),directoryNoFatChain).toHashSet()
                 ensureClustersAllocated(allocationBitmap,parentClusters)

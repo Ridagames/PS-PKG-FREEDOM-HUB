@@ -489,7 +489,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 return@setOnClickListener
             }
             val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            runCatching { runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE)) } }
+            runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE)) }
             if (currentTheme == "GOW") {
                 playClickSound("gow_click")
             } else if (currentTheme == "FORTNITE") {

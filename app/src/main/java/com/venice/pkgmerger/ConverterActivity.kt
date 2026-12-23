@@ -101,7 +101,7 @@ open class ConverterActivity : Activity() {
     private val cards = ArrayList<LinearLayout>()
 
     /** Affiche chaque outil dans le conteneur commun de MainActivity. */
-    protected fun displayHubScreen(view: View) {
+    protected fun showToolView(view: View) {
         val host = this as? MainActivity
         if (host != null) host.displayHubScreen(view) else setContentView(view)
     }
@@ -132,7 +132,7 @@ open class ConverterActivity : Activity() {
             }
             themeChanged || languageChanged -> rebuildForUniverseChange()
             else -> {
-                displayHubScreen(rootFrame)
+                showToolView(rootFrame)
                 resumeConverterMedia()
                 if (sourceCoverFrame.visibility == View.VISIBLE) startCoverGlow()
                 scheduleUniverseBus()

@@ -896,7 +896,7 @@ class PkgInspectorActivity : Activity() {
             textSize=12f; setTextColor(Color.WHITE); setPadding(0,0,0,dp(12))
         })
         val full=Button(this).apply {
-            text="⭐ Version Full (Avec univers)"; setTextColor(p.third); textSize=12f
+            text="⭐ Version Full (Avec univers)"; setTextColor(cfg.primaryText); textSize=12f
             setTypeface(null,Typeface.BOLD); setBackgroundColor(Color.TRANSPARENT)
             setOnClickListener { downloadAndInstallInspectorApk("https://github.com/Ridagames/Pkg-merge/releases/latest/download/PkgMerger-v${newVersion}-full.apk") }
         }
@@ -984,12 +984,12 @@ class PkgInspectorActivity : Activity() {
             hint=menuText("Décris le problème rencontré…","Describe the problem…","Describe el problema…","Descreva o problema…","Beschreibe das Problem…")
             minLines=4; maxLines=6; gravity=Gravity.TOP or Gravity.START; textSize=13f
             setTextColor(Color.WHITE); setHintTextColor(cfg.dim); setPadding(dp(12),dp(10),dp(12),dp(10))
-            background=GradientDrawable().apply { setColor(cfg.bg); cornerRadius=dp(7).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
+            background=GradientDrawable().apply { setColor(cfg.bg); cornerRadius=dp(7).toFloat(); setStroke(dp(1),Color.parseColor(colors.second)) }
         }
         panel.addView(description,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(12) })
         fun actionButton(label:String,colors:Pair<String,String>,action:()->Unit):Button = Button(this).apply {
             text=label; isAllCaps=false; textSize=12f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE)
-            background=GradientDrawable().apply { setColor(Color.parseColor(color)); cornerRadius=dp(7).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+            background=GradientDrawable().apply { setColor(Color.parseColor(colors.first)); cornerRadius=dp(7).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
             setPadding(dp(10),dp(8),dp(10),dp(8)); setOnClickListener { action() }
         }
         inspectorBugScreenshotUri=null
@@ -1002,7 +1002,7 @@ class PkgInspectorActivity : Activity() {
         panel.addView(screenshotButton,LinearLayout.LayoutParams(-1,dp(44)).apply { bottomMargin=dp(4) })
         inspectorBugScreenshotLabel=TextView(this).apply {
             text=menuText("Aucune capture sélectionnée","No screenshot selected","No hay captura seleccionada","Nenhuma captura selecionada","Kein Screenshot ausgewählt")
-            textSize=11f; setTextColor(p.fourth); setPadding(dp(4),dp(2),dp(4),dp(8))
+            textSize=11f; setTextColor(cfg.dim); setPadding(dp(4),dp(2),dp(4),dp(8))
         }
         panel.addView(inspectorBugScreenshotLabel)
         val dialog=android.app.AlertDialog.Builder(this).setView(panel).create()
@@ -1168,7 +1168,7 @@ class PkgInspectorActivity : Activity() {
         dialogView.addView(TextView(this).apply { text=restartMsg; textSize=12f; setTextColor(Color.WHITE); setPadding(0,0,0,dp(12)) })
         val buttons=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.END }
         val cancel=Button(this).apply { text=cancelBtn; setTextColor(Color.WHITE); textSize=12f; setBackgroundColor(Color.TRANSPARENT) }
-        val restart=Button(this).apply { text=restartBtn; setTextColor(p.third); textSize=12f; setTypeface(null,Typeface.BOLD); setBackgroundColor(Color.TRANSPARENT) }
+        val restart=Button(this).apply { text=restartBtn; setTextColor(cfg.primaryText); textSize=12f; setTypeface(null,Typeface.BOLD); setBackgroundColor(Color.TRANSPARENT) }
         buttons.addView(cancel); buttons.addView(restart); dialogView.addView(buttons)
         val dialog=android.app.AlertDialog.Builder(this).setView(dialogView).setCancelable(false).create()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)

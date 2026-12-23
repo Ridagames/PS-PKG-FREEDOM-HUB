@@ -2701,7 +2701,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 if (success) {
                     bar.progress = 1000
                     lastHash = sourceHash
-                    if (sourceHash != null) hashView.text = "SHA-256 (Source) : $sourceHash"
+                    hashView.text = if (sourceHash != null) "SHA-256 (Source) : $sourceHash" else "SHA-256 : non calculé"
                     statusView.text = "Découpage réussi — ${created.size} partie(s), chacune sous 3,9 Go"
                     if (deleteSourcesAfterSuccess) statusView.append(
                         if (deletedSourceCount == 1) " • Source supprimée" else " • Suppression de la source impossible"
@@ -2856,7 +2856,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                     val seconds = (System.currentTimeMillis() - started) / 1000L
                     bar.progress = 1000
                     lastHash = computedHash
-                    if (computedHash != null) hashView.text = "SHA-256 : $computedHash"
+                    hashView.text = if (computedHash != null) "SHA-256 : $computedHash" else "SHA-256 : non calculé"
                     statusView.text = if (verify) "Fusion vérifiée avec succès en ${seconds}s"
                         else "Fusion réussie en ${seconds}s (vérification SHA-256 désactivée)"
                     if (deleteSourcesAfterSuccess) statusView.append(

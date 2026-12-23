@@ -149,6 +149,8 @@ open class PkgInspectorHost : ConverterActivity() {
         inspectorResumed = false
         runCatching { universeVideo?.currentPosition?.let { if (it > 0) universeVideoPositionMs = it } }
         runCatching { universeMusicPlayer?.currentPosition?.let { if (it > 0) universeMusicPositionMs = it } }
+        (this as? MainActivity)?.setThemeVideoPositionFromConverter(universeVideoPositionMs)
+        (this as? MainActivity)?.setThemeMusicPositionFromConverter(universeMusicPositionMs)
         inspectorBusHandler.removeCallbacksAndMessages(null)
         runCatching { universeVideo?.pause() }
         runCatching { universeMusicPlayer?.pause() }
@@ -171,6 +173,9 @@ open class PkgInspectorHost : ConverterActivity() {
         inspectorReturnToConverter = isConverterScreenVisible()
         if (inspectorReturnToConverter) hideConverterScreen()
         onInspectorScreenOpening()
+        val mainHost = this as? MainActivity
+        mainHost?.consumeThemeVideoPositionForConverter()?.takeIf { it > 0 }?.let { universeVideoPositionMs = it }
+        mainHost?.consumeThemeMusicPositionForConverter()?.takeIf { it > 0 }?.let { universeMusicPositionMs = it }
         val prefs=getSharedPreferences("pkg_prefs", MODE_PRIVATE)
         val savedTheme=prefs.getString("theme","CLASSIC") ?: "CLASSIC"
         val nextTheme=if(BuildConfig.FLAVOR=="lite" || savedTheme !in setOf("CLASSIC","FORTNITE","GOW")) "CLASSIC" else savedTheme

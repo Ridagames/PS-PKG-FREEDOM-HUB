@@ -867,7 +867,7 @@ class PkgInspectorActivity : Activity() {
             includeUniverse=includeUniverse,
             onMode={ openMainHub("open_main_menu") },
             onConverter={ openMainHub("open_converter") },
-            onInspector={},
+            onInspector={ Toast.makeText(this,menuText("Vous êtes déjà dans Pkg Inspector.","You are already in Pkg Inspector.","Ya estás en Pkg Inspector.","Você já está no Pkg Inspector.","Du bist bereits im Pkg Inspector."),Toast.LENGTH_SHORT).show() },
             onUniverse={ if(includeUniverse) chooseInspectorTheme() },
             // Réutiliser les fenêtres et traitements de MainActivity/Convertisseur.
             // Le retour vers Pkg Inspector est géré par return_to_inspector_after_action.

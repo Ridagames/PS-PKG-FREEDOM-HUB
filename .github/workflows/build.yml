@@ -6,7 +6,7 @@ name: Build Android APK (Lite & Full)
       regenerate:
         description: "Réécrire les sources depuis ce workflow"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: write
@@ -460,6 +460,7 @@ jobs:
       - name: Générer le projet Android v2.2.0 (Lite & Full)
         env:
           FORCE: '1'
+          REGENERATE: ${{ inputs.regenerate }}
         run: |
           set -e
           mkdir -p app/src/main/java/com/venice/pkgmerger
@@ -485,6 +486,15 @@ jobs:
 
           write() {
             f="$1"
+            case "$f" in
+              app/src/main/AndroidManifest.xml|app/src/main/java/com/venice/pkgmerger/MainActivity.kt|app/src/main/java/com/venice/pkgmerger/PkgInspectorActivity.kt)
+                if [ "$REGENERATE" != "true" ] && [ -f "$f" ]; then
+                  echo "  conservé $f (source suivie dans le dépôt)"
+                  cat >/dev/null
+                  return
+                fi
+                ;;
+            esac
             echo "  écrit   $f"
             cat > "$f"
           }

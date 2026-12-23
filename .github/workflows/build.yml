@@ -3645,6 +3645,11 @@ jobs:
           
           /** Explorateur de packages avec extraction sélective et opérations d'édition directe sur la source. */
           open class PkgInspectorHost : ConverterActivity() {
+          
+              override fun onOpenPkgInspector() {
+                  showPkgInspectorScreen()
+              }
+          
               private val worker = Executors.newSingleThreadExecutor()
               private lateinit var metadata: TextView
               private lateinit var analysisStatus: TextView
@@ -4652,7 +4657,7 @@ jobs:
                       hint=menuText("Décris le problème rencontré…","Describe the problem…","Describe el problema…","Descreva o problema…","Beschreibe das Problem…")
                       minLines=4; maxLines=6; gravity=Gravity.TOP or Gravity.START; textSize=13f
                       setTextColor(Color.WHITE); setHintTextColor(cfg.dim); setPadding(dp(12),dp(10),dp(12),dp(10))
-                      background=GradientDrawable().apply { setColor(cfg.bg); cornerRadius=dp(7).toFloat(); setStroke(dp(1),Color.parseColor(colors.second)) }
+                      background=GradientDrawable().apply { setColor(cfg.bg); cornerRadius=dp(7).toFloat(); setStroke(dp(1),Color.parseColor(cfg.border)) }
                   }
                   panel.addView(description,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(12) })
                   fun actionButton(label:String,colors:Pair<String,String>,action:()->Unit):Button = Button(this).apply {

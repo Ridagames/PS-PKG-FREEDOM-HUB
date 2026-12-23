@@ -514,7 +514,7 @@ open class ConverterActivity : Activity() {
             setTextColor(theme.dim)
             setPadding(dp(2), dp(12), dp(2), dp(8))
         })
-        displayHubScreen(rootFrame)
+        showToolView(rootFrame)
     }
 
 
@@ -553,7 +553,7 @@ open class ConverterActivity : Activity() {
             startCoverGlow()
         } ?: run { sourceCoverFrame.visibility = View.GONE }
         updateSourceDetails()
-        displayHubScreen(rootFrame)
+        showToolView(rootFrame)
         scheduleUniverseBus()
     }
 

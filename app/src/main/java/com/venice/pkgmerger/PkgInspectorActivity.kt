@@ -425,7 +425,7 @@ class PkgInspectorActivity : Activity() {
     private fun themeColors():HubPalette = when(currentTheme) {
         "FORTNITE" -> HubPalette(Color.rgb(12,8,38),Color.rgb(0,217,255),Color.rgb(255,230,0),Color.rgb(157,178,245),Color.rgb(35,34,83),"#00D9FF","#1E2D6E","#4B1E6E","#123C68")
         "GOW" -> HubPalette(Color.rgb(18,10,10),Color.rgb(255,69,0),Color.rgb(255,215,0),Color.rgb(184,134,11),Color.rgb(55,25,22),"#FF4500","#3D1414","#4A3B12","#6B2417")
-        else -> HubPalette(Color.rgb(15,23,42),Color.rgb(56,189,248),Color.WHITE,Color.rgb(148,163,184),Color.rgb(30,41,59),"#334155","#0369A1","#334155","#0F4C75")
+        else -> HubPalette(Color.rgb(8,14,28),Color.rgb(0,224,255),Color.rgb(255,211,76),Color.rgb(174,190,215),Color.rgb(20,31,51),"#D6A93A","#075985","#123C5A","#B7791F")
     }
     private fun localizedInspectorText(value:String):String {
         val index=when(currentLang){"en"->0;"es"->1;"pt"->2;"de"->3;else->-1}
@@ -1389,12 +1389,12 @@ class PkgInspectorActivity : Activity() {
         metadata.text=styledInfo("ANALYSE DU $displayFormat\nLecture des index internes, sans extraction.")
         tree.removeAllViews()
         worker.execute {
-            val result=DumpForgeInspector.inspectFile(this,uri,sourceExt)
+            val result=runCatching { DumpForgeInspector.inspectFile(this,uri,sourceExt) }.getOrNull()
             val otherFormatInfo=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs" || sourceExt=="exfat")) {
                 try { OtherFormatInspector(this,uri).inspect(sourceExt) } catch (_:Exception) { null }
             } else null
-            val index=result?.let { buildTreeIndex(it) }
-            val classification=if(result!=null) classifyPackage(uri,sourceExt) else ""
+            val index=runCatching { result?.let { buildTreeIndex(it) } }.getOrNull()
+            val classification=if(result!=null) runCatching { classifyPackage(uri,sourceExt) }.getOrDefault("") else ""
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
                 analysisPulseAnimator?.cancel(); analysisPulseAnimator=null

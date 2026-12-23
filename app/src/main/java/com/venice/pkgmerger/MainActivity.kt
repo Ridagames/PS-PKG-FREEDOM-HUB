@@ -94,7 +94,7 @@ class AspectRatioVideoView(context: Context) : VideoView(context) {
     }
 }
 
-class MainActivity : ConverterActivity() {
+class MainActivity : PkgInspectorHost() {
 
     private val uris = ArrayList<Uri>()
     private val names = ArrayList<String>()
@@ -350,7 +350,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         checkFirstRunWelcome()
         if (prefs.getBoolean("reopen_pkg_inspector_after_restart", false)) {
             prefs.edit().remove("reopen_pkg_inspector_after_restart").apply()
-            ui.post { startActivity(Intent(this, PkgInspectorActivity::class.java)) }
+            ui.post { showPkgInspectorScreen() }
         }
     }
 
@@ -531,6 +531,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         val resumePositionMs = themeVideoResumePositionMs
         // Le convertisseur possède son propre fond : ne jamais lancer en parallèle
         // les vidéos, musiques ou animations de l'écran principal.
+        if (isPkgInspectorScreenVisible()) { stopMainMediaForConverter(); return }
         if (prefs.getBoolean("converter_active", false)) {
             stopMainMediaForConverter()
             return
@@ -841,7 +842,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
         intent.removeExtra("return_to_inspector_after_action")
         if (intent.getBooleanExtra("open_converter", false)) {
-            ui.post { stopMainMediaForConverter(); showConverterScreen(); intent.removeExtra("open_converter") }
+            ui.post { hidePkgInspectorForScreenSwitch(); stopMainMediaForConverter(); showConverterScreen(); intent.removeExtra("open_converter") }
         }
         if (intent.getBooleanExtra("open_about", false)) {
             ui.post { toast("PS PKG Freedom Hub v2.2.0"); intent.removeExtra("open_about") }
@@ -853,7 +854,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 showRestartPrompt(
                     onLater = {
                         prefs.edit().remove("reopen_pkg_inspector_after_restart").apply()
-                        startActivity(Intent(this, PkgInspectorActivity::class.java))
+                        showPkgInspectorScreen()
                     },
                     reopenConverter = false
                 )
@@ -870,6 +871,12 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         bgVideoView?.pause()
         try { musicPlayer?.pause() } catch (_: Exception) {}
         stopFortniteBusAnimation()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (isPkgInspectorScreenVisible()) { closePkgInspectorScreen(); return }
+        super.onBackPressed()
     }
 
     override fun onDestroy() {
@@ -1435,7 +1442,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 stopMainMediaForConverter()
                 showConverterScreen()
             },
-            onInspector = { startActivity(Intent(this, PkgInspectorActivity::class.java)) },
+            onInspector = { showPkgInspectorScreen() },
             onUniverse = { showThemeDialog() },
             onLanguage = { showLanguageDialog() },
             onUpdates = { checkForUpdates() },
@@ -1807,7 +1814,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         if (returnToInspectorAfterAction) {
             returnToInspectorAfterAction = false
             returnToConverterAfterAction = false
-            startActivity(Intent(this, PkgInspectorActivity::class.java))
+            showPkgInspectorScreen()
             return
         }
         returnToConverterAfterAction = false

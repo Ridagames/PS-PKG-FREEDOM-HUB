@@ -525,7 +525,9 @@ open class ConverterActivity : Activity() {
     private fun rebuildForUniverseChange() {
         // Conserver la position lors d'une reconstruction du même univers (ex. langue).
         val currentVideoPosition = runCatching { universeVideo?.currentPosition ?: 0 }.getOrDefault(0)
+        val currentMusicPosition = runCatching { universeMusicPlayer?.currentPosition ?: 0 }.getOrDefault(0)
         if (currentVideoPosition > 0) converterVideoResumePositionMs = currentVideoPosition
+        if (currentMusicPosition > 0) converterMusicResumePositionMs = currentMusicPosition
         // Détruire complètement les médias et animations de l'ancien univers.
         universeHandler.removeCallbacksAndMessages(null)
         coverGlowAnimator?.cancel()

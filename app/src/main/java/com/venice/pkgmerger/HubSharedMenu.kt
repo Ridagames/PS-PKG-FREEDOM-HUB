@@ -12,7 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 
 /**
- * Menu et sélecteur d'univers communs aux écrans Fusionneur/Splitter et Convertisseur.
+ * Menu et sélecteur d'univers partagés par les quatre outils de l'application.
  * Les écrans fournissent leurs actions, mais le rendu et les libellés restent uniques.
  */
 internal object HubSharedMenu {

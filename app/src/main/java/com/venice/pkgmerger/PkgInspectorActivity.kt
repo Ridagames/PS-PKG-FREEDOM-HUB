@@ -907,9 +907,12 @@ open class PkgInspectorHost : ConverterActivity() {
                     out.setSpan(StyleSpan(Typeface.BOLD),valueStart,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     out.setSpan(ForegroundColorSpan(valueColor),valueStart,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
-            } else if(index==0 && line.isNotBlank()) {
-                out.setSpan(StyleSpan(Typeface.BOLD),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                out.setSpan(ForegroundColorSpan(themeColors().third),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else if(line.isNotBlank()) {
+                if(index==0) out.setSpan(StyleSpan(Typeface.BOLD),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(
+                    ForegroundColorSpan(if(index==0) themeColors().third else valueColor),
+                    start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
             }
             start+=line.length+1
         }

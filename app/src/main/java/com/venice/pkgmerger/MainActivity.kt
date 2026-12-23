@@ -2213,32 +2213,45 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     }
 
     private fun loadTree(tree: Uri) {
-        uris.clear(); names.clear(); sizes.clear(); pkgInfoCache.clear()
+        uris.clear()
+        names.clear()
+        sizes.clear()
+        pkgInfoCache.clear()
         try {
-            val docId = DocumentsContract.getTreeDocumentId(tree)
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
-            val cols = arrayOf(
+            val rootId = DocumentsContract.getTreeDocumentId(tree)
+            val pending = java.util.ArrayDeque<Pair<String, String>>()
+            val visited = HashSet<String>()
+            pending.addLast(rootId to "")
+            val columns = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_SIZE,
                 DocumentsContract.Document.COLUMN_MIME_TYPE
             )
-            contentResolver.query(children, cols, null, null, null)?.use { c ->
-                while (c.moveToNext()) {
-                    val id = c.getString(0)
-                    val name = c.getString(1)
-                    val mime = c.getString(3)
-                    if (id != null && name != null && mime != DocumentsContract.Document.MIME_TYPE_DIR) {
-                        if (isPkgFile(name)) {
-                            val size = if (c.isNull(2)) 0.toLong() else c.getLong(2)
+            while (pending.isNotEmpty()) {
+                val (parentId, parentPath) = pending.removeFirst()
+                if (!visited.add(parentId)) continue
+                val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+                contentResolver.query(children, columns, null, null, null)?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getString(0) ?: continue
+                        val name = cursor.getString(1)?.takeIf { it.isNotBlank() } ?: continue
+                        val mime = cursor.getString(3).orEmpty()
+                        val relativePath = if (parentPath.isBlank()) name else "$parentPath/$name"
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                            pending.addLast(id to relativePath)
+                        } else if (isPkgFile(name)) {
+                            val fileSize = if (cursor.isNull(2)) 0L else cursor.getLong(2).coerceAtLeast(0L)
                             uris.add(DocumentsContract.buildDocumentUriUsingTree(tree, id))
-                            names.add(name)
-                            sizes.add(size)
+                            names.add(relativePath)
+                            sizes.add(fileSize)
                         }
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            toast("Impossible de parcourir le dossier : ${e.message ?: "erreur inconnue"}")
+        }
         reversed = false
         rewardChestView?.visibility = View.GONE
         refresh()
@@ -2518,12 +2531,15 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             input.use {
                 val buffer = ByteArray(1024 * 1024)
                 while (true) {
+                    if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Calcul SHA-256 annulé")
                     val n = it.read(buffer)
                     if (n < 0) break
                     if (n > 0) digest.update(buffer, 0, n)
                 }
             }
             digest.digest().joinToString("") { "%02x".format(it) }
+        } catch (e: InterruptedException) {
+            throw e
         } catch (_: Exception) { null }
     }
 
@@ -2531,10 +2547,12 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(1024 * 1024)
         files.forEach { uri ->
+            if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Calcul SHA-256 annulé")
             val input = contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Lecture impossible pour ${getFileName(uri)}")
             input.use { stream ->
                 while (true) {
+                    if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Calcul SHA-256 annulé")
                     val n = stream.read(buffer)
                     if (n < 0) break
                     if (n > 0) digest.update(buffer, 0, n)
@@ -2815,8 +2833,11 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                     bar.progress = 1000
                     lastHash = computedHash
                     if (computedHash != null) hashView.text = "SHA-256 : $computedHash"
-                    statusView.text = "Fusion vérifiée avec succès en ${seconds}s"
-                    showResultNotif("PS PKG Freedom Hub", "Fusion réussie et intégrité vérifiée.")
+                    statusView.text = if (verify) "Fusion vérifiée avec succès en ${seconds}s"
+                        else "Fusion réussie en ${seconds}s (vérification SHA-256 désactivée)"
+                    showResultNotif("PS PKG Freedom Hub", if (verify)
+                        "Fusion réussie et intégrité vérifiée."
+                    else "Fusion terminée avec succès. Vérification SHA-256 désactivée.")
                     triggerSuccessReward()
                 } else {
                     statusView.text = if (cancelled) "Fusion annulée." else "Échec : ${failure ?: "erreur inconnue"}"

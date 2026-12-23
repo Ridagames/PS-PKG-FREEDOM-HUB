@@ -178,7 +178,7 @@ class PkgInspectorActivity : Activity() {
         val infoCard=hubCard()
         analysisStatus=TextView(this).apply {
             text=""; textSize=11f; setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD)
-            letterSpacing=.09f; visibility=View.GONE; setPadding(dp(8),dp(5),dp(8),dp(3))
+            letterSpacing=.09f; visibility=View.GONE; setShadowLayer(dp(9).toFloat(),0f,0f,cfg.third); setPadding(dp(8),dp(5),dp(8),dp(3))
         }
         analysisProgress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate=true; indeterminateTintList=android.content.res.ColorStateList.valueOf(cfg.third)
@@ -2138,7 +2138,7 @@ class PkgInspectorActivity : Activity() {
             val empty=TextView(this).apply { text=if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."; textSize=12f; setTextColor(themeColors().fourth); setPadding(dp(8),dp(14),dp(8),dp(14)) }
             tree.addView(empty); return
         }
-        rows.forEach { (entry,depth) ->
+        rows.forEachIndexed { rowIndex, (entry,depth) ->
             val isDir=entry.directory
             val row=LinearLayout(this).apply {
                 orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
@@ -2170,7 +2170,10 @@ class PkgInspectorActivity : Activity() {
                 else if(!isDir) showFileActions(entry)
             }
             row.setOnTouchListener { v,event -> if(event.action==MotionEvent.ACTION_DOWN) v.animate().scaleX(.99f).scaleY(.99f).setDuration(55).start() else if(event.action==MotionEvent.ACTION_UP || event.action==MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(75).start(); false }
-            tree.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(4) })
+            row.alpha=0f
+            row.translationY=dp(5).toFloat()
+            tree.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(5) })
+            row.animate().alpha(1f).translationY(0f).setStartDelay((rowIndex.coerceAtMost(12)*18L)).setDuration(190L).start()
         }
     }
 

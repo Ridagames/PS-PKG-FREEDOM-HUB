@@ -7688,7 +7688,7 @@ jobs:
             fi
 
             badging="$("$AAPT" dump badging "$apk")"
-            actual="$(printf '%s\\n' "$badging" | sed -n "s/^application-label:'\\(.*\\)'$/\\1/p" | head -n 1)"
+            actual="$(printf '%s\n' "$badging" | sed -n "s/^application-label:'\\(.*\\)'$/\\1/p" | head -n 1)"
 
             echo "APK : $apk"
             echo "Nom attendu : $expected"

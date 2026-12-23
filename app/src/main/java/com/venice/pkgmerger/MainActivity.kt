@@ -778,6 +778,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
     override fun onResume() {
         super.onResume()
+        if (isPkgInspectorScreenVisible()) { stopMainMediaForConverter(); return }
         // Si le convertisseur est l'écran actif, ne pas synchroniser/reconstruire
         // Fusion-Splitter par-dessus lui après un redémarrage ou un retour d'écran.
         if (prefs.getBoolean("converter_active", false)) {
@@ -1388,6 +1389,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     override fun onConverterCheckUpdates() {
         returnToConverterAfterAction = false
         checkForUpdates()
+    }
+
+    override fun onInspectorScreenOpening() {
+        stopMainMediaForConverter()
     }
 
     internal fun returnFromConverterScreen() {

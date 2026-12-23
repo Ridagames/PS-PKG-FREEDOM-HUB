@@ -855,7 +855,7 @@ class PkgInspectorActivity : Activity() {
                 conn.connectTimeout=5000
                 if(conn.responseCode==200) {
                     val response=conn.inputStream.bufferedReader().use { it.readText() }
-                    val tag=Regex("\\\"tag_name\\\"\\\\s*:\\\\s*\\\"([^\\"]+)\\\"").find(response)
+                    val tag=Regex(""" "tag_name"\s*:\s*"([^"]+)" """.trim()).find(response)
                     if(tag!=null) {
                         val latest=tag.groupValues[1].removePrefix("v")
                         runOnUiThread {

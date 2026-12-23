@@ -7664,6 +7664,46 @@ jobs:
         run: |
           gradle clean assembleFullRelease assembleLiteRelease --no-daemon --stacktrace
 
+      - name: Vérifier les noms réellement intégrés aux APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          if [ -z "$AAPT" ]; then
+            echo "::error::Impossible de trouver aapt dans le SDK Android."
+            exit 1
+          fi
+
+          check_app_name() {
+            local apk="$1"
+            local expected="$2"
+            local badging
+            local actual
+
+            if [ ! -f "$apk" ]; then
+              echo "::error::APK introuvable : $apk"
+              exit 1
+            fi
+
+            badging="$("$AAPT" dump badging "$apk")"
+            actual="$(printf '%s\\n' "$badging" | sed -n "s/^application-label:'\\(.*\\)'$/\\1/p" | head -n 1)"
+
+            echo "APK : $apk"
+            echo "Nom attendu : $expected"
+            echo "Nom réellement intégré : $actual"
+
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::Nom incorrect dans $apk. Attendu : '$expected' ; obtenu : '$actual'."
+              exit 1
+            fi
+            echo "Nom vérifié avec succès."
+          }
+
+          check_app_name "app/build/outputs/apk/full/release/app-full-release.apk" "⚡️ PS PKG Freedom Hub"
+          check_app_name "app/build/outputs/apk/lite/release/app-lite-release.apk" "⚡️ PS PKG Freedom Hub Lite"
+
       - name: Renommer les APKs v2.2.0 (Full & Lite)
         run: |
           cp app/build/outputs/apk/full/release/app-full-release.apk PkgMerger-v2.2.0-full.apk

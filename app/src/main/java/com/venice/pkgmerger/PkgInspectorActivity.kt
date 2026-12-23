@@ -869,9 +869,11 @@ class PkgInspectorActivity : Activity() {
             onConverter={ openMainHub("open_converter") },
             onInspector={},
             onUniverse={ if(includeUniverse) chooseInspectorTheme() },
+            // Réutiliser les fenêtres et traitements de MainActivity/Convertisseur.
+            // Le retour vers Pkg Inspector est géré par return_to_inspector_after_action.
             onLanguage={ chooseInspectorLanguage() },
-            onUpdates={ checkInspectorUpdates() },
-            onBug={ showInspectorBugReportDialog() },
+            onUpdates={ openMainHub("open_update_check") },
+            onBug={ openMainHub("open_bug_report") },
             onAbout={ showStyledText("À PROPOS","PS PKG Freedom Hub v${BuildConfig.VERSION_NAME}\nPkg Inspector — inspection, extraction sélective, ajout et suppression de fichiers.",false) }
         )
     }
@@ -1160,49 +1162,17 @@ class PkgInspectorActivity : Activity() {
         val cfg=inspectorDialogTheme()
         HubSharedMenu.showLanguagePicker(this,cfg.card,cfg.border,cfg.primaryText,currentLang) { selected ->
             if(selected!=currentLang) {
-                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).apply()
+                // Le sélecteur est déjà partagé avec le Convertisseur.
+                // La confirmation de redémarrage est affichée par MainActivity,
+                // exactement comme dans le flux du Convertisseur.
+                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit()
+                    .putString("lang",selected)
+                    .putBoolean("reopen_pkg_inspector_after_restart",true)
+                    .apply()
                 currentLang=selected
-                showInspectorRestartPrompt()
+                openMainHub("open_inspector_language_restart")
             }
         }
-    }
-
-    private fun showInspectorRestartPrompt() {
-        val cfg=inspectorDialogTheme()
-        val restartMsg=when(currentLang) {
-            "en"->"Please restart the application to apply changes."
-            "es"->"Reinicia la aplicación para aplicar los cambios."
-            "pt"->"Reinicie o aplicativo para aplicar as alterações."
-            "de"->"Bitte starte die App neu, um die Änderungen zu übernehmen."
-            else->"Veuillez redémarrer l'application pour appliquer les changements."
-        }
-        val restartBtn=when(currentLang) {"en"->"Restart";"es"->"Reiniciar";"pt"->"Reiniciar";"de"->"Neustart";else->"Redémarrer"}
-        val cancelBtn=when(currentLang) {"en"->"Later";"es"->"Más tarde";"pt"->"Mais tarde";"de"->"Später";else->"Plus tard"}
-        val dialogView=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(16),dp(16),dp(16))
-            background=GradientDrawable().apply { setColor(cfg.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(cfg.border)) }
-        }
-        dialogView.addView(TextView(this).apply {
-            text="🌐 "+menuText("⚙️ MENU","⚙️ MENU","⚙️ MENÚ","⚙️ MENU","⚙️ MENÜ")
-            textSize=14f; setTextColor(cfg.primaryText); setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(8))
-        })
-        dialogView.addView(TextView(this).apply { text=restartMsg; textSize=12f; setTextColor(Color.WHITE); setPadding(0,0,0,dp(12)) })
-        val buttons=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.END }
-        val cancel=Button(this).apply { text=cancelBtn; setTextColor(Color.WHITE); textSize=12f; setBackgroundColor(Color.TRANSPARENT) }
-        val restart=Button(this).apply { text=restartBtn; setTextColor(cfg.primaryText); textSize=12f; setTypeface(null,Typeface.BOLD); setBackgroundColor(Color.TRANSPARENT) }
-        buttons.addView(cancel); buttons.addView(restart); dialogView.addView(buttons)
-        val dialog=android.app.AlertDialog.Builder(this).setView(dialogView).setCancelable(false).create()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        cancel.setOnClickListener { dialog.dismiss(); recreate() }
-        restart.setOnClickListener {
-            getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putBoolean("reopen_pkg_inspector_after_restart",true).apply()
-            val launch=packageManager.getLaunchIntentForPackage(packageName)
-            if(launch!=null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(launch); finish()
-            } else Toast.makeText(this,"Impossible de redémarrer l'application.",Toast.LENGTH_LONG).show()
-        }
-        dialog.show()
     }
 
     private fun chooseInspectorTheme() {

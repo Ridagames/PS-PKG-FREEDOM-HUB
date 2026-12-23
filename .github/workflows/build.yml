@@ -590,19 +590,19 @@ jobs:
 
           write app/src/lite/res/values/strings.xml <<'EOF'
           <resources>
-              <string name="app_name_custom">⚡ PS PKG Freedom Hub Lite</string>
+              <string name="app_name_custom">⚡️ PS PKG Freedom Hub Lite</string>
           </resources>
           EOF
 
           write app/src/full/res/values/strings.xml <<'EOF'
           <resources>
-              <string name="app_name_custom">⚡ PS PKG Freedom Hub</string>
+              <string name="app_name_custom">⚡️ PS PKG Freedom Hub</string>
           </resources>
           EOF
 
           write app/src/main/res/values/strings.xml <<'EOF'
           <resources>
-              <string name="app_name_custom">⚡ PS PKG Freedom Hub</string>
+              <string name="app_name_custom">⚡️ PS PKG Freedom Hub</string>
           </resources>
           EOF
 

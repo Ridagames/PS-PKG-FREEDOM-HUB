@@ -305,7 +305,7 @@ open class PkgInspectorHost : ConverterActivity() {
         content.addView(column)
         rootPanel.addView(content,LinearLayout.LayoutParams(-1,0,1f))
         rootPanel.addView(hubButton("←  "+tr("back"),"secondary",false) { closePkgInspectorScreen() },LinearLayout.LayoutParams(-1,dp(40)))
-        rootFrame=FrameLayout(this)
+        rootFrame=FrameLayout(this).apply { clipChildren=false; clipToPadding=false }
         universeVideo=AspectRatioVideoView(this).apply {
             visibility=View.GONE
             layoutParams=FrameLayout.LayoutParams(-1,-1,Gravity.CENTER)
@@ -318,6 +318,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 setImageResource(busResource)
                 visibility=View.GONE
                 scaleType=ImageView.ScaleType.FIT_CENTER
+                elevation=dp(12).toFloat()
             }
             rootFrame.addView(inspectorBusView,FrameLayout.LayoutParams(dp(180),dp(110),Gravity.TOP or Gravity.START))
         }
@@ -377,7 +378,18 @@ open class PkgInspectorHost : ConverterActivity() {
         bus.scaleX=if(goRight) 1.2f else -1.2f
         bus.scaleY=1.2f
         bus.visibility=View.VISIBLE
+        bus.elevation=dp(12).toFloat()
         bus.bringToFront()
+        bus.setOnClickListener {
+            runCatching {
+                val vibrator=getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                vibrator?.vibrate(android.os.VibrationEffect.createOneShot(100,android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+            bus.animate().scaleX(if(goRight) 1.4f else -1.4f).scaleY(1.4f).setDuration(80L).withEndAction {
+                bus.animate().scaleX(if(goRight) 1.2f else -1.2f).scaleY(1.2f).setDuration(80L).start()
+            }.start()
+            (this as? MainActivity)?.showInteractivePopup(localizedInspectorText("Tout le monde descend !"))
+        }
         bus.animate().translationX(endX).setDuration(9500L).withEndAction {
             bus.visibility=View.GONE
             inspectorBusActive=false

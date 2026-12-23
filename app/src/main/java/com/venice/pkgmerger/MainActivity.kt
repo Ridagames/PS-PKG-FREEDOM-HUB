@@ -1420,6 +1420,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         prefs.edit().putBoolean("converter_active", false).apply()
         if (!::rootFrameLayout.isInitialized) {
             showMergerScreen()
+            syncAppModeFromPreferences()
+            syncThemeFromPreferences(rebuildUi = false)
             applyTheme()
             return
         }

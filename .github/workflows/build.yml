@@ -476,7 +476,12 @@ jobs:
             echo "Erreur : ic_app_logo_lite.png est introuvable à la racine du dépôt."
             exit 1
           fi
-          cp ic_app_logo_lite.png app/src/lite/res/drawable-nodpi/ic_app_logo_lite.png
+          # Harmoniser l'icône Lite avec le rendu arrondi de Full (PNG transparent, 1024x1024).
+          sudo apt-get update -qq
+          sudo apt-get install -y imagemagick
+          convert ic_app_logo_lite.png -resize 1024x1024! /tmp/ic_app_logo_lite_square.png
+          convert -size 1024x1024 xc:black -fill white -draw "roundrectangle 0,0 1023,1023 180,180" /tmp/ic_app_logo_lite_mask.png
+          convert /tmp/ic_app_logo_lite_square.png /tmp/ic_app_logo_lite_mask.png -alpha off -compose CopyOpacity -composite app/src/lite/res/drawable-nodpi/ic_app_logo_lite.png
 
           write() {
             f="$1"

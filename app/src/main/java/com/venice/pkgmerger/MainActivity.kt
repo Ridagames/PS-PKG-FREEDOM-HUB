@@ -40,6 +40,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.util.Base64
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -133,6 +134,7 @@ class MainActivity : PkgInspectorHost() {
 
     private lateinit var prefs: SharedPreferences
     private lateinit var rootFrameLayout: FrameLayout
+    private var hubScreenHost: FrameLayout? = null
     private lateinit var rootLayout: ScrollView
     private lateinit var mainCol: LinearLayout
     private lateinit var listContainer: LinearLayout
@@ -487,7 +489,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 return@setOnClickListener
             }
             val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
+            runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE)) }
             if (currentTheme == "GOW") {
                 playClickSound("gow_click")
             } else if (currentTheme == "FORTNITE") {
@@ -1158,6 +1160,24 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
     }
 
+    /** Conteneur persistant : les outils restent montés et seule la vue active change. */
+    internal fun displayHubScreen(screen: View) {
+        val host = hubScreenHost ?: FrameLayout(this).also {
+            hubScreenHost = it
+            setContentView(it)
+        }
+        val parent = screen.parent as? ViewGroup
+        if (parent != null && parent !== host) parent.removeView(screen)
+        if (screen.parent == null) {
+            host.addView(screen, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+        for (index in 0 until host.childCount) {
+            val child = host.getChildAt(index)
+            child.visibility = if (child === screen) View.VISIBLE else View.GONE
+        }
+        screen.bringToFront()
+    }
+
     private fun showMergerScreen() {
         rootFrameLayout = FrameLayout(this)
 
@@ -1372,7 +1392,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             busImageView?.bringToFront()
         }
 
-        setContentView(rootFrameLayout)
+        displayHubScreen(rootFrameLayout)
     }
 
     internal fun syncLanguageFromConverter(selectedLang: String) {

@@ -651,51 +651,34 @@ jobs:
           write app/src/main/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
               <uses-permission android:name="android.permission.WAKE_LOCK" />
-              <uses-permission android:name="android.permission.VIBRATE" />
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+          
               <application
-                  android:label="@string/app_name_custom"
+                  android:label="PS5 PKG Merger"
                   android:icon="@drawable/ic_app_logo"
                   android:roundIcon="@drawable/ic_app_logo"
                   android:largeHeap="true"
-                  android:usesCleartextTraffic="true"
                   android:theme="@android:style/Theme.Material.NoActionBar">
                   
-                  <activity
-                      android:name=".ConverterActivity"
+                  <service
+                      android:name=".ConverterForegroundService"
                       android:exported="false"
-                      android:label="Convertisseur" />
-                  <activity
-                      android:name=".PkgInspectorActivity"
-                      android:exported="false"
-                      android:label="Pkg Inspector" />
+                      android:foregroundServiceType="dataSync" />
+          
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
-                      android:label="@string/app_name_custom">
+                      android:label="PS5 PKG Merger">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-
-                  <provider
-                      android:name="androidx.core.content.FileProvider"
-                      android:authorities="${applicationId}.fileprovider"
-                      android:exported="false"
-                      android:grantUriPermissions="true">
-                      <meta-data
-                          android:name="android.support.FILE_PROVIDER_PATHS"
-                          android:resource="@xml/file_paths" />
-                  </provider>
               </application>
-
           </manifest>
           EOF
 
@@ -816,7 +799,7 @@ jobs:
               }
           }
           
-          class MainActivity : ConverterActivity() {
+          class MainActivity : PkgInspectorHost() {
           
               private val uris = ArrayList<Uri>()
               private val names = ArrayList<String>()
@@ -1072,7 +1055,7 @@ jobs:
                   checkFirstRunWelcome()
                   if (prefs.getBoolean("reopen_pkg_inspector_after_restart", false)) {
                       prefs.edit().remove("reopen_pkg_inspector_after_restart").apply()
-                      ui.post { startActivity(Intent(this, PkgInspectorActivity::class.java)) }
+                      ui.post { showPkgInspectorScreen() }
                   }
               }
           
@@ -1253,6 +1236,7 @@ jobs:
                   val resumePositionMs = themeVideoResumePositionMs
                   // Le convertisseur possède son propre fond : ne jamais lancer en parallèle
                   // les vidéos, musiques ou animations de l'écran principal.
+                  if (isPkgInspectorScreenVisible()) { stopMainMediaForConverter(); return }
                   if (prefs.getBoolean("converter_active", false)) {
                       stopMainMediaForConverter()
                       return
@@ -1499,6 +1483,7 @@ jobs:
           
               override fun onResume() {
                   super.onResume()
+                  if (isPkgInspectorScreenVisible()) { stopMainMediaForConverter(); return }
                   // Si le convertisseur est l'écran actif, ne pas synchroniser/reconstruire
                   // Fusion-Splitter par-dessus lui après un redémarrage ou un retour d'écran.
                   if (prefs.getBoolean("converter_active", false)) {
@@ -1563,7 +1548,7 @@ jobs:
                   }
                   intent.removeExtra("return_to_inspector_after_action")
                   if (intent.getBooleanExtra("open_converter", false)) {
-                      ui.post { stopMainMediaForConverter(); showConverterScreen(); intent.removeExtra("open_converter") }
+                      ui.post { hidePkgInspectorForScreenSwitch(); stopMainMediaForConverter(); showConverterScreen(); intent.removeExtra("open_converter") }
                   }
                   if (intent.getBooleanExtra("open_about", false)) {
                       ui.post { toast("PS PKG Freedom Hub v2.2.0"); intent.removeExtra("open_about") }
@@ -1575,7 +1560,7 @@ jobs:
                           showRestartPrompt(
                               onLater = {
                                   prefs.edit().remove("reopen_pkg_inspector_after_restart").apply()
-                                  startActivity(Intent(this, PkgInspectorActivity::class.java))
+                                  showPkgInspectorScreen()
                               },
                               reopenConverter = false
                           )
@@ -1592,6 +1577,12 @@ jobs:
                   bgVideoView?.pause()
                   try { musicPlayer?.pause() } catch (_: Exception) {}
                   stopFortniteBusAnimation()
+              }
+          
+              @Deprecated("Deprecated in Java")
+              override fun onBackPressed() {
+                  if (isPkgInspectorScreenVisible()) { closePkgInspectorScreen(); return }
+                  super.onBackPressed()
               }
           
               override fun onDestroy() {
@@ -2105,6 +2096,10 @@ jobs:
                   checkForUpdates()
               }
           
+              override fun onInspectorScreenOpening() {
+                  stopMainMediaForConverter()
+              }
+          
               internal fun returnFromConverterScreen() {
                   // Réinitialiser l'état du lecteur du convertisseur avant de restaurer l'écran principal.
                   prefs.edit().putBoolean("converter_active", false).apply()
@@ -2157,7 +2152,7 @@ jobs:
                           stopMainMediaForConverter()
                           showConverterScreen()
                       },
-                      onInspector = { startActivity(Intent(this, PkgInspectorActivity::class.java)) },
+                      onInspector = { showPkgInspectorScreen() },
                       onUniverse = { showThemeDialog() },
                       onLanguage = { showLanguageDialog() },
                       onUpdates = { checkForUpdates() },
@@ -2529,7 +2524,7 @@ jobs:
                   if (returnToInspectorAfterAction) {
                       returnToInspectorAfterAction = false
                       returnToConverterAfterAction = false
-                      startActivity(Intent(this, PkgInspectorActivity::class.java))
+                      showPkgInspectorScreen()
                       return
                   }
                   returnToConverterAfterAction = false
@@ -3629,6 +3624,7 @@ jobs:
           import android.widget.ImageView
           import android.widget.ScrollView
           import android.widget.TextView
+          import android.widget.ProgressBar
           import android.widget.Toast
           import androidx.documentfile.provider.DocumentFile
           import java.io.IOException
@@ -3648,9 +3644,12 @@ jobs:
           import java.util.concurrent.Executors
           
           /** Explorateur de packages avec extraction sélective et opérations d'édition directe sur la source. */
-          class PkgInspectorActivity : Activity() {
+          open class PkgInspectorHost : ConverterActivity() {
               private val worker = Executors.newSingleThreadExecutor()
               private lateinit var metadata: TextView
+              private lateinit var analysisStatus: TextView
+              private lateinit var analysisProgress: ProgressBar
+              private var analysisPulseAnimator: ValueAnimator? = null
               private lateinit var coverFrame: FrameLayout
               private lateinit var coverImage: ImageView
               private var coverGlowAnimator: ValueAnimator? = null
@@ -3677,6 +3676,8 @@ jobs:
               private var universeVideo: AspectRatioVideoView? = null
               private var universeMusicPlayer: MediaPlayer? = null
               private var inspectorResumed = false
+              private var inspectorScreenVisible = false
+              private var inspectorReturnToConverter = false
               private var universeVideoPositionMs = 0
               private var universeMusicPositionMs = 0
               private var inspectorBusView:ImageView?=null
@@ -3712,9 +3713,50 @@ jobs:
               private var directDumpPath:String?=null
               private var directDumpMode:String?=null
               private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+              private data class InspectorDialogTheme(
+                  val bg:Int,val card:Int,val border:String,val primaryText:Int,val secondaryText:Int,val dim:Int,
+                  val btnDir:Pair<String,String>,val btnGo:Pair<String,String>,val btnCancel:Pair<String,String>
+              )
+              private fun inspectorDialogTheme():InspectorDialogTheme = when(currentTheme) {
+                  "FORTNITE" -> InspectorDialogTheme(Color.parseColor("#0C0826"),Color.parseColor("#85162447"),"#00D9FF",Color.parseColor("#FFE600"),Color.parseColor("#00D9FF"),Color.parseColor("#9DB2F5"),Pair("#1E2D6E","#00D9FF"),Pair("#198038","#00FF66"),Pair("#801935","#FF0055"))
+                  "GOW" -> InspectorDialogTheme(Color.parseColor("#120A0A"),Color.parseColor("#80241212"),"#FF4500",Color.parseColor("#FFD700"),Color.parseColor("#FF4500"),Color.parseColor("#B8860B"),Pair("#3D1414","#FF4500"),Pair("#1C3D14","#32CD32"),Pair("#5E0F0F","#FF0000"))
+                  else -> InspectorDialogTheme(Color.parseColor("#0F172A"),Color.parseColor("#1E293B"),"#334155",Color.WHITE,Color.parseColor("#38BDF8"),Color.parseColor("#94A3B8"),Pair("#0369A1","#38BDF8"),Pair("#16A34A","#22C55E"),Pair("#DC2626","#EF4444"))
+              }
           
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
+          
+              override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState) }
+          
+              protected open fun onInspectorScreenOpening() {}
+          
+              protected fun isPkgInspectorScreenVisible(): Boolean = inspectorScreenVisible
+          
+              protected fun hidePkgInspectorForScreenSwitch() {
+                  if (!inspectorScreenVisible) return
+                  inspectorScreenVisible = false
+                  inspectorResumed = false
+                  inspectorBusHandler.removeCallbacksAndMessages(null)
+                  runCatching { universeVideo?.pause() }
+                  runCatching { universeMusicPlayer?.pause() }
+                  stopInspectorBusAnimation()
+              }
+          
+              protected fun closePkgInspectorScreen() {
+                  if (!inspectorScreenVisible) return
+                  hidePkgInspectorForScreenSwitch()
+                  if (inspectorReturnToConverter) {
+                      inspectorReturnToConverter = false
+                      showConverterScreen()
+                  } else {
+                      (this as? MainActivity)?.returnFromConverterScreen()
+                  }
+              }
+          
+              protected fun showPkgInspectorScreen() {
+                  if (inspectorScreenVisible) return
+                  inspectorReturnToConverter = isConverterScreenVisible()
+                  if (inspectorReturnToConverter) hideConverterScreen()
+                  onInspectorScreenOpening()
+                  inspectorScreenVisible = true
                   val prefs=getSharedPreferences("pkg_prefs", MODE_PRIVATE)
                   val savedTheme=prefs.getString("theme","CLASSIC") ?: "CLASSIC"
                   currentTheme=if(BuildConfig.FLAVOR=="lite" || savedTheme !in setOf("CLASSIC","FORTNITE","GOW")) "CLASSIC" else savedTheme
@@ -3724,15 +3766,15 @@ jobs:
                   window.navigationBarColor=cfg.first
                   rootPanel=LinearLayout(this).apply {
                       orientation=LinearLayout.VERTICAL
-                      setPadding(dp(14),dp(10),dp(14),dp(10))
+                      setPadding(dp(12),dp(12),dp(12),dp(12))
                       setBackgroundColor(if(currentTheme=="CLASSIC") cfg.first else Color.TRANSPARENT)
                       elevation=dp(1).toFloat()
                   }
                   val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(4),0,dp(10)) }
                   val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-                  titleView=TextView(this).apply { text="🔍  PKG INSPECTOR"; textSize=19f; setTextColor(cfg.third); typeface=Typeface.DEFAULT_BOLD }
+                  titleView=TextView(this).apply { text="✦  PKG INSPECTOR"; textSize=22f; setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD); letterSpacing=.08f; setShadowLayer(dp(12).toFloat(),0f,0f,cfg.second) }
                   heading.addView(titleView)
-                  heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB"; textSize=9f; letterSpacing=.16f; setTextColor(cfg.second) })
+                  heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB  •  ADVANCED PACKAGE EXPLORER"; textSize=8.5f; letterSpacing=.12f; setTextColor(cfg.second); typeface=Typeface.DEFAULT_BOLD })
                   header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
                   header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(150),dp(56)))
                   rootPanel.addView(header)
@@ -3759,9 +3801,20 @@ jobs:
                   selectCard.addView(selectRow,LinearLayout.LayoutParams(-1,dp(102)))
                   column.addView(selectCard,cardLp())
                   val infoCard=hubCard()
+                  analysisStatus=TextView(this).apply {
+                      text=""; textSize=11f; setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD)
+                      letterSpacing=.09f; visibility=View.GONE; setShadowLayer(dp(9).toFloat(),0f,0f,cfg.third); setPadding(dp(8),dp(5),dp(8),dp(3))
+                  }
+                  analysisProgress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+                      isIndeterminate=true; indeterminateTintList=android.content.res.ColorStateList.valueOf(cfg.third)
+                      progressTintList=android.content.res.ColorStateList.valueOf(cfg.third); visibility=View.GONE
+                      backgroundTintList=android.content.res.ColorStateList.valueOf(Color.argb(55,255,255,255))
+                  }
+                  infoCard.addView(analysisStatus,LinearLayout.LayoutParams(-1,-2))
+                  infoCard.addView(analysisProgress,LinearLayout.LayoutParams(-1,dp(5)).apply { leftMargin=dp(8); rightMargin=dp(8); bottomMargin=dp(5) })
                   metadata=TextView(this).apply {
-                      text=tr("select_hint"); textSize=12f; setTextColor(cfg.fourth)
-                      typeface=Typeface.create("sans-serif",Typeface.NORMAL); letterSpacing=.015f; setLineSpacing(dp(3).toFloat(),1.04f); setPadding(dp(10),dp(10),dp(10),dp(10))
+                      text=tr("select_hint"); textSize=12.5f; setTextColor(cfg.fourth)
+                      typeface=Typeface.create("sans-serif",Typeface.NORMAL); letterSpacing=.025f; setLineSpacing(dp(4).toFloat(),1.06f); setPadding(dp(10),dp(10),dp(10),dp(10))
                   }
                   infoCard.addView(metadata)
                   val infoActions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -3770,7 +3823,7 @@ jobs:
                       if(value.isNotBlank()) {
                           val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                           cb.setPrimaryClip(android.content.ClipData.newPlainText("Informations du package",value))
-                          Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Informations du package copiées."),Toast.LENGTH_SHORT).show()
+                          Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Informations du package copiées."),Toast.LENGTH_SHORT).show()
                       }
                   },LinearLayout.LayoutParams(-1,dp(38)))
                   infoCard.addView(infoActions,LinearLayout.LayoutParams(-1,dp(42)))
@@ -3812,6 +3865,9 @@ jobs:
                   treeControls.addView(hubButton("－ FERMER TOUT","secondary",true) {
                       expanded.clear(); renderTree()
                   },LinearLayout.LayoutParams(0,dp(44),1f).apply { leftMargin=dp(6) })
+                  treeControls.addView(hubButton("＋ AJOUTER","primary",true) {
+                      showAddFile()
+                  },LinearLayout.LayoutParams(0,dp(44),1f).apply { leftMargin=dp(6) })
                   treeCard.addView(treeControls,LinearLayout.LayoutParams(-1,dp(50)))
                   treeStatus=TextView(this).apply {
                       text="Aucun package chargé"; textSize=10.5f; setTextColor(cfg.fourth)
@@ -3823,7 +3879,7 @@ jobs:
                   column.addView(treeCard,cardLp())
                   content.addView(column)
                   rootPanel.addView(content,LinearLayout.LayoutParams(-1,0,1f))
-                  rootPanel.addView(hubButton("←  "+tr("back"),"secondary",false) { finish() },LinearLayout.LayoutParams(-1,dp(40)))
+                  rootPanel.addView(hubButton("←  "+tr("back"),"secondary",false) { closePkgInspectorScreen() },LinearLayout.LayoutParams(-1,dp(40)))
                   rootFrame=FrameLayout(this)
                   universeVideo=AspectRatioVideoView(this).apply {
                       visibility=View.GONE
@@ -3841,6 +3897,9 @@ jobs:
                       rootFrame.addView(inspectorBusView,FrameLayout.LayoutParams(dp(180),dp(110),Gravity.TOP or Gravity.START))
                   }
                   setContentView(rootFrame)
+                  rootPanel.alpha=0f
+                  rootPanel.translationY=dp(14).toFloat()
+                  rootPanel.animate().alpha(1f).translationY(0f).setDuration(420L).start()
                   styleTree()
                   translateInspectorViewTree(rootPanel)
                   setupInspectorUniverseMedia()
@@ -3857,8 +3916,8 @@ jobs:
               private data class HubPalette(val first:Int,val second:Int,val third:Int,val fourth:Int,val card:Int,val border:String,val primary:String,val secondary:String,val press:String)
               override fun onResume() {
                   super.onResume()
-                  inspectorResumed=true
-                  resumeInspectorUniverseMedia()
+                  inspectorResumed=inspectorScreenVisible
+                  if (inspectorScreenVisible) resumeInspectorUniverseMedia()
               }
               override fun onPause() {
                   inspectorResumed=false
@@ -3991,7 +4050,7 @@ jobs:
               private fun themeColors():HubPalette = when(currentTheme) {
                   "FORTNITE" -> HubPalette(Color.rgb(12,8,38),Color.rgb(0,217,255),Color.rgb(255,230,0),Color.rgb(157,178,245),Color.rgb(35,34,83),"#00D9FF","#1E2D6E","#4B1E6E","#123C68")
                   "GOW" -> HubPalette(Color.rgb(18,10,10),Color.rgb(255,69,0),Color.rgb(255,215,0),Color.rgb(184,134,11),Color.rgb(55,25,22),"#FF4500","#3D1414","#4A3B12","#6B2417")
-                  else -> HubPalette(Color.rgb(15,23,42),Color.rgb(56,189,248),Color.WHITE,Color.rgb(148,163,184),Color.rgb(30,41,59),"#334155","#0369A1","#334155","#0F4C75")
+                  else -> HubPalette(Color.rgb(8,14,28),Color.rgb(0,224,255),Color.rgb(255,211,76),Color.rgb(174,190,215),Color.rgb(20,31,51),"#D6A93A","#075985","#123C5A","#B7791F")
               }
               private fun localizedInspectorText(value:String):String {
                   val index=when(currentLang){"en"->0;"es"->1;"pt"->2;"de"->3;else->-1}
@@ -4116,8 +4175,8 @@ jobs:
               private fun hubCard()=LinearLayout(this).apply {
                   orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(10),dp(12),dp(10))
                   val p=themeColors()
-                  background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(8).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
-                  elevation=dp(2).toFloat()
+                  background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(p.card,Color.rgb((Color.red(p.card)*0.82f).toInt().coerceIn(0,255),(Color.green(p.card)*0.82f).toInt().coerceIn(0,255),(Color.blue(p.card)*0.82f).toInt().coerceIn(0,255)))).apply { cornerRadius=dp(15).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
+                  elevation=dp(5).toFloat()
               }
               private fun cardLp()=LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(2) }
               // Même construction visuelle que ConverterActivity.customButton(), adaptée au ruban horizontal.
@@ -4135,17 +4194,18 @@ jobs:
                       gravity=Gravity.CENTER
                       setPadding(dp(11),dp(8),dp(11),dp(8))
                   }
-                  val normalBg=GradientDrawable().apply {
-                      setColor(Color.parseColor(bgHex)); cornerRadius=dp(6).toFloat()
-                      setStroke(dp(2),Color.parseColor(borderHex))
+                  val normalBg=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.parseColor(bgHex),Color.parseColor(p.press))).apply {
+                      cornerRadius=dp(10).toFloat()
+                      setStroke(dp(1),Color.parseColor(borderHex))
                   }
-                  val pressedBg=GradientDrawable().apply {
-                      setColor(Color.parseColor(p.press)); cornerRadius=dp(6).toFloat()
-                      setStroke(dp(3),Color.WHITE)
+                  val pressedBg=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.parseColor(p.press),Color.parseColor(bgHex))).apply {
+                      cornerRadius=dp(10).toFloat()
+                      setStroke(dp(2),Color.WHITE)
                   }
                   content.background=normalBg
                   content.addView(TextView(this).apply {
-                      text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=if(label.contains("MENU")) 12f else 10.5f
+                      text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=if(label.contains("MENU")) 12.5f else 11f
+                      setShadowLayer(dp(5).toFloat(),0f,0f,Color.argb(110,255,255,255))
                       setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
                       maxLines=1
                   },LinearLayout.LayoutParams(-2,-2))
@@ -4233,7 +4293,11 @@ jobs:
                               showStyledChoices("exFAT : SUPPRIMER ET LIBÉRER LES CLUSTERS",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
                                   if(selected==1) runDirectEditorTask("SUPPRESSION exFAT") {
                                       val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(path)
-                                      "Entrée "+path+" supprimée directement dans le volume. "+result.entrySetBytes+" octets d'entry-set traités ; "+(if (result.clustersReclaimed) "clusters de données et entrées FAT/bitmap libérés dans la même transaction." else "aucun cluster de données n'était alloué.")
+                                      val reclamationMessage = when (result.clustersReclaimed) {
+                                          true -> "Clusters de données et entrées FAT/bitmap libérés dans la même transaction."
+                                          false -> "Aucun cluster de données n'était alloué."
+                                      }
+                                      "Entrée $path supprimée directement dans le volume. ${result.entrySetBytes} octets d'entry-set traités ; $reclamationMessage"
                                   }
                               }
                           }
@@ -4312,7 +4376,7 @@ jobs:
                   actions.addView(hubButton("ANNULER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
                   actions.addView(hubButton("CONTINUER","primary",false) {
                       val path=input.text.toString().trim()
-                      if(path.isBlank() || path.split('/').any { it.isBlank() || it=="." || it==".." }) Toast.makeText(this@PkgInspectorActivity,"Chemin interne invalide",Toast.LENGTH_SHORT).show()
+                      if(path.isBlank() || path.split('/').any { it.isBlank() || it=="." || it==".." }) Toast.makeText(this@PkgInspectorHost,"Chemin interne invalide",Toast.LENGTH_SHORT).show()
                       else { dialog.dismiss(); onContinue(path) }
                   },LinearLayout.LayoutParams(0,dp(42),1f))
                   panel.addView(actions); dialog.setContentView(panel); dialog.show()
@@ -4364,7 +4428,6 @@ jobs:
                   actionStrip.removeAllViews()
                   val actions=listOf(
                       Triple("📦 EXTRAIRE SÉLECTION","primary") { requestBatchExport() },
-                      Triple("🛠 ÉDITEUR DIRECT","primary") { showDirectEditor() },
                       Triple("ℹ INFORMATIONS","secondary") { showPackageInformation() },
                       Triple(tr("param"),"secondary") { showPackageParameters() },
                       Triple(tr("report"),"secondary") { requestMetadataReport() },
@@ -4380,23 +4443,34 @@ jobs:
               private fun styledInfo(raw:String):CharSequence {
                   val localized=localizedInspectorText(raw)
                   val out=SpannableStringBuilder(localized)
-                  val accent=themeColors().second
-                  localized.split("\n").forEachIndexed { index,line ->
-                      val start=localized.split("\n").take(index).sumOf { it.length+1 }
+                  val labelColor=themeColors().second
+                  // Les libellés restent bleus ; les valeurs passent en jaune chaud et en gras.
+                  val valueColor=android.graphics.Color.rgb(255, 211, 76)
+                  val lines=localized.split("\n")
+                  var start=0
+                  lines.forEachIndexed { index,line ->
                       val colon=line.indexOf(':')
                       if(colon>0) {
                           out.setSpan(StyleSpan(Typeface.BOLD),start,start+colon,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                          out.setSpan(ForegroundColorSpan(accent),start,start+colon,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                          out.setSpan(ForegroundColorSpan(labelColor),start,start+colon,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                          val valueStart=(start+colon+1).coerceAtMost(start+line.length)
+                          if(valueStart<start+line.length) {
+                              out.setSpan(StyleSpan(Typeface.BOLD),valueStart,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                              out.setSpan(ForegroundColorSpan(valueColor),valueStart,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                          }
                       } else if(index==0 && line.isNotBlank()) {
                           out.setSpan(StyleSpan(Typeface.BOLD),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                           out.setSpan(ForegroundColorSpan(themeColors().third),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                       }
+                      start+=line.length+1
                   }
                   return out
               }
               private fun styleTree() {
                   val p=themeColors()
                   metadata.setTextColor(p.fourth)
+                  analysisStatus.setTextColor(p.third)
+                  analysisProgress.indeterminateTintList=android.content.res.ColorStateList.valueOf(p.third)
               }
               private fun menuText(fr:String,en:String,es:String,pt:String,de:String):String = when(currentLang){"en"->en;"es"->es;"pt"->pt;"de"->de;else->fr}
               private fun showInspectorMenu() {
@@ -4416,65 +4490,107 @@ jobs:
                           about=menuText("ℹ️ À propos","ℹ️ About","ℹ️ Acerca de","ℹ️ Sobre","ℹ️ Über")
                       ),
                       includeUniverse=includeUniverse,
-                      onMode={ openMainHub("open_main_menu") },
-                      onConverter={ openMainHub("open_converter") },
-                      onInspector={},
+                      onMode={ closePkgInspectorScreen() },
+                      onConverter={ inspectorReturnToConverter=false; hidePkgInspectorForScreenSwitch(); showConverterScreen() },
+                      onInspector={ Toast.makeText(this,menuText("Vous êtes déjà dans Pkg Inspector.","You are already in Pkg Inspector.","Ya estás en Pkg Inspector.","Você já está no Pkg Inspector.","Du bist bereits im Pkg Inspector."),Toast.LENGTH_SHORT).show() },
                       onUniverse={ if(includeUniverse) chooseInspectorTheme() },
+                      // Réutiliser les fenêtres et traitements de MainActivity/Convertisseur.
+                      // Le retour vers Pkg Inspector est géré par return_to_inspector_after_action.
                       onLanguage={ chooseInspectorLanguage() },
-                      onUpdates={ checkInspectorUpdates() },
-                      onBug={ showInspectorBugReportDialog() },
-                      onAbout={ showStyledText("À PROPOS","PS PKG Freedom Hub v${BuildConfig.VERSION_NAME}\nPkg Inspector — inspection, extraction sélective et édition directe dans la source sélectionnée.",false) }
+                      onUpdates={ openMainHub("open_update_check") },
+                      onBug={ openMainHub("open_bug_report") },
+                      onAbout={ showStyledText("À PROPOS","PS PKG Freedom Hub v${BuildConfig.VERSION_NAME}\nPkg Inspector — inspection, extraction sélective, ajout et suppression de fichiers.",false) }
                   )
               }
               private fun checkInspectorUpdates() {
-                  Toast.makeText(this,localizedInspectorText("Recherche des mises à jour…"),Toast.LENGTH_SHORT).show()
+                  Toast.makeText(this,tr("toast_checking_updates"),Toast.LENGTH_SHORT).show()
                   Thread {
-                      var latestVersion: String? = null
-                      var releaseUrl = "https://github.com/Ridagames/PS-PKG-FREEDOM-HUB/releases/latest"
-                      var failure: String? = null
-                      var connection: HttpURLConnection? = null
                       try {
-                          connection = (URL("https://api.github.com/repos/Ridagames/PS-PKG-FREEDOM-HUB/releases/latest").openConnection() as HttpURLConnection).apply {
-                              requestMethod = "GET"
-                              connectTimeout = 8000
-                              readTimeout = 10000
-                              setRequestProperty("User-Agent","PS-PKG-Freedom-Hub-Inspector")
-                              setRequestProperty("Accept","application/vnd.github+json")
-                          }
-                          if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                              val json = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-                              latestVersion = json.optString("tag_name").removePrefix("v").takeIf { it.isNotBlank() }
-                              releaseUrl = json.optString("html_url").ifBlank { releaseUrl }
-                              if (latestVersion == null) failure = "La version publiée est introuvable."
-                          } else {
-                              failure = "Serveur GitHub : HTTP "+connection.responseCode
-                          }
-                      } catch (error: Exception) {
-                          failure = error.message ?: "Connexion impossible"
-                      } finally {
-                          connection?.disconnect()
-                      }
-                      runOnUiThread {
-                          if (isFinishing || isDestroyed) return@runOnUiThread
-                          if (failure != null) {
-                              showStyledText("MISES À JOUR",failure!!,false)
-                              return@runOnUiThread
-                          }
-                          val remote = latestVersion ?: return@runOnUiThread
-                          val installedVersion = BuildConfig.VERSION_NAME
-                          if (isInspectorVersionNewer(remote,installedVersion)) {
-                              showStyledChoices(
-                                  "MISE À JOUR DISPONIBLE • v"+remote,
-                                  listOf("OUVRIR LA PAGE DE TÉLÉCHARGEMENT","PLUS TARD")
-                              ) { choice ->
-                                  if (choice == 0) {
-                                      try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(releaseUrl))) }
-                                      catch (_:Exception) { showStyledText("MISES À JOUR","Impossible d'ouvrir la page de téléchargement.",false) }
+                          val url=URL("https://api.github.com/repos/Ridagames/PS-PKG-FREEDOM-HUB/releases/latest")
+                          val conn=url.openConnection() as HttpURLConnection
+                          conn.requestMethod="GET"
+                          conn.setRequestProperty("User-Agent","PkgMerger-App")
+                          conn.connectTimeout=5000
+                          if(conn.responseCode==200) {
+                              val response=conn.inputStream.bufferedReader().use { it.readText() }
+                              val tag=Regex(""" "tag_name"\s*:\s*"([^"]+)" """.trim()).find(response)
+                              if(tag!=null) {
+                                  val latest=tag.groupValues[1].removePrefix("v")
+                                  runOnUiThread {
+                                      if(isInspectorVersionNewer(latest,BuildConfig.VERSION_NAME)) showInspectorUpdateDialog(latest)
+                                      else Toast.makeText(this,tr("toast_already_up_to_date"),Toast.LENGTH_SHORT).show()
                                   }
+                              } else runOnUiThread { Toast.makeText(this,tr("toast_no_apk_found"),Toast.LENGTH_LONG).show() }
+                          } else runOnUiThread { Toast.makeText(this,"${tr("toast_server_error")} (${conn.responseCode}).",Toast.LENGTH_LONG).show() }
+                          conn.disconnect()
+                      } catch(e:Exception) {
+                          runOnUiThread { Toast.makeText(this,"${tr("toast_check_failed")} : ${e.message}",Toast.LENGTH_LONG).show() }
+                      }
+                  }.start()
+              }
+          
+              private fun showInspectorUpdateDialog(newVersion:String) {
+                  val cfg=inspectorDialogTheme()
+                  val view=LinearLayout(this).apply {
+                      orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(16),dp(16),dp(16))
+                      background=GradientDrawable().apply { setColor(cfg.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(cfg.border)) }
+                  }
+                  view.addView(TextView(this).apply {
+                      text="🎉 Mise à jour disponible (v$newVersion) !"; textSize=14f; setTextColor(cfg.primaryText)
+                      setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(8))
+                  })
+                  view.addView(TextView(this).apply {
+                      text="Une nouvelle version est disponible. Quelle version souhaites-tu télécharger ?"
+                      textSize=12f; setTextColor(Color.WHITE); setPadding(0,0,0,dp(12))
+                  })
+                  val full=Button(this).apply {
+                      text="⭐ Version Full (Avec univers)"; setTextColor(cfg.primaryText); textSize=12f
+                      setTypeface(null,Typeface.BOLD); setBackgroundColor(Color.TRANSPARENT)
+                      setOnClickListener { downloadAndInstallInspectorApk("https://github.com/Ridagames/Pkg-merge/releases/latest/download/PkgMerger-v${newVersion}-full.apk") }
+                  }
+                  view.addView(full,LinearLayout.LayoutParams(-1,-2))
+                  val lite=Button(this).apply {
+                      text="⚡ Version Lite (Allégée sans univers)"; setTextColor(Color.CYAN); textSize=12f
+                      setTypeface(null,Typeface.BOLD); setBackgroundColor(Color.TRANSPARENT)
+                      setOnClickListener { downloadAndInstallInspectorApk("https://github.com/Ridagames/Pkg-merge/releases/latest/download/PkgMerger-v${newVersion}-lite.apk") }
+                  }
+                  view.addView(lite,LinearLayout.LayoutParams(-1,-2))
+                  val later=Button(this).apply { text="Plus tard"; setTextColor(Color.GRAY); textSize=11f; setBackgroundColor(Color.TRANSPARENT) }
+                  view.addView(later,LinearLayout.LayoutParams(-1,-2))
+                  val dialog=android.app.AlertDialog.Builder(this).setView(view).create()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                  later.setOnClickListener { dialog.dismiss() }
+                  dialog.show()
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+              }
+          
+              private fun downloadAndInstallInspectorApk(apkUrl:String) {
+                  Toast.makeText(this,"📥 Téléchargement en cours...",Toast.LENGTH_SHORT).show()
+                  Thread {
+                      try {
+                          val connection=URL(apkUrl).openConnection() as HttpURLConnection
+                          connection.connectTimeout=15000; connection.readTimeout=30000
+                          connection.connect()
+                          val apkFile=java.io.File(getExternalFilesDir(null),"update.apk")
+                          if(apkFile.exists()) apkFile.delete()
+                          connection.inputStream.use { input -> java.io.FileOutputStream(apkFile).use { output -> input.copyTo(output) } }
+                          connection.disconnect()
+                          runOnUiThread {
+                              Toast.makeText(this,"✅ Téléchargement terminé.",Toast.LENGTH_SHORT).show()
+                              try {
+                                  val uri=if(android.os.Build.VERSION.SDK_INT>=android.os.Build.VERSION_CODES.N)
+                                      androidx.core.content.FileProvider.getUriForFile(this,"$packageName.fileprovider",apkFile)
+                                  else Uri.fromFile(apkFile)
+                                  startActivity(Intent(Intent.ACTION_VIEW).apply {
+                                      setDataAndType(uri,"application/vnd.android.package-archive")
+                                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                  })
+                              } catch(error:Exception) {
+                                  Toast.makeText(this,"Erreur d'installation : ${error.message}",Toast.LENGTH_LONG).show()
                               }
-                          } else {
-                              showStyledText("MISES À JOUR","Pkg Inspector est à jour. Version installée : "+installedVersion,false)
                           }
+                      } catch(error:Exception) {
+                          runOnUiThread { Toast.makeText(this,"❌ Erreur de téléchargement : ${error.message}",Toast.LENGTH_LONG).show() }
                       }
                   }.start()
               }
@@ -4492,99 +4608,68 @@ jobs:
               }
           
               private fun showInspectorBugReportDialog() {
-                  val p=themeColors()
-                  inspectorBugScreenshotUri=null
-                  val dialog=Dialog(this)
+                  val cfg=inspectorDialogTheme()
                   val panel=LinearLayout(this).apply {
                       orientation=LinearLayout.VERTICAL
-                      setPadding(dp(16),dp(14),dp(16),dp(14))
+                      setPadding(dp(18),dp(16),dp(18),dp(14))
                       background=GradientDrawable().apply {
-                          setColor(p.card)
+                          setColor(cfg.card)
                           cornerRadius=dp(12).toFloat()
-                          setStroke(dp(2),Color.parseColor(p.border))
+                          setStroke(dp(2),Color.parseColor(cfg.border))
                       }
                   }
-                  panel.addView(TextView(this).apply {
+                  val title=TextView(this).apply {
                       text="🐞  "+menuText("SIGNALER UN BUG","REPORT A BUG","INFORMAR DE UN ERROR","REPORTAR UM ERRO","FEHLER MELDEN")
-                      textSize=15f
-                      setTextColor(p.second)
-                      typeface=Typeface.DEFAULT_BOLD
-                      setPadding(0,0,0,dp(10))
-                  })
-                  panel.addView(TextView(this).apply {
-                      text=menuText("DESCRIPTION DU PROBLÈME","PROBLEM DESCRIPTION","DESCRIPCIÓN DEL PROBLEMA","DESCRIÇÃO DO PROBLEMA","FEHLERBESCHREIBUNG")
-                      textSize=11f
-                      setTextColor(p.fourth)
-                      typeface=Typeface.DEFAULT_BOLD
-                      setPadding(0,0,0,dp(5))
-                  })
-                  val description=EditText(this).apply {
-                      hint=menuText("Décris précisément le problème…","Describe the problem…","Describe el problema…","Descreva o problema…","Beschreibe das Problem…")
-                      minLines=4
-                      maxLines=6
-                      gravity=Gravity.TOP or Gravity.START
-                      textSize=13f
-                      setTextColor(Color.WHITE)
-                      setHintTextColor(p.fourth)
-                      setPadding(dp(10),dp(9),dp(10),dp(9))
-                      background=GradientDrawable().apply {
-                          setColor(p.first)
-                          cornerRadius=dp(7).toFloat()
-                          setStroke(dp(1),Color.parseColor(p.border))
-                      }
+                      textSize=15f; setTextColor(cfg.primaryText); setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(12))
                   }
-                  panel.addView(description,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) })
-                  panel.addView(hubButton(
-                      menuText("📎 JOINDRE UNE CAPTURE","📎 ATTACH SCREENSHOT","📎 ADJUNTAR CAPTURA","📎 ANEXAR CAPTURA","📎 SCREENSHOT ANHÄNGEN"),
-                      "secondary",false
-                  ) {
-                      val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                          addCategory(Intent.CATEGORY_OPENABLE)
-                          type="image/*"
+                  panel.addView(title)
+                  val descriptionLabel=TextView(this).apply {
+                      text=menuText("DESCRIPTION DU PROBLÈME","PROBLEM DESCRIPTION","DESCRIPCIÓN DEL PROBLEMA","DESCRIÇÃO DO PROBLEMA","PROBLEMBESCHREIBUNG")
+                      textSize=11f; setTextColor(cfg.secondaryText); setTypeface(Typeface.MONOSPACE,Typeface.BOLD); setPadding(0,0,0,dp(6))
+                  }
+                  panel.addView(descriptionLabel)
+                  val description=EditText(this).apply {
+                      hint=menuText("Décris le problème rencontré…","Describe the problem…","Describe el problema…","Descreva o problema…","Beschreibe das Problem…")
+                      minLines=4; maxLines=6; gravity=Gravity.TOP or Gravity.START; textSize=13f
+                      setTextColor(Color.WHITE); setHintTextColor(cfg.dim); setPadding(dp(12),dp(10),dp(12),dp(10))
+                      background=GradientDrawable().apply { setColor(cfg.bg); cornerRadius=dp(7).toFloat(); setStroke(dp(1),Color.parseColor(colors.second)) }
+                  }
+                  panel.addView(description,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(12) })
+                  fun actionButton(label:String,colors:Pair<String,String>,action:()->Unit):Button = Button(this).apply {
+                      text=label; isAllCaps=false; textSize=12f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE)
+                      background=GradientDrawable().apply { setColor(Color.parseColor(colors.first)); cornerRadius=dp(7).toFloat(); setStroke(dp(2),Color.parseColor(colors.second)) }
+                      setPadding(dp(10),dp(8),dp(10),dp(8)); setOnClickListener { action() }
+                  }
+                  inspectorBugScreenshotUri=null
+                  val screenshotButton=actionButton(menuText("📎 Joindre une capture","📎 Attach a screenshot","📎 Adjuntar captura","📎 Anexar captura","📎 Screenshot anhängen"),cfg.btnDir) {
+                      startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                          addCategory(Intent.CATEGORY_OPENABLE); type="image/*"
                           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                      }
-                      startActivityForResult(intent,inspectorBugScreenshotRequestCode)
-                  },LinearLayout.LayoutParams(-1,dp(42)))
+                      },inspectorBugScreenshotRequestCode)
+                  }
+                  panel.addView(screenshotButton,LinearLayout.LayoutParams(-1,dp(44)).apply { bottomMargin=dp(4) })
                   inspectorBugScreenshotLabel=TextView(this).apply {
                       text=menuText("Aucune capture sélectionnée","No screenshot selected","No hay captura seleccionada","Nenhuma captura selecionada","Kein Screenshot ausgewählt")
-                      textSize=11f
-                      setTextColor(p.fourth)
-                      setPadding(dp(4),dp(5),dp(4),dp(9))
+                      textSize=11f; setTextColor(cfg.dim); setPadding(dp(4),dp(2),dp(4),dp(8))
                   }
                   panel.addView(inspectorBugScreenshotLabel)
-                  val send=Button(this)
-                  send.apply {
-                      text=menuText("ENVOYER","SEND","ENVIAR","ENVIAR","SENDEN")
-                      isAllCaps=false
-                      textSize=12f
-                      setTextColor(Color.WHITE)
-                      typeface=Typeface.DEFAULT_BOLD
-                      background=GradientDrawable().apply {
-                          setColor(Color.parseColor(p.primary))
-                          cornerRadius=dp(7).toFloat()
-                          setStroke(dp(2),Color.parseColor(p.border))
+                  val dialog=android.app.AlertDialog.Builder(this).setView(panel).create()
+                  lateinit var send:Button
+                  send=actionButton(menuText("Envoyer","Send","Enviar","Enviar","Senden"),cfg.btnGo) {
+                      val report=description.text.toString().trim()
+                      if(report.isBlank()) {
+                          description.error=menuText("Décris le problème","Describe the problem","Describe el problema","Descreva o problema","Beschreibe das Problem")
+                          return@actionButton
                       }
-                      setOnClickListener {
-                          val report=description.text.toString().trim()
-                          if(report.isBlank()) {
-                              description.error=menuText("Décris le problème","Describe the problem","Describe el problema","Descreva o problema","Beschreibe das Problem")
-                              return@setOnClickListener
-                          }
-                          isEnabled=false
-                          text=menuText("ENVOI EN COURS…","SENDING…","ENVIANDO…","A ENVIAR…","WIRD GESENDET…")
-                          sendInspectorBugReport(report,inspectorBugScreenshotUri,send,dialog)
-                      }
+                      send.isEnabled=false; send.text=menuText("Envoi en cours…","Sending…","Enviando…","A enviar…","Wird gesendet…")
+                      sendInspectorBugReport(report,inspectorBugScreenshotUri,send,dialog)
                   }
-                  panel.addView(send,LinearLayout.LayoutParams(-1,dp(46)).apply { topMargin=dp(4); bottomMargin=dp(6) })
-                  panel.addView(hubButton(menuText("ANNULER","CANCEL","CANCELAR","CANCELAR","ABBRECHEN"),"secondary",false) {
-                      inspectorBugScreenshotUri=null
-                      inspectorBugScreenshotLabel=null
-                      dialog.dismiss()
-                  },LinearLayout.LayoutParams(-1,dp(40)))
-                  dialog.setContentView(panel)
+                  panel.addView(send,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(6) })
+                  val cancel=actionButton(menuText("Annuler","Cancel","Cancelar","Cancelar","Abbrechen"),cfg.btnCancel) { dialog.dismiss() }
+                  panel.addView(cancel,LinearLayout.LayoutParams(-1,dp(44)))
+                  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
                   dialog.show()
                   dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-                  dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(260)),-2)
               }
           
               private fun inspectorScreenshotName(uri:Uri):String {
@@ -4699,21 +4784,22 @@ jobs:
                   startActivity(intent)
               }
               private fun chooseInspectorLanguage() {
-                  val p=themeColors()
-                  HubSharedMenu.showLanguagePicker(this,p.card,p.border,p.third,currentLang) { selected ->
+                  val cfg=inspectorDialogTheme()
+                  HubSharedMenu.showLanguagePicker(this,cfg.card,cfg.border,cfg.primaryText,currentLang) { selected ->
                       if(selected!=currentLang) {
-                          getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).apply()
+                          // Le sélecteur est déjà partagé avec le Convertisseur.
+                          // La confirmation de redémarrage est affichée par MainActivity,
+                          // exactement comme dans le flux du Convertisseur.
+                          getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit()
+                              .putString("lang",selected)
+                              .putBoolean("reopen_pkg_inspector_after_restart",true)
+                              .apply()
                           currentLang=selected
-                          showStyledChoices(
-                              menuText("LANGUE MODIFIÉE","LANGUAGE CHANGED","IDIOMA CAMBIADO","IDIOMA ALTERADO","SPRACHE GEÄNDERT"),
-                              listOf(
-                                  menuText("REDÉMARRER L'INSPECTOR","RESTART INSPECTOR","REINICIAR INSPECTOR","REINICIAR INSPECTOR","INSPECTOR NEU STARTEN"),
-                                  menuText("PLUS TARD","LATER","MÁS TARDE","MAIS TARDE","SPÄTER")
-                              )
-                          ) { choice -> if(choice==0) recreate() }
+                          openMainHub("open_inspector_language_restart")
                       }
                   }
               }
+          
               private fun chooseInspectorTheme() {
                   val p=themeColors()
                   HubSharedMenu.showUniversePicker(this,p.card,p.border,p.third,currentTheme,currentLang) { selected ->
@@ -4852,6 +4938,7 @@ jobs:
                   val name=try { contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) ?: "package.pkg" else "package.pkg" } ?: "package.pkg" } catch (_:Exception) { "package.pkg" }
                   val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
                   if(ext !in setOf("pkg","fpkg","exfat","ffpkg","ffpfs")) {
+                      analysisPulseAnimator?.cancel(); analysisStatus.visibility=View.GONE; analysisProgress.visibility=View.GONE
                       inspectionGeneration++
                       selectedUri=null
                       selectedForBatch.clear()
@@ -4883,17 +4970,31 @@ jobs:
                   indexedTrophies=emptyList()
                   indexedActivities=emptyList()
                   indexedExecutables=emptyList()
-                  metadata.text=styledInfo("ANALYSE DU PACKAGE\nLecture des index internes, sans extraction.")
+                  val displayFormat=ext.uppercase(Locale.ROOT)
+                  analysisStatus.text="◈  ANALYSE DU $displayFormat…"
+                  analysisStatus.visibility=View.VISIBLE
+                  analysisProgress.visibility=View.VISIBLE
+                  analysisStatus.alpha=1f
+                  analysisPulseAnimator?.cancel()
+                  analysisPulseAnimator=ValueAnimator.ofFloat(0.45f,1f).apply {
+                      duration=760L; repeatMode=ValueAnimator.REVERSE; repeatCount=ValueAnimator.INFINITE
+                      addUpdateListener { value -> if(analysisStatus.visibility==View.VISIBLE) analysisStatus.alpha=value.animatedValue as Float }
+                      start()
+                  }
+                  metadata.text=styledInfo("ANALYSE DU $displayFormat\nLecture des index internes, sans extraction.")
                   tree.removeAllViews()
                   worker.execute {
-                      val result=DumpForgeInspector.inspectFile(this,uri,sourceExt)
+                      val result=runCatching { DumpForgeInspector.inspectFile(this,uri,sourceExt) }.getOrNull()
                       val otherFormatInfo=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs" || sourceExt=="exfat")) {
                           try { OtherFormatInspector(this,uri).inspect(sourceExt) } catch (_:Exception) { null }
                       } else null
-                      val index=result?.let { buildTreeIndex(it) }
-                      val classification=if(result!=null) classifyPackage(uri,sourceExt) else ""
+                      val index=runCatching { result?.let { buildTreeIndex(it) } }.getOrNull()
+                      val classification=if(result!=null) runCatching { classifyPackage(uri,sourceExt) }.getOrDefault("") else ""
                       runOnUiThread {
                           if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
+                          analysisPulseAnimator?.cancel(); analysisPulseAnimator=null
+                          analysisStatus.visibility=View.GONE
+                          analysisProgress.visibility=View.GONE
                           if(result==null) {
                               inspection=null
                               treeEntries=emptyList()
@@ -4970,7 +5071,7 @@ jobs:
                               append("EN-TÊTE DU CONTENEUR\n")
                               append("Signature : ").append(magic).append('\n')
                               append("Taille lue : ").append(header.size).append(" octets\n\n")
-                              val bootSectorProbe = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 512)
+                              val bootSectorProbe = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, 0L, 512)
                               fun isExfatBoot(bytes: ByteArray?) = bytes != null && bytes.size >= 512 &&
                                   bytes.copyOfRange(3, 11).toString(Charsets.US_ASCII) == "EXFAT   " &&
                                   (ByteBuffer.wrap(bytes, 510, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF) == 0xAA55
@@ -4986,7 +5087,7 @@ jobs:
                                           .order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
                                       if (partitionType == 0x07 && startLba > 0L && startLba <= Long.MAX_VALUE / 512L) {
                                           val candidateOffset = startLba * 512L
-                                          if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, candidateOffset, 512))) {
+                                          if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, candidateOffset, 512))) {
                                               exfatBootOffset = candidateOffset
                                               exfatPartitionStart = startLba
                                               exfatPartitionScheme = "MBR"
@@ -4997,7 +5098,7 @@ jobs:
                               }
                               // Le moteur exFAT accepte aussi les images GPT de type Microsoft Basic Data.
                               if (exfatBootOffset < 0L) {
-                                  val gpt = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 512L, 512)
+                                  val gpt = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, 512L, 512)
                                   if (gpt != null && gpt.size >= 512 && gpt.copyOfRange(0, 8).toString(Charsets.US_ASCII) == "EFI PART") {
                                       val entriesLba = ByteBuffer.wrap(gpt, 72, 8).order(ByteOrder.LITTLE_ENDIAN).long
                                       val entryCount = ByteBuffer.wrap(gpt, 80, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
@@ -5009,12 +5110,12 @@ jobs:
                                           for (partitionIndex in 0 until boundedCount.toInt()) {
                                               val entryOffset = entriesStart + partitionIndex.toLong() * entrySize
                                               if (entryOffset < entriesStart || entryOffset > Long.MAX_VALUE - entrySize) break
-                                              val entry = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, entryOffset, entrySize.toInt()) ?: break
+                                              val entry = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, entryOffset, entrySize.toInt()) ?: break
                                               if (entry.size < 48 || !entry.copyOfRange(0,16).contentEquals(basicDataGuid)) continue
                                               val startLba = ByteBuffer.wrap(entry,32,8).order(ByteOrder.LITTLE_ENDIAN).long
                                               if (startLba <= 0L || startLba > Long.MAX_VALUE / 512L) continue
                                               val candidateOffset = startLba * 512L
-                                              if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, candidateOffset, 512))) {
+                                              if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, candidateOffset, 512))) {
                                                   exfatBootOffset = candidateOffset
                                                   exfatPartitionStart = startLba
                                                   exfatPartitionScheme = "GPT"
@@ -5027,7 +5128,7 @@ jobs:
                               val exfatSignature = exfatBootOffset >= 0L
                               val pfsSignature = header.size >= 16 &&
                                   ByteBuffer.wrap(header, 8, 8).order(ByteOrder.LITTLE_ENDIAN).long == 20130315L
-                              val ufsMagicBytes = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0x10_55CL, 4)
+                              val ufsMagicBytes = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, 0x10_55CL, 4)
                               val ufs2Signature = ufsMagicBytes?.size == 4 &&
                                   (ByteBuffer.wrap(ufsMagicBytes).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL) == 0x19540119L
                               val sourceLengthForProbe = inspectedSourceLength
@@ -5037,7 +5138,7 @@ jobs:
                                   var scanOffset = 0L
                                   while (scanOffset < pfsScanLimit && pfsSuperblockOffset < 0L) {
                                       val chunkLength = minOf(4L * 1024 * 1024, pfsScanLimit - scanOffset).toInt()
-                                      val chunk = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, scanOffset, chunkLength)
+                                      val chunk = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, scanOffset, chunkLength)
                                       if (chunk == null || chunk.isEmpty()) break
                                       var candidate = ((scanOffset + 0xFFFFL) / 0x10000L) * 0x10000L
                                       while (candidate + 16L <= scanOffset + chunk.size && candidate + 16L <= pfsScanLimit) {
@@ -5054,7 +5155,7 @@ jobs:
                                   }
                               }
                               if (exfatSignature) {
-                                  val boot = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, exfatBootOffset, 512)
+                                  val boot = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, exfatBootOffset, 512)
                                   append("FORMAT EXFAT\n")
                                   append("Secteur de démarrage absolu : 0x").append(exfatBootOffset.toString(16).uppercase()).append('\n')
                                   if (exfatPartitionStart > 0L) append("Partition ").append(exfatPartitionScheme).append(" : LBA ").append(exfatPartitionStart).append('\n')
@@ -5108,7 +5209,7 @@ jobs:
                                       append("\nNote : si le volume commence dans une partition, son secteur de démarrage peut être décalé ; l'indexeur natif reste la référence pour l'arborescence.")
                                   }
                               } else if (pfsSuperblockOffset >= 0L) {
-                                  val pfs = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, pfsSuperblockOffset, 0x5A0)
+                                  val pfs = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, pfsSuperblockOffset, 0x5A0)
                                   append("FORMAT PFS PS5\n")
                                   append("Superblock trouvé au bloc : ").append(pfsSuperblockOffset / 0x10000L).append('\n')
                                   append("Offset absolu : 0x").append(pfsSuperblockOffset.toString(16).uppercase()).append('\n')
@@ -5125,7 +5226,7 @@ jobs:
                                       append("Scan : ").append(pfsScanLimit).append(" octets maximum")
                                   }
                               } else if (ufs2Signature) {
-                                  val sb = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0x10000L, 0x560)
+                                  val sb = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, 0x10000L, 0x560)
                                   append("FORMAT FFPKG / UFS2\n")
                                   if (sb == null || sb.size < 0x560) append("Superblock UFS2 incomplet à 0x10000.")
                                   else {
@@ -5197,7 +5298,7 @@ jobs:
                                   }
                                   if (cntCanRead) {
                                       append("\nEN-TÊTE CNT EMBARQUÉ (0x5A0 octets)")
-                                      val cnt = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, cntOffset.toLong(), 0x5A0)
+                                      val cnt = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, cntOffset.toLong(), 0x5A0)
                                       if (cnt == null || cnt.size < 0x5A0) {
                                           append("\nLecture CNT impossible, incomplète ou hors limites.")
                                       } else {
@@ -5245,7 +5346,7 @@ jobs:
                                               if (count >= 1L && count <= 0x10000L && tableOffset >= 0x5A0L &&
                                                   tableLength <= 4L * 1024 * 1024 && tableAbsolute >= 0L && tableEnd >= tableAbsolute &&
                                                   sourceLength > 0L && tableEnd <= sourceLength) {
-                                                  val table = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                                  val table = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext,
                                                       tableAbsolute, tableLength.toInt())
                                                   if (table != null && table.size.toLong() == tableLength) {
                                                       data class CntEntryRow(val id: Long, val nameOffset: Long, val flags1: Long, val flags2: Long, val dataOffset: Long, val dataSize: Long)
@@ -5264,7 +5365,7 @@ jobs:
                                                       val names = if (namesEntry != null && namesEntry.dataSize >= 1L &&
                                                           namesEntry.dataSize <= 4L * 1024 * 1024 && namesAbsolute >= 0L &&
                                                           namesEnd >= namesAbsolute && namesEnd <= sourceLength) {
-                                                          DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                                          DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext,
                                                               namesAbsolute, namesEntry.dataSize.toInt())
                                                       } else null
                                                       val knownPs5Names = mapOf(
@@ -5336,7 +5437,7 @@ jobs:
                                                           append("\nContrôle PFS → CNT : ").append(if (fihPfsEnd >= 0L && fihPfsEnd == cntBase) "continuité correcte" else "écart ou offsets invalides")
                                                           append("\nContrôle CNT → SI : ").append(if (cntSegmentEnd >= cntBase && cntSegmentEnd <= packageSourceLength) "segment SI dans le fichier" else "limites invalides")
                                                           if (cntSegmentEnd >= 0L && cntSegmentEnd <= packageSourceLength - 4L) {
-                                                              val siMagic = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, cntSegmentEnd, 4)
+                                                              val siMagic = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, cntSegmentEnd, 4)
                                                               append("\nSignature SI : ").append(siMagic?.toString(Charsets.US_ASCII) ?: "lecture impossible")
                                                               append(if (siMagic?.contentEquals(byteArrayOf(0x50, 0x4B, 0x03, 0x04)) == true) " • ZIP local header reconnu" else " • signature ZIP non reconnue")
                                                           } else {
@@ -5359,7 +5460,7 @@ jobs:
                                       }
                                   } else append("\n\nOffset CNT invalide : lecture refusée.")
                               } else if (magic == "\u007fCNT") {
-                                  val ps4Header = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 0x5A0)
+                                  val ps4Header = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, 0L, 0x5A0)
                                   if (ps4Header == null || ps4Header.size < 0x5A0) {
                                       append("FORMAT PS4 CNT\nLecture de l'en-tête étendu impossible ou incomplète.")
                                   } else {
@@ -5436,7 +5537,7 @@ jobs:
                                       val tableLength = count * 0x20L
                                       if (count >= 1L && count <= 0x10000L && tableOffset >= 0x5A0L &&
                                           tableLength <= 4L * 1024 * 1024 && tableOffset + tableLength <= Long.MAX_VALUE) {
-                                          val table = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                          val table = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext,
                                               tableOffset, tableLength.toInt())
                                           if (table != null && table.size.toLong() == tableLength) {
                                               data class Ps4EntryRow(val id: Long, val nameOffset: Long, val flags1: Long, val flags2: Long, val dataOffset: Long, val dataSize: Long)
@@ -5449,7 +5550,7 @@ jobs:
                                               val namesEntry = rows.firstOrNull { it.id == 0x200L }
                                               val names = if (namesEntry != null && namesEntry.dataSize in 1..(4L * 1024 * 1024) &&
                                                   namesEntry.dataOffset <= Long.MAX_VALUE) {
-                                                  DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                                  DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext,
                                                       namesEntry.dataOffset, namesEntry.dataSize.toInt())
                                               } else null
                                               val knownNames = mapOf(
@@ -5632,13 +5733,13 @@ jobs:
                       val empty=TextView(this).apply { text=if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."; textSize=12f; setTextColor(themeColors().fourth); setPadding(dp(8),dp(14),dp(8),dp(14)) }
                       tree.addView(empty); return
                   }
-                  rows.forEach { (entry,depth) ->
+                  rows.forEachIndexed { rowIndex, (entry,depth) ->
                       val isDir=entry.directory
                       val row=LinearLayout(this).apply {
                           orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                           setPadding(dp(8)+dp(depth*13),dp(8),dp(8),dp(8))
                           val p=themeColors()
-                          background=GradientDrawable().apply { setColor(if(isDir) Color.argb(75, Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(34,255,255,255)); cornerRadius=dp(5).toFloat() }
+                          background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(if(isDir) Color.argb(105,Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(48,Color.red(p.third),Color.green(p.third),Color.blue(p.third)),Color.argb(22,255,255,255))).apply { cornerRadius=dp(9).toFloat(); setStroke(dp(1),if(isDir) Color.argb(125,Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(45,255,255,255)) }
                       }
                       val selection=CheckBox(this).apply {
                           isChecked = selectedForBatch.containsKey(entry.path)
@@ -5652,7 +5753,7 @@ jobs:
                       val icon=TextView(this).apply { text=if(isDir) (if(entry.path in expanded) "▾ 📁" else "▸ 📁") else if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼" else "📄"; textSize=13f; setPadding(0,0,dp(8),0) }
                       val name=TextView(this).apply {
                           text=entry.path.substringAfterLast('/')+(if(isDir) "" else "  ·  "+humanSize(entry.size))
-                          textSize=11.5f; setTextColor(if(isDir) themeColors().second else Color.WHITE)
+                          textSize=12f; setTextColor(if(isDir) themeColors().second else themeColors().third)
                           typeface=if(isDir) Typeface.DEFAULT_BOLD else Typeface.MONOSPACE
                           maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
                       }
@@ -5664,85 +5765,123 @@ jobs:
                           else if(!isDir) showFileActions(entry)
                       }
                       row.setOnTouchListener { v,event -> if(event.action==MotionEvent.ACTION_DOWN) v.animate().scaleX(.99f).scaleY(.99f).setDuration(55).start() else if(event.action==MotionEvent.ACTION_UP || event.action==MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(75).start(); false }
-                      tree.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(4) })
+                      row.alpha=0f
+                      row.translationY=dp(5).toFloat()
+                      tree.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(5) })
+                      row.animate().alpha(1f).translationY(0f).setStartDelay((rowIndex.coerceAtMost(12)*18L)).setDuration(190L).start()
                   }
               }
           
               private fun showFileActions(entry:TreeEntry) {
-                  val actions=mutableListOf("👁  Aperçu du fichier","ⓘ  Informations du fichier","📤  Extraire uniquement ce fichier")
-                  val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-                  val directMode=when(extension) {
+                  // Un fichier sélectionné propose uniquement les deux opérations demandées.
+                  showStyledChoices(
+                      entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),
+                      listOf("🗑  SUPPRIMER","♻  REMPLACER")
+                  ) { choice ->
+                      when(choice) {
+                          0 -> deleteSelectedTreeFile(entry)
+                          1 -> replaceSelectedTreeFile(entry)
+                      }
+                  }
+              }
+          
+              private fun replaceSelectedTreeFile(entry:TreeEntry) {
+                  val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
                       "pkg","fpkg" -> "pkg"
                       "ffpkg" -> "ffpkg"
                       "exfat" -> "exfat"
                       "ffpfs" -> "ffpfs"
                       else -> null
                   }
-                  if(directMode!=null) actions.add("🛠  Modifier directement cette entrée")
-                  showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),actions) { which ->
-                      when(which) {
-                          0 -> previewFile(entry.rawPath,entry.size)
-                          1 -> showFileInformation(entry)
-                          2 -> requestSingleFileExport(entry)
-                          3 -> if(directMode!=null) showDirectEntryActions(entry,directMode)
-                      }
+                  if(mode==null) {
+                      showStyledText("REMPLACEMENT","Ce format ne permet pas le remplacement direct depuis l'arborescence.",false)
+                      return
                   }
-              }
-          
-              private fun showDirectEntryActions(entry:TreeEntry,mode:String) {
+                  val source=selectedUri ?: return
                   if(mode=="exfat") {
-                      val source=selectedUri ?: return
                       val partition=detectExfatPartition(source,selectedExtension)
                       if(partition==null) {
-                          showStyledText("ÉDITEUR exFAT","Aucun volume exFAT valide n'a été détecté dans la source sélectionnée.",false)
+                          showStyledText("REMPLACEMENT","Aucun volume exFAT valide n'a été détecté.",false)
                           return
                       }
                       selectedExfatPartitionOffset=partition.first
                       selectedExfatPartitionLength=partition.second
                   }
-                  val actions=listOf("REMPLACER CETTE ENTRÉE","SUPPRIMER CETTE ENTRÉE")
-                  showStyledChoices("ÉDITION DIRECTE • "+entry.path,actions) { choice ->
-                      if(choice==0) {
-                          pickDirectReplacement(mode,entry.rawPath)
-                      } else {
-                          val warning=when(mode) {
-                              "pkg" -> "La table du PKG sera modifiée sur place. Les données deviennent orphelines ; signature et empreintes invalidées."
-                              "ffpkg" -> "Le dirent UFS2 sera retiré. L'inode et ses blocs ne seront pas récupérés."
-                              "exfat" -> "L'entrée sera désactivée et les clusters du fichier libérés dans la FAT et le bitmap. Le volume est marqué VolumeDirty pendant l'opération ; les boot regions et PercentInUse sont mis à jour."
-                              "ffpfs" -> "Le record PFS sera compacté. L'inode et ses blocs ne seront pas récupérés ; CRC/manifestes non recalculés."
-                              else -> "Cette opération modifie directement la source sélectionnée."
-                          }
-                          showStyledChoices("CONFIRMER LA SUPPRESSION DIRECTE",listOf("ANNULER",warning,"CONFIRMER")) { selected ->
-                              if(selected==2) {
-                                  val source=selectedUri
-                                  if(source==null) {
-                                      showStyledText("SUPPRESSION DIRECTE","La source n'est plus sélectionnée.",false)
-                                  } else {
-                                      runDirectEditorTask("SUPPRESSION DIRECTE") {
-                                          when(mode) {
-                                              "pkg" -> {
-                                                  val result=PkgInPlaceEditor(this,source).deleteEntryByName(entry.rawPath,true)
-                                                  "Entrée "+entry.rawPath+" retirée de la table du PKG d'origine. Nouvelle table : "+result.newEntryCount+" entrées. Signature et empreintes invalidées."
-                                              }
-                                              "ffpkg" -> {
-                                                  val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
-                                                  "Entrée "+entry.rawPath+" retirée du répertoire UFS2. Inode "+result.targetInode+" ; compteur de liens décrémenté. Inode et blocs non libérés."
-                                              }
-                                              "exfat" -> {
-                                                  val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(entry.rawPath)
-                                                  "Entrée "+entry.rawPath+" supprimée directement. "+result.entrySetBytes+" octets d’entry-set traités ; clusters libérés : "+result.clustersReclaimed+". Le bitmap, la FAT et PercentInUse ont été actualisés."
-                                              }
-                                              "ffpfs" -> {
-                                                  val result=PfsInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
-                                                  "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+" ; liens restants "+result.linkCountAfter+". Inode et blocs non libérés."
-                                              }
-                                              else -> throw IOException("Format non pris en charge pour cette opération")
-                                          }
-                                      }
-                                  }
+                  pickDirectReplacement(mode,entry.rawPath)
+              }
+          
+              private fun deleteSelectedTreeFile(entry:TreeEntry) {
+                  val source=selectedUri ?: return
+                  val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
+                      "pkg","fpkg" -> "pkg"
+                      "ffpkg" -> "ffpkg"
+                      "exfat" -> "exfat"
+                      "ffpfs" -> "ffpfs"
+                      else -> null
+                  }
+                  if(mode==null) {
+                      showStyledText("SUPPRESSION","Ce format ne permet pas cette opération depuis l'arborescence.",false)
+                      return
+                  }
+                  if(mode=="exfat") {
+                      val partition=detectExfatPartition(source,selectedExtension)
+                      if(partition==null) {
+                          showStyledText("SUPPRESSION","Aucun volume exFAT valide n'a été détecté.",false)
+                          return
+                      }
+                      selectedExfatPartitionOffset=partition.first
+                      selectedExfatPartitionLength=partition.second
+                  }
+                  showStyledChoices("SUPPRIMER « "+entry.path+" » ?",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { choice ->
+                      if(choice==1) runDirectEditorTask("SUPPRESSION") {
+                          when(mode) {
+                              "pkg" -> {
+                                  val result=PkgInPlaceEditor(this,source).deleteEntryByName(entry.rawPath,true,entry.size)
+                                  "Entrée "+entry.rawPath+" retirée de la table du PKG. "+result.newEntryCount+" entrées restantes."
                               }
+                              "ffpkg" -> {
+                                  val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
+                                  "Entrée "+entry.rawPath+" retirée du répertoire UFS2. Inode "+result.targetInode+"."
+                              }
+                              "exfat" -> {
+                                  val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(entry.rawPath)
+                                  "Fichier supprimé : "+entry.rawPath+" ; clusters libérés : "+result.clustersReclaimed+"."
+                              }
+                              "ffpfs" -> {
+                                  val result=PfsInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
+                                  "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+"."
+                              }
+                              else -> throw IOException("Format non pris en charge")
                           }
                       }
+                  }
+              }
+          
+              private fun showAddFile() {
+                  val source=selectedUri ?: run {
+                      showStyledText("AJOUTER UN FICHIER","Sélectionne d'abord un PKG ou un volume pris en charge.",false)
+                      return
+                  }
+                  val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
+                      "pkg","fpkg" -> "pkg_add"
+                      "exfat" -> "exfat_add"
+                      else -> null
+                  }
+                  if(mode==null) {
+                      showStyledText("AJOUTER UN FICHIER","L'ajout depuis l'arborescence est actuellement disponible pour PKG et exFAT. Le format sélectionné ne dispose pas encore d'un moteur d'ajout compatible.",false)
+                      return
+                  }
+                  if(mode=="exfat_add") {
+                      val partition=detectExfatPartition(source,selectedExtension)
+                      if(partition==null) {
+                          showStyledText("AJOUTER UN FICHIER","Aucun volume exFAT valide n'a été détecté.",false)
+                          return
+                      }
+                      selectedExfatPartitionOffset=partition.first
+                      selectedExfatPartitionLength=partition.second
+                  }
+                  promptDirectPath("EMPLACEMENT ET NOM DU NOUVEAU FICHIER") { path ->
+                      pickDirectReplacement(mode,path)
                   }
               }
           
@@ -6918,7 +7057,7 @@ jobs:
                       orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=path.substringAfterLast('/')+" • TEXTE"; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(10)) })
+                      addView(TextView(this@PkgInspectorHost).apply { text=path.substringAfterLast('/')+" • TEXTE"; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(10)) })
                   }
                   val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=11f; setPadding(dp(4),0,dp(4),dp(8)) }
                   val content=TextView(this).apply { setTextColor(Color.WHITE); textSize=12f; typeface=Typeface.MONOSPACE; setPadding(dp(8),dp(8),dp(8),dp(8)); setTextIsSelectable(true) }
@@ -6935,7 +7074,7 @@ jobs:
                   actions.addView(hubButton("📋 COPIER","primary",false) {
                       val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                       cb.setPrimaryClip(android.content.ClipData.newPlainText(path,content.text.toString()))
-                      Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Page copiée."),Toast.LENGTH_SHORT).show()
+                      Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Page copiée."),Toast.LENGTH_SHORT).show()
                   },LinearLayout.LayoutParams(0,dp(40),1f))
                   actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
                   root.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
@@ -6979,7 +7118,7 @@ jobs:
                       orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=path.substringAfterLast('/')+" • HEX"; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(10)) })
+                      addView(TextView(this@PkgInspectorHost).apply { text=path.substringAfterLast('/')+" • HEX"; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(10)) })
                   }
                   val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=11f; setPadding(dp(4),0,dp(4),dp(8)) }
                   val content=TextView(this).apply { setTextColor(Color.rgb(220,230,242)); textSize=10.5f; typeface=Typeface.MONOSPACE; setPadding(dp(8),dp(8),dp(8),dp(8)); setBackgroundColor(Color.rgb(15,23,42)); setTextIsSelectable(true) }
@@ -6996,7 +7135,7 @@ jobs:
                   actions.addView(hubButton("📋 COPIER","primary",false) {
                       val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                       cb.setPrimaryClip(android.content.ClipData.newPlainText(path,content.text.toString()))
-                      Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Page hex copiée."),Toast.LENGTH_SHORT).show()
+                      Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Page hex copiée."),Toast.LENGTH_SHORT).show()
                   },LinearLayout.LayoutParams(0,dp(40),1f))
                   actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
                   root.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
@@ -7103,7 +7242,7 @@ jobs:
                       orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+                      addView(TextView(this@PkgInspectorHost).apply { text=localizedInspectorText(title); textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
                   }
                   panel.addView(scroll,LinearLayout.LayoutParams(-1,dp(340)))
                   if(truncated) panel.addView(TextView(this).apply { text=localizedInspectorText("Aperçu limité à 1 Mio."); setTextColor(Color.YELLOW); textSize=11f })
@@ -7111,7 +7250,7 @@ jobs:
                   actions.addView(hubButton("📋 COPIER JSON","primary",false) {
                       val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                       cb.setPrimaryClip(android.content.ClipData.newPlainText(title,json))
-                      Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("JSON copié."),Toast.LENGTH_SHORT).show()
+                      Toast.makeText(this@PkgInspectorHost,localizedInspectorText("JSON copié."),Toast.LENGTH_SHORT).show()
                   },LinearLayout.LayoutParams(0,dp(40),1f))
                   actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
                   panel.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
@@ -7199,7 +7338,7 @@ jobs:
                       orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+                      addView(TextView(this@PkgInspectorHost).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
                   }
                   val text=TextView(this).apply { this.text=shownContent; textSize=11.5f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setTextIsSelectable(true); setPadding(dp(10),dp(10),dp(10),dp(10)) }
                   panel.addView(ScrollView(this).apply { addView(text); isFillViewport=false },LinearLayout.LayoutParams(-1,dp(340)))
@@ -7207,7 +7346,7 @@ jobs:
                   if(copy) buttons.addView(hubButton("📋 COPIER","primary",false) {
                       val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                       cb.setPrimaryClip(android.content.ClipData.newPlainText(shownTitle,shownContent))
-                      Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Informations copiées."),Toast.LENGTH_SHORT).show()
+                      Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Informations copiées."),Toast.LENGTH_SHORT).show()
                   },LinearLayout.LayoutParams(0,dp(42),1f))
                   buttons.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
                   panel.addView(buttons,LinearLayout.LayoutParams(-1,dp(48)))
@@ -7224,7 +7363,7 @@ jobs:
                       orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+                      addView(TextView(this@PkgInspectorHost).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
                   }
                   val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                   val scroll=ScrollView(this).apply { addView(list) }
@@ -7244,9 +7383,9 @@ jobs:
                       orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(20),dp(18),dp(20),dp(18))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD })
-                      addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(message); textSize=12f; setTextColor(p.fourth); setPadding(0,dp(8),0,dp(10)) })
-                      addView(android.widget.ProgressBar(this@PkgInspectorActivity).apply { isIndeterminate=true })
+                      addView(TextView(this@PkgInspectorHost).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD })
+                      addView(TextView(this@PkgInspectorHost).apply { text=localizedInspectorText(message); textSize=12f; setTextColor(p.fourth); setPadding(0,dp(8),0,dp(10)) })
+                      addView(android.widget.ProgressBar(this@PkgInspectorHost).apply { isIndeterminate=true })
                   }
                   dialog.setContentView(panel); dialog.setCancelable(false); dialog.show()
                   dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -7260,7 +7399,7 @@ jobs:
                       orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
                       val p=themeColors()
                       background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-                      addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+                      addView(TextView(this@PkgInspectorHost).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
                   }
                   val image=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER }
                   panel.addView(ScrollView(this).apply { addView(image) },LinearLayout.LayoutParams(-1,dp(340)))
@@ -7272,7 +7411,7 @@ jobs:
           
               private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
               private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
-              override fun onDestroy() { inspectorResumed=false; stopInspectorBusAnimation(); coverGlowAnimator?.cancel(); runCatching { universeVideo?.stopPlayback() }; universeVideo=null; runCatching { universeMusicPlayer?.stop() }; runCatching { universeMusicPlayer?.release() }; universeMusicPlayer=null; inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
+              override fun onDestroy() { inspectorScreenVisible=false; inspectorResumed=false; stopInspectorBusAnimation(); coverGlowAnimator?.cancel(); runCatching { universeVideo?.stopPlayback() }; universeVideo=null; runCatching { universeMusicPlayer?.stop() }; runCatching { universeMusicPlayer?.release() }; universeMusicPlayer=null; inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
           }
           EOF
 

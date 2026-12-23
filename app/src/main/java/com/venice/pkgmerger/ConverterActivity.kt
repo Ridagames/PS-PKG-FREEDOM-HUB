@@ -99,6 +99,12 @@ open class ConverterActivity : Activity() {
     private lateinit var menuButton: View
     private val cards = ArrayList<LinearLayout>()
 
+    /** Affiche chaque outil dans le conteneur commun de MainActivity. */
+    protected fun displayHubScreen(view: View) {
+        val host = this as? MainActivity
+        if (host != null) host.displayHubScreen(view) else setContentView(view)
+    }
+
     protected fun showConverterScreen() {
         if (busy) return
         cleanupStaleConverterFiles()
@@ -466,7 +472,7 @@ open class ConverterActivity : Activity() {
             setTextColor(theme.dim)
             setPadding(dp(2), dp(12), dp(2), dp(8))
         })
-        setContentView(rootFrame)
+        displayHubScreen(rootFrame)
     }
 
 
@@ -505,7 +511,7 @@ open class ConverterActivity : Activity() {
             startCoverGlow()
         } ?: run { sourceCoverFrame.visibility = View.GONE }
         updateSourceDetails()
-        setContentView(rootFrame)
+        displayHubScreen(rootFrame)
         scheduleUniverseBus()
     }
 
@@ -613,7 +619,7 @@ open class ConverterActivity : Activity() {
 
         bus.setOnClickListener {
             val vibrator = getSystemService(android.content.Context.VIBRATOR_SERVICE) as? Vibrator
-            vibrator?.vibrate(VibrationEffect.createOneShot(100, VibrationEffect.DEFAULT_AMPLITUDE))
+            runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(100, VibrationEffect.DEFAULT_AMPLITUDE)) }
             bus.animate().scaleX(if (goRight) 1.4f else -1.4f).scaleY(1.4f).setDuration(80).withEndAction {
                 bus.animate().scaleX(if (goRight) 1.25f else -1.25f).scaleY(1.25f).setDuration(80).start()
             }.start()

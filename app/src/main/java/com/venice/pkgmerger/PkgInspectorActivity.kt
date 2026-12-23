@@ -152,6 +152,8 @@ open class PkgInspectorHost : ConverterActivity() {
         (this as? MainActivity)?.setThemeVideoPositionFromConverter(universeVideoPositionMs)
         (this as? MainActivity)?.setThemeMusicPositionFromConverter(universeMusicPositionMs)
         inspectorBusHandler.removeCallbacksAndMessages(null)
+        coverGlowAnimator?.cancel()
+        coverGlowAnimator = null
         runCatching { universeVideo?.pause() }
         runCatching { universeMusicPlayer?.pause() }
         stopInspectorBusAnimation()
@@ -191,6 +193,7 @@ open class PkgInspectorHost : ConverterActivity() {
         if (canReuse) {
             showToolView(rootFrame)
             resumeInspectorUniverseMedia()
+            if (::coverFrame.isInitialized && coverFrame.visibility == View.VISIBLE) startCoverGlow()
             return
         }
         val cfg=themeColors()

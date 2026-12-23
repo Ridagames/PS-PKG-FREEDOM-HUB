@@ -115,6 +115,16 @@ class PkgInspectorActivity : Activity() {
     private var directDumpPath:String?=null
     private var directDumpMode:String?=null
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private data class InspectorDialogTheme(
+        val bg:Int,val card:Int,val border:String,val primaryText:Int,val secondaryText:Int,val dim:Int,
+        val btnDir:Pair<String,String>,val btnGo:Pair<String,String>,val btnCancel:Pair<String,String>
+    )
+    private fun inspectorDialogTheme():InspectorDialogTheme = when(currentTheme) {
+        "FORTNITE" -> InspectorDialogTheme(Color.parseColor("#0C0826"),Color.parseColor("#85162447"),"#00D9FF",Color.parseColor("#FFE600"),Color.parseColor("#00D9FF"),Color.parseColor("#9DB2F5"),Pair("#1E2D6E","#00D9FF"),Pair("#198038","#00FF66"),Pair("#801935","#FF0055"))
+        "GOW" -> InspectorDialogTheme(Color.parseColor("#120A0A"),Color.parseColor("#80241212"),"#FF4500",Color.parseColor("#FFD700"),Color.parseColor("#FF4500"),Color.parseColor("#B8860B"),Pair("#3D1414","#FF4500"),Pair("#1C3D14","#32CD32"),Pair("#5E0F0F","#FF0000"))
+        else -> InspectorDialogTheme(Color.parseColor("#0F172A"),Color.parseColor("#1E293B"),"#334155",Color.WHITE,Color.parseColor("#38BDF8"),Color.parseColor("#94A3B8"),Pair("#0369A1","#38BDF8"),Pair("#16A34A","#22C55E"),Pair("#DC2626","#EF4444"))
+    }
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -872,13 +882,13 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showInspectorUpdateDialog(newVersion:String) {
-        val p=themeColors()
+        val cfg=inspectorDialogTheme()
         val view=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(16),dp(16),dp(16))
-            background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+            background=GradientDrawable().apply { setColor(cfg.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(cfg.border)) }
         }
         view.addView(TextView(this).apply {
-            text="🎉 Mise à jour disponible (v$newVersion) !"; textSize=14f; setTextColor(p.third)
+            text="🎉 Mise à jour disponible (v$newVersion) !"; textSize=14f; setTextColor(cfg.primaryText)
             setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(8))
         })
         view.addView(TextView(this).apply {
@@ -950,40 +960,40 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showInspectorBugReportDialog() {
-        val p=themeColors()
+        val cfg=inspectorDialogTheme()
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(18),dp(16),dp(18),dp(14))
             background=GradientDrawable().apply {
-                setColor(p.card)
+                setColor(cfg.card)
                 cornerRadius=dp(12).toFloat()
-                setStroke(dp(2),Color.parseColor(p.border))
+                setStroke(dp(2),Color.parseColor(cfg.border))
             }
         }
         val title=TextView(this).apply {
             text="🐞  "+menuText("SIGNALER UN BUG","REPORT A BUG","INFORMAR DE UN ERROR","REPORTAR UM ERRO","FEHLER MELDEN")
-            textSize=15f; setTextColor(p.third); setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(12))
+            textSize=15f; setTextColor(cfg.primaryText); setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(12))
         }
         panel.addView(title)
         val descriptionLabel=TextView(this).apply {
             text=menuText("DESCRIPTION DU PROBLÈME","PROBLEM DESCRIPTION","DESCRIPCIÓN DEL PROBLEMA","DESCRIÇÃO DO PROBLEMA","PROBLEMBESCHREIBUNG")
-            textSize=11f; setTextColor(p.second); setTypeface(Typeface.MONOSPACE,Typeface.BOLD); setPadding(0,0,0,dp(6))
+            textSize=11f; setTextColor(cfg.secondaryText); setTypeface(Typeface.MONOSPACE,Typeface.BOLD); setPadding(0,0,0,dp(6))
         }
         panel.addView(descriptionLabel)
         val description=EditText(this).apply {
             hint=menuText("Décris le problème rencontré…","Describe the problem…","Describe el problema…","Descreva o problema…","Beschreibe das Problem…")
             minLines=4; maxLines=6; gravity=Gravity.TOP or Gravity.START; textSize=13f
-            setTextColor(Color.WHITE); setHintTextColor(p.fourth); setPadding(dp(12),dp(10),dp(12),dp(10))
-            background=GradientDrawable().apply { setColor(p.first); cornerRadius=dp(7).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
+            setTextColor(Color.WHITE); setHintTextColor(cfg.dim); setPadding(dp(12),dp(10),dp(12),dp(10))
+            background=GradientDrawable().apply { setColor(cfg.bg); cornerRadius=dp(7).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
         }
         panel.addView(description,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(12) })
-        fun actionButton(label:String,color:String,action:()->Unit):Button = Button(this).apply {
+        fun actionButton(label:String,colors:Pair<String,String>,action:()->Unit):Button = Button(this).apply {
             text=label; isAllCaps=false; textSize=12f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE)
             background=GradientDrawable().apply { setColor(Color.parseColor(color)); cornerRadius=dp(7).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
             setPadding(dp(10),dp(8),dp(10),dp(8)); setOnClickListener { action() }
         }
         inspectorBugScreenshotUri=null
-        val screenshotButton=actionButton(menuText("📎 Joindre une capture","📎 Attach a screenshot","📎 Adjuntar captura","📎 Anexar captura","📎 Screenshot anhängen"),p.primary) {
+        val screenshotButton=actionButton(menuText("📎 Joindre une capture","📎 Attach a screenshot","📎 Adjuntar captura","📎 Anexar captura","📎 Screenshot anhängen"),cfg.btnDir) {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE); type="image/*"
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -997,7 +1007,7 @@ class PkgInspectorActivity : Activity() {
         panel.addView(inspectorBugScreenshotLabel)
         val dialog=android.app.AlertDialog.Builder(this).setView(panel).create()
         lateinit var send:Button
-        send=actionButton(menuText("Envoyer","Send","Enviar","Enviar","Senden"),p.secondary) {
+        send=actionButton(menuText("Envoyer","Send","Enviar","Enviar","Senden"),cfg.btnGo) {
             val report=description.text.toString().trim()
             if(report.isBlank()) {
                 description.error=menuText("Décris le problème","Describe the problem","Describe el problema","Descreva o problema","Beschreibe das Problem")
@@ -1007,7 +1017,7 @@ class PkgInspectorActivity : Activity() {
             sendInspectorBugReport(report,inspectorBugScreenshotUri,send,dialog)
         }
         panel.addView(send,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(6) })
-        val cancel=actionButton(menuText("Annuler","Cancel","Cancelar","Cancelar","Abbrechen"),p.press) { dialog.dismiss() }
+        val cancel=actionButton(menuText("Annuler","Cancel","Cancelar","Cancelar","Abbrechen"),cfg.btnCancel) { dialog.dismiss() }
         panel.addView(cancel,LinearLayout.LayoutParams(-1,dp(44)))
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()
@@ -1137,7 +1147,7 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showInspectorRestartPrompt() {
-        val p=themeColors()
+        val cfg=inspectorDialogTheme()
         val restartMsg=when(currentLang) {
             "en"->"Please restart the application to apply changes."
             "es"->"Reinicia la aplicación para aplicar los cambios."
@@ -1149,11 +1159,11 @@ class PkgInspectorActivity : Activity() {
         val cancelBtn=when(currentLang) {"en"->"Later";"es"->"Más tarde";"pt"->"Mais tarde";"de"->"Später";else->"Plus tard"}
         val dialogView=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(16),dp(16),dp(16))
-            background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+            background=GradientDrawable().apply { setColor(cfg.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(cfg.border)) }
         }
         dialogView.addView(TextView(this).apply {
             text="🌐 "+menuText("OPTIONS & MENU","OPTIONS & MENU","OPCIONES Y MENÚ","OPÇÕES E MENU","OPTIONEN & MENÜ")
-            textSize=14f; setTextColor(p.third); setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(8))
+            textSize=14f; setTextColor(cfg.primaryText); setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(8))
         })
         dialogView.addView(TextView(this).apply { text=restartMsg; textSize=12f; setTextColor(Color.WHITE); setPadding(0,0,0,dp(12)) })
         val buttons=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.END }

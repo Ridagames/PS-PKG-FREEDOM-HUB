@@ -2178,10 +2178,41 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showFileActions(entry:TreeEntry) {
-        // Au toucher d'un fichier, l'unique action proposée est sa suppression.
-        showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),listOf("🗑  SUPPRIMER")) {
-            deleteSelectedTreeFile(entry)
+        // Un fichier sélectionné propose uniquement les deux opérations demandées.
+        showStyledChoices(
+            entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),
+            listOf("🗑  SUPPRIMER","♻  REMPLACER")
+        ) { choice ->
+            when(choice) {
+                0 -> deleteSelectedTreeFile(entry)
+                1 -> replaceSelectedTreeFile(entry)
+            }
         }
+    }
+
+    private fun replaceSelectedTreeFile(entry:TreeEntry) {
+        val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
+            "pkg","fpkg" -> "pkg"
+            "ffpkg" -> "ffpkg"
+            "exfat" -> "exfat"
+            "ffpfs" -> "ffpfs"
+            else -> null
+        }
+        if(mode==null) {
+            showStyledText("REMPLACEMENT","Ce format ne permet pas le remplacement direct depuis l'arborescence.",false)
+            return
+        }
+        val source=selectedUri ?: return
+        if(mode=="exfat") {
+            val partition=detectExfatPartition(source,selectedExtension)
+            if(partition==null) {
+                showStyledText("REMPLACEMENT","Aucun volume exFAT valide n'a été détecté.",false)
+                return
+            }
+            selectedExfatPartitionOffset=partition.first
+            selectedExfatPartitionLength=partition.second
+        }
+        pickDirectReplacement(mode,entry.rawPath)
     }
 
     private fun deleteSelectedTreeFile(entry:TreeEntry) {

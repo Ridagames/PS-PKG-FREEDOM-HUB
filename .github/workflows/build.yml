@@ -3756,11 +3756,23 @@ jobs:
                   inspectorReturnToConverter = isConverterScreenVisible()
                   if (inspectorReturnToConverter) hideConverterScreen()
                   onInspectorScreenOpening()
-                  inspectorScreenVisible = true
                   val prefs=getSharedPreferences("pkg_prefs", MODE_PRIVATE)
                   val savedTheme=prefs.getString("theme","CLASSIC") ?: "CLASSIC"
-                  currentTheme=if(BuildConfig.FLAVOR=="lite" || savedTheme !in setOf("CLASSIC","FORTNITE","GOW")) "CLASSIC" else savedTheme
-                  currentLang=prefs.getString("lang","fr") ?: "fr"
+                  val nextTheme=if(BuildConfig.FLAVOR=="lite" || savedTheme !in setOf("CLASSIC","FORTNITE","GOW")) "CLASSIC" else savedTheme
+                  val nextLang=prefs.getString("lang","fr") ?: "fr"
+                  val canReuse=::rootFrame.isInitialized && currentTheme==nextTheme && currentLang==nextLang
+                  currentTheme=nextTheme
+                  currentLang=nextLang
+                  inspectorScreenVisible=true
+                  inspectorResumed=true
+                  val palette=themeColors()
+                  window.statusBarColor=palette.first
+                  window.navigationBarColor=palette.first
+                  if (canReuse) {
+                      setContentView(rootFrame)
+                      resumeInspectorUniverseMedia()
+                      return
+                  }
                   val cfg=themeColors()
                   window.statusBarColor=cfg.first
                   window.navigationBarColor=cfg.first
@@ -3903,6 +3915,8 @@ jobs:
                   styleTree()
                   translateInspectorViewTree(rootPanel)
                   setupInspectorUniverseMedia()
+                  inspectorResumed=true
+                  resumeInspectorUniverseMedia()
               }
           
               private fun translateInspectorViewTree(view:View) {
@@ -4490,7 +4504,13 @@ jobs:
                           about=menuText("ℹ️ À propos","ℹ️ About","ℹ️ Acerca de","ℹ️ Sobre","ℹ️ Über")
                       ),
                       includeUniverse=includeUniverse,
-                      onMode={ closePkgInspectorScreen() },
+                      onMode={
+                          val prefs=getSharedPreferences("pkg_prefs",MODE_PRIVATE)
+                          val mode=if(prefs.getString("app_mode","MERGE")=="SPLIT") "MERGE" else "SPLIT"
+                          prefs.edit().putString("app_mode",mode).apply()
+                          inspectorReturnToConverter=false
+                          closePkgInspectorScreen()
+                      },
                       onConverter={ inspectorReturnToConverter=false; hidePkgInspectorForScreenSwitch(); showConverterScreen() },
                       onInspector={ Toast.makeText(this,menuText("Vous êtes déjà dans Pkg Inspector.","You are already in Pkg Inspector.","Ya estás en Pkg Inspector.","Você já está no Pkg Inspector.","Du bist bereits im Pkg Inspector."),Toast.LENGTH_SHORT).show() },
                       onUniverse={ if(includeUniverse) chooseInspectorTheme() },

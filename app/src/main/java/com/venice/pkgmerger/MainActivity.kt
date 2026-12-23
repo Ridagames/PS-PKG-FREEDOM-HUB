@@ -1418,9 +1418,13 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     internal fun returnFromConverterScreen() {
         // Réinitialiser l'état du lecteur du convertisseur avant de restaurer l'écran principal.
         prefs.edit().putBoolean("converter_active", false).apply()
-        if (!::rootFrameLayout.isInitialized) return
+        if (!::rootFrameLayout.isInitialized) {
+            showMergerScreen()
+            applyTheme()
+            return
+        }
         currentLang = prefs.getString("lang", "fr") ?: "fr"
-        setContentView(rootFrameLayout)
+        displayHubScreen(rootFrameLayout)
         syncAppModeFromPreferences()
         // Appliquer le thème une seule fois : applyTheme() relance déjà le média de fond.
         syncThemeFromPreferences(rebuildUi = false)

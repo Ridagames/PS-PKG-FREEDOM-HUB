@@ -60,6 +60,7 @@ open class ConverterActivity : Activity() {
     private var sourceInspectionUri: Uri? = null
     private var sourceInspectionInfo: DumpForgeInfo? = null
     private var sourceInspectionLoadingUri: Uri? = null
+    private var sourceInspectionError: String? = null
     private var sourceIsDirectory = false
     private var destinationUri: Uri? = null
     private var sourceName = ""
@@ -1185,19 +1186,25 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
         if (sourceInspectionLoadingUri == uri) return
         sourceInspectionUri = uri
         sourceInspectionInfo = null
+        sourceInspectionError = null
         sourceInspectionLoadingUri = uri
         sourceInfoLabel.text = "► ANALYSE DU FICHIER…"
         worker.execute {
             val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            var inspectionError: String? = null
             val info = try {
                 if (isDirectory) DumpForgeInspector.inspectFolder(applicationContext, uri)
                 else if (extension in setOf("pkg", "exfat", "ffpkg", "ffpfs", "ffpfsc"))
                     DumpForgeInspector.inspectFile(applicationContext, uri, extension)
                 else null
-            } catch (_: Throwable) { null }
+            } catch (error: Exception) {
+                inspectionError = error.message ?: error.javaClass.simpleName
+                null
+            }
             runOnUiThread {
                 if (sourceUri == uri) {
                     sourceInspectionInfo = info
+                    sourceInspectionError = inspectionError
                     sourceInspectionLoadingUri = null
                     updateSourceDetails()
                 } else if (sourceInspectionLoadingUri == uri) {
@@ -1219,7 +1226,8 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
             return
         }
         if (sourceInspectionUri == selected && sourceInspectionLoadingUri != selected) {
-            sourceInfoLabel.text = "► MÉTADONNÉES INDISPONIBLES\n• " + sourceName
+            sourceInfoLabel.text = "► MÉTADONNÉES INDISPONIBLES\n• " + sourceName +
+                (sourceInspectionError?.takeIf { it.isNotBlank() }?.let { "\n• " + it } ?: "")
             return
         }
         val supported = sourceIsDirectory ||

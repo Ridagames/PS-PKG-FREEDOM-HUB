@@ -1,6 +1,9 @@
 name: Build Android APK (Lite & Full)
 
 'on':
+  push:
+    branches:
+      - fix/v2.2.0-unified-screen-and-audit
   workflow_dispatch:
     inputs:
       regenerate:

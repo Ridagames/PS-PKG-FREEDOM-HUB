@@ -459,7 +459,6 @@ jobs:
 
       - name: Générer le projet Android v2.2.0 (Lite & Full)
         env:
-          FORCE: '1'
           REGENERATE: ${{ inputs.regenerate }}
         run: |
           set -e
@@ -487,7 +486,7 @@ jobs:
           write() {
             f="$1"
             case "$f" in
-              app/src/main/AndroidManifest.xml|app/src/main/java/com/venice/pkgmerger/MainActivity.kt|app/src/main/java/com/venice/pkgmerger/PkgInspectorActivity.kt)
+              .gitignore|settings.gradle.kts|build.gradle.kts|gradle.properties|app/build.gradle.kts|app/src/main/AndroidManifest.xml|app/src/main/res/drawable/ic_app_logo.xml|app/src/main/java/com/venice/pkgmerger/MainActivity.kt|app/src/main/java/com/venice/pkgmerger/PkgInspectorActivity.kt)
                 if [ "$REGENERATE" != "true" ] && [ -f "$f" ]; then
                   echo "  conservé $f (source suivie dans le dépôt)"
                   cat >/dev/null

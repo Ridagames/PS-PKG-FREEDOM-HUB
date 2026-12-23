@@ -2241,7 +2241,7 @@ class PkgInspectorActivity : Activity() {
             if(choice==1) runDirectEditorTask("SUPPRESSION") {
                 when(mode) {
                     "pkg" -> {
-                        val result=PkgInPlaceEditor(this,source).deleteEntryByName(entry.rawPath,true)
+                        val result=PkgInPlaceEditor(this,source).deleteEntryByName(entry.rawPath,true,entry.size)
                         "Entrée "+entry.rawPath+" retirée de la table du PKG. "+result.newEntryCount+" entrées restantes."
                     }
                     "ffpkg" -> {

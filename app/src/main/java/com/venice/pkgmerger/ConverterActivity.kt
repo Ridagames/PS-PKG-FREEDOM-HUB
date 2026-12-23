@@ -741,7 +741,7 @@ open class ConverterActivity : Activity() {
                 hideConverterScreen()
             },
             onConverter = { toast(tr("already_converter")) },
-            onInspector = { startActivity(Intent(this, PkgInspectorActivity::class.java)) },
+            onInspector = { showPkgInspectorScreen() },
             onUniverse = { showConverterUniversePicker() },
             onLanguage = { showConverterLanguagePicker() },
             onUpdates = { onConverterCheckUpdates() },

@@ -491,7 +491,7 @@ jobs:
                 cat >/dev/null
                 return
                 ;;
-              .gitignore|settings.gradle.kts|build.gradle.kts|gradle.properties)
+              .gitignore|settings.gradle.kts|build.gradle.kts|gradle.properties|app/build.gradle.kts)
                 if [ "$REGENERATE" != "true" ] && [ -f "$f" ]; then
                   echo "  conservé $f (source suivie dans le dépôt)"
                   cat >/dev/null

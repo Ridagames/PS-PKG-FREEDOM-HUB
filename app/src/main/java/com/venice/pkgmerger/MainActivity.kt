@@ -2184,48 +2184,64 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     }
 
     private fun loadTree(tree: Uri) {
-        uris.clear()
-        names.clear()
-        sizes.clear()
-        pkgInfoCache.clear()
-        try {
-            val rootId = DocumentsContract.getTreeDocumentId(tree)
-            val pending = java.util.ArrayDeque<Pair<String, String>>()
-            val visited = HashSet<String>()
-            pending.addLast(rootId to "")
-            val columns = arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_SIZE,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
-            )
-            while (pending.isNotEmpty()) {
-                val (parentId, parentPath) = pending.removeFirst()
-                if (!visited.add(parentId)) continue
-                val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
-                contentResolver.query(children, columns, null, null, null)?.use { cursor ->
-                    while (cursor.moveToNext()) {
-                        val id = cursor.getString(0) ?: continue
-                        val name = cursor.getString(1)?.takeIf { it.isNotBlank() } ?: continue
-                        val mime = cursor.getString(3).orEmpty()
-                        val relativePath = if (parentPath.isBlank()) name else "$parentPath/$name"
-                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                            pending.addLast(id to relativePath)
-                        } else if (isPkgFile(name)) {
-                            val fileSize = if (cursor.isNull(2)) 0L else cursor.getLong(2).coerceAtLeast(0L)
-                            uris.add(DocumentsContract.buildDocumentUriUsingTree(tree, id))
-                            names.add(relativePath)
-                            sizes.add(fileSize)
+        val requestId = ++selectionRequestId
+        Thread {
+            val foundUris = ArrayList<Uri>()
+            val foundNames = ArrayList<String>()
+            val foundSizes = ArrayList<Long>()
+            var failure: String? = null
+            try {
+                val rootId = DocumentsContract.getTreeDocumentId(tree)
+                val pending = java.util.ArrayDeque<Pair<String, String>>()
+                val visited = HashSet<String>()
+                pending.addLast(rootId to "")
+                val columns = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                )
+                while (pending.isNotEmpty()) {
+                    if (Thread.currentThread().isInterrupted) throw InterruptedException("Parcours annulé")
+                    val (parentId, parentPath) = pending.removeFirst()
+                    if (!visited.add(parentId)) continue
+                    val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+                    contentResolver.query(children, columns, null, null, null)?.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            if (Thread.currentThread().isInterrupted) throw InterruptedException("Parcours annulé")
+                            val id = cursor.getString(0) ?: continue
+                            val name = cursor.getString(1)?.takeIf { it.isNotBlank() } ?: continue
+                            val mime = cursor.getString(3).orEmpty()
+                            val relativePath = if (parentPath.isBlank()) name else "$parentPath/$name"
+                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                pending.addLast(id to relativePath)
+                            } else if (isPkgFile(name)) {
+                                val fileSize = if (cursor.isNull(2)) 0L else cursor.getLong(2).coerceAtLeast(0L)
+                                foundUris.add(DocumentsContract.buildDocumentUriUsingTree(tree, id))
+                                foundNames.add(relativePath)
+                                foundSizes.add(fileSize)
+                            }
                         }
                     }
                 }
+            } catch (e: Exception) {
+                failure = e.message ?: e.javaClass.simpleName
             }
-        } catch (e: Exception) {
-            toast("Impossible de parcourir le dossier : ${e.message ?: "erreur inconnue"}")
-        }
-        reversed = false
-        rewardChestView?.visibility = View.GONE
-        refresh()
+            ui.post {
+                if (requestId != selectionRequestId || isFinishing || isDestroyed) return@post
+                uris.clear()
+                names.clear()
+                sizes.clear()
+                pkgInfoCache.clear()
+                uris.addAll(foundUris)
+                names.addAll(foundNames)
+                sizes.addAll(foundSizes)
+                reversed = false
+                rewardChestView?.visibility = View.GONE
+                if (failure != null) toast("Parcours du dossier incomplet : $failure")
+                refresh()
+            }
+        }.start()
     }
 
     private fun persist(u: Uri, write: Boolean = false) {

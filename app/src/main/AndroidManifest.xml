@@ -19,11 +19,6 @@
             android:foregroundServiceType="dataSync" />
 
         <activity
-            android:name=".PkgInspectorActivity"
-            android:exported="false"
-            android:label="Pkg Inspector" />
-
-        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="PS5 PKG Merger">

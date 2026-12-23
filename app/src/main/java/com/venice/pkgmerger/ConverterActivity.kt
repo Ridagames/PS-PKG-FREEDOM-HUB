@@ -356,6 +356,9 @@ open class ConverterActivity : Activity() {
 
     private fun buildScreen() {
         cards.clear()
+        if (::rootFrame.isInitialized) {
+            (rootFrame.parent as? android.view.ViewGroup)?.removeView(rootFrame)
+        }
         rootFrame = FrameLayout(this)
         val scroll = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT) }
         val root = LinearLayout(this).apply {

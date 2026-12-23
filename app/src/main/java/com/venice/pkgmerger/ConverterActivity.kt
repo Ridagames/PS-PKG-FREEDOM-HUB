@@ -121,6 +121,10 @@ open class ConverterActivity : Activity() {
     protected fun isConverterScreenVisible(): Boolean = converterScreenVisible
 
     // Hooks implémentés par MainActivity sans dépendance de la classe parent vers l'enfant.
+    protected open fun onOpenPkgInspector() {
+        Toast.makeText(this, "Pkg Inspector indisponible.", Toast.LENGTH_SHORT).show()
+    }
+
     protected open fun onConverterCheckUpdates() {
         Toast.makeText(this, tr("busy"), Toast.LENGTH_SHORT).show()
     }
@@ -741,7 +745,7 @@ open class ConverterActivity : Activity() {
                 hideConverterScreen()
             },
             onConverter = { toast(tr("already_converter")) },
-            onInspector = { showPkgInspectorScreen() },
+            onInspector = { onOpenPkgInspector() },
             onUniverse = { showConverterUniversePicker() },
             onLanguage = { showConverterLanguagePicker() },
             onUpdates = { onConverterCheckUpdates() },

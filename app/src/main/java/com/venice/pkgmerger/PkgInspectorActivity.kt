@@ -134,6 +134,8 @@ open class PkgInspectorHost : ConverterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState) }
 
+    protected open fun onInspectorScreenOpening() {}
+
     protected fun isPkgInspectorScreenVisible(): Boolean = inspectorScreenVisible
 
     protected fun hidePkgInspectorForScreenSwitch() {
@@ -161,6 +163,7 @@ open class PkgInspectorHost : ConverterActivity() {
         if (inspectorScreenVisible) return
         inspectorReturnToConverter = isConverterScreenVisible()
         if (inspectorReturnToConverter) hideConverterScreen()
+        onInspectorScreenOpening()
         inspectorScreenVisible = true
         val prefs=getSharedPreferences("pkg_prefs", MODE_PRIVATE)
         val savedTheme=prefs.getString("theme","CLASSIC") ?: "CLASSIC"

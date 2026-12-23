@@ -1618,44 +1618,71 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         Thread {
             var connection: HttpURLConnection? = null
             try {
-                val imageBytes = screenshot?.let { uri ->
-                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val responseCode: Int
+                val responseText: String
+                if (screenshot == null) {
+                    // L'endpoint Apps Script actuel exige une capture ; conserver le flux sans capture existant.
+                    val payload = org.json.JSONObject().apply {
+                        put("service_id", "service_fgrpqil")
+                        put("template_id", "template_bchg944")
+                        put("user_id", "07lousmtZhhwtJZAG")
+                        put("template_params", org.json.JSONObject().apply {
+                            put("subject", "Bug report - PS PKG Freedom Hub ${BuildConfig.VERSION_NAME}")
+                            put("message", description)
+                            put("diagnostics", diagnostics)
+                        })
+                    }
+                    val activeConnection = (URL("https://api.emailjs.com/api/v1.0/email/send").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                        doOutput = true
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    }
+                    connection = activeConnection
+                    activeConnection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    responseCode = activeConnection.responseCode
+                    responseText = try {
+                        val stream = if (responseCode in 200..299) activeConnection.inputStream else activeConnection.errorStream
+                        stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                    } catch (_: Exception) { "" }
+                } else {
+                    val imageBytes = contentResolver.openInputStream(screenshot)?.use { it.readBytes() }
                         ?: throw IllegalStateException("Impossible de lire la capture sélectionnée")
-                    if (bytes.isEmpty()) throw IllegalStateException("La capture sélectionnée est vide")
-                    if (bytes.size > 5 * 1024 * 1024) throw IllegalStateException("La capture dépasse la limite de 5 Mo")
-                    bytes
-                }
-                val payload = org.json.JSONObject().apply {
-                    put("token", "RIDA_PKG_HUB_2026_PRIVATE_TOKEN")
-                    put("description", description)
-                    put("diagnostics", diagnostics)
-                    if (imageBytes != null && screenshot != null) {
-                        val rawName = getFileName(screenshot).ifBlank { "screenshot.jpg" }
-                        val safeName = rawName.replace("\\", "_").replace("\"", "").replace("\r", "").replace("\n", "")
+                    if (imageBytes.isEmpty()) throw IllegalStateException("La capture sélectionnée est vide")
+                    if (imageBytes.size > 5 * 1024 * 1024) throw IllegalStateException("La capture dépasse la limite de 5 Mo")
+                    val rawName = getFileName(screenshot).ifBlank { "screenshot.jpg" }
+                    val safeName = rawName.replace("\\", "_").replace("\"", "").replace("\r", "").replace("\n", "")
+                    val payload = org.json.JSONObject().apply {
+                        put("token", "RIDA_PKG_HUB_2026_PRIVATE_TOKEN")
+                        put("description", description)
+                        put("diagnostics", diagnostics)
                         put("fileName", safeName)
                         put("mimeType", contentResolver.getType(screenshot) ?: "image/jpeg")
                         put("screenshotBase64", android.util.Base64.encodeToString(imageBytes, android.util.Base64.NO_WRAP))
                     }
+                    val activeConnection = (URL("https://script.google.com/macros/s/AKfycbwmqwamqIUSd5eIpIHy8JBKOPk9pWzHgY1HnVl7qzyjU-6UvtpmKkLdlQu2zWYpMgo/exec").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 20000
+                        readTimeout = 60000
+                        doOutput = true
+                        instanceFollowRedirects = true
+                        setRequestProperty("Accept", "text/plain")
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    }
+                    connection = activeConnection
+                    activeConnection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    responseCode = activeConnection.responseCode
+                    responseText = try {
+                        val stream = if (responseCode in 200..299) activeConnection.inputStream else activeConnection.errorStream
+                        stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                    } catch (_: Exception) { "" }
                 }
-                val activeConnection = (URL("https://script.google.com/macros/s/AKfycbwmqwamqIUSd5eIpIHy8JBKOPk9pWzHgY1HnVl7qzyjU-6UvtpmKkLdlQu2zWYpMgo/exec").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 20000
-                    readTimeout = 60000
-                    doOutput = true
-                    instanceFollowRedirects = true
-                    setRequestProperty("Accept", "text/plain")
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                }
-                connection = activeConnection
-                activeConnection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val responseCode = activeConnection.responseCode
-                val responseText = try {
-                    val stream = if (responseCode in 200..299) activeConnection.inputStream else activeConnection.errorStream
-                    stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-                } catch (_: Exception) { "" }
 
                 ui.post {
-                    val success = responseCode in 200..299 && responseText.trim().equals("OK", ignoreCase = true)
+                    val success = if (screenshot == null) responseCode == HttpURLConnection.HTTP_OK && responseText.trim().isNotEmpty()
+                        else responseCode in 200..299 && responseText.trim().equals("OK", ignoreCase = true)
                     if (success) {
                         bugScreenshotUri = null
                         bugScreenshotLabel = null

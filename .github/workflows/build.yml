@@ -599,6 +599,7 @@ jobs:
           dependencies {
               implementation("androidx.core:core-ktx:1.12.0")
               implementation("androidx.documentfile:documentfile:1.0.1")
+              testImplementation("junit:junit:4.13.2")
           }
           EOF
 
@@ -7676,6 +7677,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           ALIAS: ${{ secrets.ALIAS }}
         run: |
+          gradle testFullDebugUnitTest testLiteDebugUnitTest --no-daemon --stacktrace
           gradle clean assembleFullRelease assembleLiteRelease --no-daemon --stacktrace
 
       - name: Vérifier les noms réellement intégrés aux APKs

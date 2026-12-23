@@ -789,17 +789,26 @@ class PkgInspectorActivity : Activity() {
     private fun styledInfo(raw:String):CharSequence {
         val localized=localizedInspectorText(raw)
         val out=SpannableStringBuilder(localized)
-        val accent=themeColors().second
-        localized.split("\n").forEachIndexed { index,line ->
-            val start=localized.split("\n").take(index).sumOf { it.length+1 }
+        val labelColor=themeColors().second
+        // Les libellés restent bleus ; les valeurs passent en jaune chaud et en gras.
+        val valueColor=android.graphics.Color.rgb(255, 211, 76)
+        val lines=localized.split("\n")
+        var start=0
+        lines.forEachIndexed { index,line ->
             val colon=line.indexOf(':')
             if(colon>0) {
                 out.setSpan(StyleSpan(Typeface.BOLD),start,start+colon,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                out.setSpan(ForegroundColorSpan(accent),start,start+colon,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(ForegroundColorSpan(labelColor),start,start+colon,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val valueStart=(start+colon+1).coerceAtMost(start+line.length)
+                if(valueStart<start+line.length) {
+                    out.setSpan(StyleSpan(Typeface.BOLD),valueStart,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    out.setSpan(ForegroundColorSpan(valueColor),valueStart,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
             } else if(index==0 && line.isNotBlank()) {
                 out.setSpan(StyleSpan(Typeface.BOLD),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 out.setSpan(ForegroundColorSpan(themeColors().third),start,start+line.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
+            start+=line.length+1
         }
         return out
     }

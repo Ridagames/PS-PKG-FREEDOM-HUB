@@ -1155,22 +1155,22 @@ open class PkgInspectorHost : ConverterActivity() {
             var responseText=""
             try {
                 if(screenshot==null) {
+                    val noScreenshot="Aucune capture d'écran n'a été jointe à ce signalement."
                     val payload=JSONObject().apply {
-                        put("service_id","service_fgrpqil")
-                        put("template_id","template_bchg944")
-                        put("user_id","07lousmtZhhwtJZAG")
-                        put("template_params",JSONObject().apply {
-                            put("subject","Bug report - PS PKG Freedom Hub ${BuildConfig.VERSION_NAME} / Inspector")
-                            put("message",description)
-                            put("diagnostics",diagnostics)
-                        })
+                        put("token","RIDA_PKG_HUB_2026_PRIVATE_TOKEN")
+                        put("description",description)
+                        put("diagnostics",diagnostics)
+                        put("fileName","aucune-capture.txt")
+                        put("mimeType","text/plain")
+                        put("screenshotBase64",android.util.Base64.encodeToString(noScreenshot.toByteArray(Charsets.UTF_8),android.util.Base64.NO_WRAP))
                     }
-                    connection=(URL("https://api.emailjs.com/api/v1.0/email/send").openConnection() as HttpURLConnection).apply {
+                    connection=(URL("https://script.google.com/macros/s/AKfycbwmqwamqIUSd5eIpIHy8JBKOPk9pWzHgY1HnVl7qzyjU-6UvtpmKkLdlQu2zWYpMgo/exec").openConnection() as HttpURLConnection).apply {
                         requestMethod="POST"
-                        connectTimeout=15000
-                        readTimeout=30000
+                        connectTimeout=20000
+                        readTimeout=60000
                         doOutput=true
-                        setRequestProperty("Accept","application/json")
+                        instanceFollowRedirects=true
+                        setRequestProperty("Accept","text/plain")
                         setRequestProperty("Content-Type","application/json; charset=utf-8")
                     }
                     connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -1206,8 +1206,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     val stream=if(responseCode in 200..299) connection.inputStream else connection.errorStream
                     stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                 } catch (_:Exception) { "" }
-                val success=if(screenshot==null) responseCode==HttpURLConnection.HTTP_OK && responseText.trim().isNotEmpty()
-                    else responseCode in 200..299 && responseText.trim().equals("OK",true)
+                val success=responseCode in 200..299 && responseText.trim().equals("OK",true)
                 runOnUiThread {
                     if(isFinishing || isDestroyed) return@runOnUiThread
                     if(success) {

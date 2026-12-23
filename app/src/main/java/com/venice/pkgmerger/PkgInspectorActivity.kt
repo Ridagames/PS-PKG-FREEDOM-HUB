@@ -1259,15 +1259,23 @@ open class PkgInspectorHost : ConverterActivity() {
         val p=themeColors()
         HubSharedMenu.showUniversePicker(this,p.card,p.border,p.third,currentTheme,currentLang) { selected ->
             getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("theme",selected).apply()
-            if (selected == currentTheme) return@showUniversePicker
-            val returnToConverter = inspectorReturnToConverter
-            val selectedPackage = selectedUri
-            currentTheme = selected
-            inspectorScreenVisible = false
-            showPkgInspectorScreen()
-            inspectorReturnToConverter = returnToConverter
-            if (selectedPackage != null) {
-                onActivityResult(7412, RESULT_OK, Intent().setData(selectedPackage))
+            if (selected != currentTheme) {
+                val returnToConverter = inspectorReturnToConverter
+                val selectedPackage = selectedUri
+                runCatching { universeVideo?.stopPlayback() }
+                universeVideo = null
+                runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
+                universeMusicPlayer = null
+                stopInspectorBusAnimation()
+                coverGlowAnimator?.cancel()
+                coverGlowAnimator = null
+                currentTheme = selected
+                inspectorScreenVisible = false
+                showPkgInspectorScreen()
+                inspectorReturnToConverter = returnToConverter
+                if (selectedPackage != null) {
+                    onActivityResult(7412, RESULT_OK, Intent().setData(selectedPackage))
+                }
             }
         }
     }

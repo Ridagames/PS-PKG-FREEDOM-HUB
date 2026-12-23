@@ -989,7 +989,7 @@ class PkgInspectorActivity : Activity() {
         panel.addView(description,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(12) })
         fun actionButton(label:String,colors:Pair<String,String>,action:()->Unit):Button = Button(this).apply {
             text=label; isAllCaps=false; textSize=12f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE)
-            background=GradientDrawable().apply { setColor(Color.parseColor(colors.first)); cornerRadius=dp(7).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+            background=GradientDrawable().apply { setColor(Color.parseColor(colors.first)); cornerRadius=dp(7).toFloat(); setStroke(dp(2),Color.parseColor(colors.second)) }
             setPadding(dp(10),dp(8),dp(10),dp(8)); setOnClickListener { action() }
         }
         inspectorBugScreenshotUri=null

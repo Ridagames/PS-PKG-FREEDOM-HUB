@@ -52,7 +52,7 @@ import org.xmlpull.v1.XmlPullParser
 import java.util.concurrent.Executors
 
 /** Explorateur de packages avec extraction sélective et opérations d'édition directe sur la source. */
-class PkgInspectorActivity : Activity() {
+open class PkgInspectorHost : ConverterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var metadata: TextView
     private lateinit var analysisStatus: TextView
@@ -84,6 +84,8 @@ class PkgInspectorActivity : Activity() {
     private var universeVideo: AspectRatioVideoView? = null
     private var universeMusicPlayer: MediaPlayer? = null
     private var inspectorResumed = false
+    private var inspectorScreenVisible = false
+    private var inspectorReturnToConverter = false
     private var universeVideoPositionMs = 0
     private var universeMusicPositionMs = 0
     private var inspectorBusView:ImageView?=null
@@ -130,8 +132,40 @@ class PkgInspectorActivity : Activity() {
     }
 
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState) }
+
+    protected fun isPkgInspectorScreenVisible(): Boolean = inspectorScreenVisible
+
+    protected fun hidePkgInspectorForScreenSwitch() {
+        if (!inspectorScreenVisible) return
+        inspectorScreenVisible = false
+        inspectorResumed = false
+        inspectorBusHandler.removeCallbacksAndMessages(null)
+        runCatching { universeVideo?.pause() }
+        runCatching { universeMusicPlayer?.pause() }
+        stopInspectorBusAnimation()
+    }
+
+    protected fun closePkgInspectorScreen() {
+        if (!inspectorScreenVisible) return
+        hidePkgInspectorForScreenSwitch()
+        if (inspectorReturnToConverter) {
+            inspectorReturnToConverter = false
+            showConverterScreen()
+        } else {
+            (this as? MainActivity)?.returnFromConverterScreen()
+        }
+    }
+
+    protected fun showPkgInspectorScreen() {
+        if (inspectorScreenVisible) return
+        inspectorReturnToConverter = isConverterScreenVisible()
+        if (inspectorReturnToConverter) hideConverterScreen()
+        inspectorScreenVisible = true
+        val prefs=getSharedPreferences("pkg_prefs", MODE_PRIVATE)
+        val savedTheme=prefs.getString("theme","CLASSIC") ?: "CLASSIC"
+        currentTheme=if(BuildConfig.FLAVOR=="lite" || savedTheme !in setOf("CLASSIC","FORTNITE","GOW")) "CLASSIC" else savedTheme
+        currentLang=prefs.getString("lang","fr") ?: "fr"
         val prefs=getSharedPreferences("pkg_prefs", MODE_PRIVATE)
         val savedTheme=prefs.getString("theme","CLASSIC") ?: "CLASSIC"
         currentTheme=if(BuildConfig.FLAVOR=="lite" || savedTheme !in setOf("CLASSIC","FORTNITE","GOW")) "CLASSIC" else savedTheme
@@ -198,7 +232,7 @@ class PkgInspectorActivity : Activity() {
             if(value.isNotBlank()) {
                 val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cb.setPrimaryClip(android.content.ClipData.newPlainText("Informations du package",value))
-                Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Informations du package copiées."),Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Informations du package copiées."),Toast.LENGTH_SHORT).show()
             }
         },LinearLayout.LayoutParams(-1,dp(38)))
         infoCard.addView(infoActions,LinearLayout.LayoutParams(-1,dp(42)))
@@ -254,7 +288,7 @@ class PkgInspectorActivity : Activity() {
         column.addView(treeCard,cardLp())
         content.addView(column)
         rootPanel.addView(content,LinearLayout.LayoutParams(-1,0,1f))
-        rootPanel.addView(hubButton("←  "+tr("back"),"secondary",false) { finish() },LinearLayout.LayoutParams(-1,dp(40)))
+        rootPanel.addView(hubButton("←  "+tr("back"),"secondary",false) { closePkgInspectorScreen() },LinearLayout.LayoutParams(-1,dp(40)))
         rootFrame=FrameLayout(this)
         universeVideo=AspectRatioVideoView(this).apply {
             visibility=View.GONE
@@ -291,8 +325,8 @@ class PkgInspectorActivity : Activity() {
     private data class HubPalette(val first:Int,val second:Int,val third:Int,val fourth:Int,val card:Int,val border:String,val primary:String,val secondary:String,val press:String)
     override fun onResume() {
         super.onResume()
-        inspectorResumed=true
-        resumeInspectorUniverseMedia()
+        inspectorResumed=inspectorScreenVisible
+        if (inspectorScreenVisible) resumeInspectorUniverseMedia()
     }
     override fun onPause() {
         inspectorResumed=false
@@ -751,7 +785,7 @@ class PkgInspectorActivity : Activity() {
         actions.addView(hubButton("ANNULER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
         actions.addView(hubButton("CONTINUER","primary",false) {
             val path=input.text.toString().trim()
-            if(path.isBlank() || path.split('/').any { it.isBlank() || it=="." || it==".." }) Toast.makeText(this@PkgInspectorActivity,"Chemin interne invalide",Toast.LENGTH_SHORT).show()
+            if(path.isBlank() || path.split('/').any { it.isBlank() || it=="." || it==".." }) Toast.makeText(this@PkgInspectorHost,"Chemin interne invalide",Toast.LENGTH_SHORT).show()
             else { dialog.dismiss(); onContinue(path) }
         },LinearLayout.LayoutParams(0,dp(42),1f))
         panel.addView(actions); dialog.setContentView(panel); dialog.show()
@@ -865,8 +899,8 @@ class PkgInspectorActivity : Activity() {
                 about=menuText("ℹ️ À propos","ℹ️ About","ℹ️ Acerca de","ℹ️ Sobre","ℹ️ Über")
             ),
             includeUniverse=includeUniverse,
-            onMode={ openMainHub("open_main_menu") },
-            onConverter={ openMainHub("open_converter") },
+            onMode={ closePkgInspectorScreen() },
+            onConverter={ inspectorReturnToConverter=false; hidePkgInspectorForScreenSwitch(); showConverterScreen() },
             onInspector={ Toast.makeText(this,menuText("Vous êtes déjà dans Pkg Inspector.","You are already in Pkg Inspector.","Ya estás en Pkg Inspector.","Você já está no Pkg Inspector.","Du bist bereits im Pkg Inspector."),Toast.LENGTH_SHORT).show() },
             onUniverse={ if(includeUniverse) chooseInspectorTheme() },
             // Réutiliser les fenêtres et traitements de MainActivity/Convertisseur.
@@ -1446,7 +1480,7 @@ class PkgInspectorActivity : Activity() {
                     append("EN-TÊTE DU CONTENEUR\n")
                     append("Signature : ").append(magic).append('\n')
                     append("Taille lue : ").append(header.size).append(" octets\n\n")
-                    val bootSectorProbe = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 512)
+                    val bootSectorProbe = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, 0L, 512)
                     fun isExfatBoot(bytes: ByteArray?) = bytes != null && bytes.size >= 512 &&
                         bytes.copyOfRange(3, 11).toString(Charsets.US_ASCII) == "EXFAT   " &&
                         (ByteBuffer.wrap(bytes, 510, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF) == 0xAA55
@@ -1462,7 +1496,7 @@ class PkgInspectorActivity : Activity() {
                                 .order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
                             if (partitionType == 0x07 && startLba > 0L && startLba <= Long.MAX_VALUE / 512L) {
                                 val candidateOffset = startLba * 512L
-                                if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, candidateOffset, 512))) {
+                                if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, candidateOffset, 512))) {
                                     exfatBootOffset = candidateOffset
                                     exfatPartitionStart = startLba
                                     exfatPartitionScheme = "MBR"
@@ -1473,7 +1507,7 @@ class PkgInspectorActivity : Activity() {
                     }
                     // Le moteur exFAT accepte aussi les images GPT de type Microsoft Basic Data.
                     if (exfatBootOffset < 0L) {
-                        val gpt = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 512L, 512)
+                        val gpt = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, 512L, 512)
                         if (gpt != null && gpt.size >= 512 && gpt.copyOfRange(0, 8).toString(Charsets.US_ASCII) == "EFI PART") {
                             val entriesLba = ByteBuffer.wrap(gpt, 72, 8).order(ByteOrder.LITTLE_ENDIAN).long
                             val entryCount = ByteBuffer.wrap(gpt, 80, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
@@ -1485,12 +1519,12 @@ class PkgInspectorActivity : Activity() {
                                 for (partitionIndex in 0 until boundedCount.toInt()) {
                                     val entryOffset = entriesStart + partitionIndex.toLong() * entrySize
                                     if (entryOffset < entriesStart || entryOffset > Long.MAX_VALUE - entrySize) break
-                                    val entry = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, entryOffset, entrySize.toInt()) ?: break
+                                    val entry = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, entryOffset, entrySize.toInt()) ?: break
                                     if (entry.size < 48 || !entry.copyOfRange(0,16).contentEquals(basicDataGuid)) continue
                                     val startLba = ByteBuffer.wrap(entry,32,8).order(ByteOrder.LITTLE_ENDIAN).long
                                     if (startLba <= 0L || startLba > Long.MAX_VALUE / 512L) continue
                                     val candidateOffset = startLba * 512L
-                                    if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, candidateOffset, 512))) {
+                                    if (isExfatBoot(DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, candidateOffset, 512))) {
                                         exfatBootOffset = candidateOffset
                                         exfatPartitionStart = startLba
                                         exfatPartitionScheme = "GPT"
@@ -1503,7 +1537,7 @@ class PkgInspectorActivity : Activity() {
                     val exfatSignature = exfatBootOffset >= 0L
                     val pfsSignature = header.size >= 16 &&
                         ByteBuffer.wrap(header, 8, 8).order(ByteOrder.LITTLE_ENDIAN).long == 20130315L
-                    val ufsMagicBytes = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0x10_55CL, 4)
+                    val ufsMagicBytes = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, 0x10_55CL, 4)
                     val ufs2Signature = ufsMagicBytes?.size == 4 &&
                         (ByteBuffer.wrap(ufsMagicBytes).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL) == 0x19540119L
                     val sourceLengthForProbe = inspectedSourceLength
@@ -1513,7 +1547,7 @@ class PkgInspectorActivity : Activity() {
                         var scanOffset = 0L
                         while (scanOffset < pfsScanLimit && pfsSuperblockOffset < 0L) {
                             val chunkLength = minOf(4L * 1024 * 1024, pfsScanLimit - scanOffset).toInt()
-                            val chunk = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, scanOffset, chunkLength)
+                            val chunk = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, scanOffset, chunkLength)
                             if (chunk == null || chunk.isEmpty()) break
                             var candidate = ((scanOffset + 0xFFFFL) / 0x10000L) * 0x10000L
                             while (candidate + 16L <= scanOffset + chunk.size && candidate + 16L <= pfsScanLimit) {
@@ -1530,7 +1564,7 @@ class PkgInspectorActivity : Activity() {
                         }
                     }
                     if (exfatSignature) {
-                        val boot = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, exfatBootOffset, 512)
+                        val boot = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, exfatBootOffset, 512)
                         append("FORMAT EXFAT\n")
                         append("Secteur de démarrage absolu : 0x").append(exfatBootOffset.toString(16).uppercase()).append('\n')
                         if (exfatPartitionStart > 0L) append("Partition ").append(exfatPartitionScheme).append(" : LBA ").append(exfatPartitionStart).append('\n')
@@ -1584,7 +1618,7 @@ class PkgInspectorActivity : Activity() {
                             append("\nNote : si le volume commence dans une partition, son secteur de démarrage peut être décalé ; l'indexeur natif reste la référence pour l'arborescence.")
                         }
                     } else if (pfsSuperblockOffset >= 0L) {
-                        val pfs = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, pfsSuperblockOffset, 0x5A0)
+                        val pfs = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, pfsSuperblockOffset, 0x5A0)
                         append("FORMAT PFS PS5\n")
                         append("Superblock trouvé au bloc : ").append(pfsSuperblockOffset / 0x10000L).append('\n')
                         append("Offset absolu : 0x").append(pfsSuperblockOffset.toString(16).uppercase()).append('\n')
@@ -1601,7 +1635,7 @@ class PkgInspectorActivity : Activity() {
                             append("Scan : ").append(pfsScanLimit).append(" octets maximum")
                         }
                     } else if (ufs2Signature) {
-                        val sb = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0x10000L, 0x560)
+                        val sb = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, 0x10000L, 0x560)
                         append("FORMAT FFPKG / UFS2\n")
                         if (sb == null || sb.size < 0x560) append("Superblock UFS2 incomplet à 0x10000.")
                         else {
@@ -1673,7 +1707,7 @@ class PkgInspectorActivity : Activity() {
                         }
                         if (cntCanRead) {
                             append("\nEN-TÊTE CNT EMBARQUÉ (0x5A0 octets)")
-                            val cnt = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, cntOffset.toLong(), 0x5A0)
+                            val cnt = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, cntOffset.toLong(), 0x5A0)
                             if (cnt == null || cnt.size < 0x5A0) {
                                 append("\nLecture CNT impossible, incomplète ou hors limites.")
                             } else {
@@ -1721,7 +1755,7 @@ class PkgInspectorActivity : Activity() {
                                     if (count >= 1L && count <= 0x10000L && tableOffset >= 0x5A0L &&
                                         tableLength <= 4L * 1024 * 1024 && tableAbsolute >= 0L && tableEnd >= tableAbsolute &&
                                         sourceLength > 0L && tableEnd <= sourceLength) {
-                                        val table = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                        val table = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext,
                                             tableAbsolute, tableLength.toInt())
                                         if (table != null && table.size.toLong() == tableLength) {
                                             data class CntEntryRow(val id: Long, val nameOffset: Long, val flags1: Long, val flags2: Long, val dataOffset: Long, val dataSize: Long)
@@ -1740,7 +1774,7 @@ class PkgInspectorActivity : Activity() {
                                             val names = if (namesEntry != null && namesEntry.dataSize >= 1L &&
                                                 namesEntry.dataSize <= 4L * 1024 * 1024 && namesAbsolute >= 0L &&
                                                 namesEnd >= namesAbsolute && namesEnd <= sourceLength) {
-                                                DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                                DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext,
                                                     namesAbsolute, namesEntry.dataSize.toInt())
                                             } else null
                                             val knownPs5Names = mapOf(
@@ -1812,7 +1846,7 @@ class PkgInspectorActivity : Activity() {
                                                 append("\nContrôle PFS → CNT : ").append(if (fihPfsEnd >= 0L && fihPfsEnd == cntBase) "continuité correcte" else "écart ou offsets invalides")
                                                 append("\nContrôle CNT → SI : ").append(if (cntSegmentEnd >= cntBase && cntSegmentEnd <= packageSourceLength) "segment SI dans le fichier" else "limites invalides")
                                                 if (cntSegmentEnd >= 0L && cntSegmentEnd <= packageSourceLength - 4L) {
-                                                    val siMagic = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, cntSegmentEnd, 4)
+                                                    val siMagic = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, cntSegmentEnd, 4)
                                                     append("\nSignature SI : ").append(siMagic?.toString(Charsets.US_ASCII) ?: "lecture impossible")
                                                     append(if (siMagic?.contentEquals(byteArrayOf(0x50, 0x4B, 0x03, 0x04)) == true) " • ZIP local header reconnu" else " • signature ZIP non reconnue")
                                                 } else {
@@ -1835,7 +1869,7 @@ class PkgInspectorActivity : Activity() {
                             }
                         } else append("\n\nOffset CNT invalide : lecture refusée.")
                     } else if (magic == "\u007fCNT") {
-                        val ps4Header = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext, 0L, 0x5A0)
+                        val ps4Header = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext, 0L, 0x5A0)
                         if (ps4Header == null || ps4Header.size < 0x5A0) {
                             append("FORMAT PS4 CNT\nLecture de l'en-tête étendu impossible ou incomplète.")
                         } else {
@@ -1912,7 +1946,7 @@ class PkgInspectorActivity : Activity() {
                             val tableLength = count * 0x20L
                             if (count >= 1L && count <= 0x10000L && tableOffset >= 0x5A0L &&
                                 tableLength <= 4L * 1024 * 1024 && tableOffset + tableLength <= Long.MAX_VALUE) {
-                                val table = DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                val table = DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext,
                                     tableOffset, tableLength.toInt())
                                 if (table != null && table.size.toLong() == tableLength) {
                                     data class Ps4EntryRow(val id: Long, val nameOffset: Long, val flags1: Long, val flags2: Long, val dataOffset: Long, val dataSize: Long)
@@ -1925,7 +1959,7 @@ class PkgInspectorActivity : Activity() {
                                     val namesEntry = rows.firstOrNull { it.id == 0x200L }
                                     val names = if (namesEntry != null && namesEntry.dataSize in 1..(4L * 1024 * 1024) &&
                                         namesEntry.dataOffset <= Long.MAX_VALUE) {
-                                        DumpForgeInspector.readSourceRange(this@PkgInspectorActivity, uri, ext,
+                                        DumpForgeInspector.readSourceRange(this@PkgInspectorHost, uri, ext,
                                             namesEntry.dataOffset, namesEntry.dataSize.toInt())
                                     } else null
                                     val knownNames = mapOf(
@@ -3432,7 +3466,7 @@ class PkgInspectorActivity : Activity() {
             orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=path.substringAfterLast('/')+" • TEXTE"; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(10)) })
+            addView(TextView(this@PkgInspectorHost).apply { text=path.substringAfterLast('/')+" • TEXTE"; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(10)) })
         }
         val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=11f; setPadding(dp(4),0,dp(4),dp(8)) }
         val content=TextView(this).apply { setTextColor(Color.WHITE); textSize=12f; typeface=Typeface.MONOSPACE; setPadding(dp(8),dp(8),dp(8),dp(8)); setTextIsSelectable(true) }
@@ -3449,7 +3483,7 @@ class PkgInspectorActivity : Activity() {
         actions.addView(hubButton("📋 COPIER","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cb.setPrimaryClip(android.content.ClipData.newPlainText(path,content.text.toString()))
-            Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Page copiée."),Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Page copiée."),Toast.LENGTH_SHORT).show()
         },LinearLayout.LayoutParams(0,dp(40),1f))
         actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
         root.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
@@ -3493,7 +3527,7 @@ class PkgInspectorActivity : Activity() {
             orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=path.substringAfterLast('/')+" • HEX"; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(10)) })
+            addView(TextView(this@PkgInspectorHost).apply { text=path.substringAfterLast('/')+" • HEX"; textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(10)) })
         }
         val status=TextView(this).apply { setTextColor(Color.LTGRAY); textSize=11f; setPadding(dp(4),0,dp(4),dp(8)) }
         val content=TextView(this).apply { setTextColor(Color.rgb(220,230,242)); textSize=10.5f; typeface=Typeface.MONOSPACE; setPadding(dp(8),dp(8),dp(8),dp(8)); setBackgroundColor(Color.rgb(15,23,42)); setTextIsSelectable(true) }
@@ -3510,7 +3544,7 @@ class PkgInspectorActivity : Activity() {
         actions.addView(hubButton("📋 COPIER","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cb.setPrimaryClip(android.content.ClipData.newPlainText(path,content.text.toString()))
-            Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Page hex copiée."),Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Page hex copiée."),Toast.LENGTH_SHORT).show()
         },LinearLayout.LayoutParams(0,dp(40),1f))
         actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
         root.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
@@ -3617,7 +3651,7 @@ class PkgInspectorActivity : Activity() {
             orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+            addView(TextView(this@PkgInspectorHost).apply { text=localizedInspectorText(title); textSize=14f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
         }
         panel.addView(scroll,LinearLayout.LayoutParams(-1,dp(340)))
         if(truncated) panel.addView(TextView(this).apply { text=localizedInspectorText("Aperçu limité à 1 Mio."); setTextColor(Color.YELLOW); textSize=11f })
@@ -3625,7 +3659,7 @@ class PkgInspectorActivity : Activity() {
         actions.addView(hubButton("📋 COPIER JSON","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cb.setPrimaryClip(android.content.ClipData.newPlainText(title,json))
-            Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("JSON copié."),Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@PkgInspectorHost,localizedInspectorText("JSON copié."),Toast.LENGTH_SHORT).show()
         },LinearLayout.LayoutParams(0,dp(40),1f))
         actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
         panel.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))
@@ -3713,7 +3747,7 @@ class PkgInspectorActivity : Activity() {
             orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+            addView(TextView(this@PkgInspectorHost).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
         }
         val text=TextView(this).apply { this.text=shownContent; textSize=11.5f; typeface=Typeface.MONOSPACE; setTextColor(Color.WHITE); setTextIsSelectable(true); setPadding(dp(10),dp(10),dp(10),dp(10)) }
         panel.addView(ScrollView(this).apply { addView(text); isFillViewport=false },LinearLayout.LayoutParams(-1,dp(340)))
@@ -3721,7 +3755,7 @@ class PkgInspectorActivity : Activity() {
         if(copy) buttons.addView(hubButton("📋 COPIER","primary",false) {
             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cb.setPrimaryClip(android.content.ClipData.newPlainText(shownTitle,shownContent))
-            Toast.makeText(this@PkgInspectorActivity,localizedInspectorText("Informations copiées."),Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Informations copiées."),Toast.LENGTH_SHORT).show()
         },LinearLayout.LayoutParams(0,dp(42),1f))
         buttons.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
         panel.addView(buttons,LinearLayout.LayoutParams(-1,dp(48)))
@@ -3738,7 +3772,7 @@ class PkgInspectorActivity : Activity() {
             orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
+            addView(TextView(this@PkgInspectorHost).apply { text=shownTitle; textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(12)) })
         }
         val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         val scroll=ScrollView(this).apply { addView(list) }
@@ -3758,9 +3792,9 @@ class PkgInspectorActivity : Activity() {
             orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(20),dp(18),dp(20),dp(18))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD })
-            addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(message); textSize=12f; setTextColor(p.fourth); setPadding(0,dp(8),0,dp(10)) })
-            addView(android.widget.ProgressBar(this@PkgInspectorActivity).apply { isIndeterminate=true })
+            addView(TextView(this@PkgInspectorHost).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD })
+            addView(TextView(this@PkgInspectorHost).apply { text=localizedInspectorText(message); textSize=12f; setTextColor(p.fourth); setPadding(0,dp(8),0,dp(10)) })
+            addView(android.widget.ProgressBar(this@PkgInspectorHost).apply { isIndeterminate=true })
         }
         dialog.setContentView(panel); dialog.setCancelable(false); dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -3774,7 +3808,7 @@ class PkgInspectorActivity : Activity() {
             orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(12),dp(12),dp(12))
             val p=themeColors()
             background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
-            addView(TextView(this@PkgInspectorActivity).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
+            addView(TextView(this@PkgInspectorHost).apply { text=localizedInspectorText(title); textSize=15f; setTextColor(p.second); typeface=Typeface.DEFAULT_BOLD; setPadding(dp(4),dp(2),dp(4),dp(8)) })
         }
         val image=ImageView(this).apply { setImageBitmap(bitmap); adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER }
         panel.addView(ScrollView(this).apply { addView(image) },LinearLayout.LayoutParams(-1,dp(340)))
@@ -3786,5 +3820,5 @@ class PkgInspectorActivity : Activity() {
 
     private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
     private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
-    override fun onDestroy() { inspectorResumed=false; stopInspectorBusAnimation(); coverGlowAnimator?.cancel(); runCatching { universeVideo?.stopPlayback() }; universeVideo=null; runCatching { universeMusicPlayer?.stop() }; runCatching { universeMusicPlayer?.release() }; universeMusicPlayer=null; inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { inspectorScreenVisible=false; inspectorResumed=false; stopInspectorBusAnimation(); coverGlowAnimator?.cancel(); runCatching { universeVideo?.stopPlayback() }; universeVideo=null; runCatching { universeMusicPlayer?.stop() }; runCatching { universeMusicPlayer?.release() }; universeMusicPlayer=null; inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
 }

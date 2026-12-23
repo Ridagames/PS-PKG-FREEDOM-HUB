@@ -118,10 +118,10 @@ open class ConverterActivity : Activity() {
         currentTheme = nextTheme
         currentLang = nextLang
         theme = resolveTheme(currentTheme)
-        if (!converterScreenBuilt) {
-            converterVideoResumePositionMs = (this as? MainActivity)?.consumeThemeVideoPositionForConverter() ?: 0
-            converterMusicResumePositionMs = (this as? MainActivity)?.consumeThemeMusicPositionForConverter() ?: 0
-        }
+        val mainVideoPosition = (this as? MainActivity)?.consumeThemeVideoPositionForConverter() ?: 0
+        val mainMusicPosition = (this as? MainActivity)?.consumeThemeMusicPositionForConverter() ?: 0
+        if (mainVideoPosition > 0 || !converterScreenBuilt) converterVideoResumePositionMs = mainVideoPosition
+        if (mainMusicPosition > 0 || !converterScreenBuilt) converterMusicResumePositionMs = mainMusicPosition
         converterScreenVisible = true
         prefs.edit().putBoolean("converter_active", true).apply()
         when {

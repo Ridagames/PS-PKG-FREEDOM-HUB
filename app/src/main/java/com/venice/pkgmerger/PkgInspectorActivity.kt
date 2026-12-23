@@ -845,8 +845,96 @@ class PkgInspectorActivity : Activity() {
         )
     }
     private fun checkInspectorUpdates() {
-        // Réutilise exactement le contrôle de mises à jour du Convertisseur.
-        openMainHub("open_update_check")
+        Toast.makeText(this,tr("toast_checking_updates"),Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val url=URL("https://api.github.com/repos/Ridagames/PS-PKG-FREEDOM-HUB/releases/latest")
+                val conn=url.openConnection() as HttpURLConnection
+                conn.requestMethod="GET"
+                conn.setRequestProperty("User-Agent","PkgMerger-App")
+                conn.connectTimeout=5000
+                if(conn.responseCode==200) {
+                    val response=conn.inputStream.bufferedReader().use { it.readText() }
+                    val tag=Regex("\\"tag_name\\"\\s*:\\s*\\"([^\\"]+)\\"").find(response)
+                    if(tag!=null) {
+                        val latest=tag.groupValues[1].removePrefix("v")
+                        runOnUiThread {
+                            if(isInspectorVersionNewer(latest,BuildConfig.VERSION_NAME)) showInspectorUpdateDialog(latest)
+                            else Toast.makeText(this,tr("toast_already_up_to_date"),Toast.LENGTH_SHORT).show()
+                        }
+                    } else runOnUiThread { Toast.makeText(this,tr("toast_no_apk_found"),Toast.LENGTH_LONG).show() }
+                } else runOnUiThread { Toast.makeText(this,"${tr("toast_server_error")} (${conn.responseCode}).",Toast.LENGTH_LONG).show() }
+                conn.disconnect()
+            } catch(e:Exception) {
+                runOnUiThread { Toast.makeText(this,"${tr("toast_check_failed")} : ${e.message}",Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    private fun showInspectorUpdateDialog(newVersion:String) {
+        val p=themeColors()
+        val view=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(16),dp(16),dp(16))
+            background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+        }
+        view.addView(TextView(this).apply {
+            text="🎉 Mise à jour disponible (v$newVersion) !"; textSize=14f; setTextColor(p.third)
+            setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(8))
+        })
+        view.addView(TextView(this).apply {
+            text="Une nouvelle version est disponible. Quelle version souhaites-tu télécharger ?"
+            textSize=12f; setTextColor(Color.WHITE); setPadding(0,0,0,dp(12))
+        })
+        val full=Button(this).apply {
+            text="⭐ Version Full (Avec univers)"; setTextColor(p.third); textSize=12f
+            setTypeface(null,Typeface.BOLD); setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener { downloadAndInstallInspectorApk("https://github.com/Ridagames/Pkg-merge/releases/latest/download/PkgMerger-v${newVersion}-full.apk") }
+        }
+        view.addView(full,LinearLayout.LayoutParams(-1,-2))
+        val lite=Button(this).apply {
+            text="⚡ Version Lite (Allégée sans univers)"; setTextColor(Color.CYAN); textSize=12f
+            setTypeface(null,Typeface.BOLD); setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener { downloadAndInstallInspectorApk("https://github.com/Ridagames/Pkg-merge/releases/latest/download/PkgMerger-v${newVersion}-lite.apk") }
+        }
+        view.addView(lite,LinearLayout.LayoutParams(-1,-2))
+        val later=Button(this).apply { text="Plus tard"; setTextColor(Color.GRAY); textSize=11f; setBackgroundColor(Color.TRANSPARENT) }
+        view.addView(later,LinearLayout.LayoutParams(-1,-2))
+        val dialog=android.app.AlertDialog.Builder(this).setView(view).create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        later.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+    }
+
+    private fun downloadAndInstallInspectorApk(apkUrl:String) {
+        Toast.makeText(this,"📥 Téléchargement en cours...",Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val connection=URL(apkUrl).openConnection() as HttpURLConnection
+                connection.connectTimeout=15000; connection.readTimeout=30000
+                connection.connect()
+                val apkFile=java.io.File(getExternalFilesDir(null),"update.apk")
+                if(apkFile.exists()) apkFile.delete()
+                connection.inputStream.use { input -> java.io.FileOutputStream(apkFile).use { output -> input.copyTo(output) } }
+                connection.disconnect()
+                runOnUiThread {
+                    Toast.makeText(this,"✅ Téléchargement terminé.",Toast.LENGTH_SHORT).show()
+                    try {
+                        val uri=if(android.os.Build.VERSION.SDK_INT>=android.os.Build.VERSION_CODES.N)
+                            androidx.core.content.FileProvider.getUriForFile(this,"$packageName.fileprovider",apkFile)
+                        else Uri.fromFile(apkFile)
+                        startActivity(Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri,"application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    } catch(error:Exception) {
+                        Toast.makeText(this,"Erreur d'installation : ${error.message}",Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch(error:Exception) {
+                runOnUiThread { Toast.makeText(this,"❌ Erreur de téléchargement : ${error.message}",Toast.LENGTH_LONG).show() }
+            }
+        }.start()
     }
 
     private fun isInspectorVersionNewer(remote: String, local: String): Boolean {
@@ -862,8 +950,68 @@ class PkgInspectorActivity : Activity() {
     }
 
     private fun showInspectorBugReportDialog() {
-        // Réutilise exactement la boîte de signalement du Convertisseur.
-        openMainHub("open_bug_report")
+        val p=themeColors()
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(18),dp(16),dp(18),dp(14))
+            background=GradientDrawable().apply {
+                setColor(p.card)
+                cornerRadius=dp(12).toFloat()
+                setStroke(dp(2),Color.parseColor(p.border))
+            }
+        }
+        val title=TextView(this).apply {
+            text="🐞  "+menuText("SIGNALER UN BUG","REPORT A BUG","INFORMAR DE UN ERROR","REPORTAR UM ERRO","FEHLER MELDEN")
+            textSize=15f; setTextColor(p.third); setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(12))
+        }
+        panel.addView(title)
+        val descriptionLabel=TextView(this).apply {
+            text=menuText("DESCRIPTION DU PROBLÈME","PROBLEM DESCRIPTION","DESCRIPCIÓN DEL PROBLEMA","DESCRIÇÃO DO PROBLEMA","PROBLEMBESCHREIBUNG")
+            textSize=11f; setTextColor(p.second); setTypeface(Typeface.MONOSPACE,Typeface.BOLD); setPadding(0,0,0,dp(6))
+        }
+        panel.addView(descriptionLabel)
+        val description=EditText(this).apply {
+            hint=menuText("Décris le problème rencontré…","Describe the problem…","Describe el problema…","Descreva o problema…","Beschreibe das Problem…")
+            minLines=4; maxLines=6; gravity=Gravity.TOP or Gravity.START; textSize=13f
+            setTextColor(Color.WHITE); setHintTextColor(p.fourth); setPadding(dp(12),dp(10),dp(12),dp(10))
+            background=GradientDrawable().apply { setColor(p.first); cornerRadius=dp(7).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
+        }
+        panel.addView(description,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(12) })
+        fun actionButton(label:String,color:String,action:()->Unit):Button = Button(this).apply {
+            text=label; isAllCaps=false; textSize=12f; setTypeface(null,Typeface.BOLD); setTextColor(Color.WHITE)
+            background=GradientDrawable().apply { setColor(Color.parseColor(color)); cornerRadius=dp(7).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+            setPadding(dp(10),dp(8),dp(10),dp(8)); setOnClickListener { action() }
+        }
+        inspectorBugScreenshotUri=null
+        val screenshotButton=actionButton(menuText("📎 Joindre une capture","📎 Attach a screenshot","📎 Adjuntar captura","📎 Anexar captura","📎 Screenshot anhängen"),p.primary) {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type="image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            },inspectorBugScreenshotRequestCode)
+        }
+        panel.addView(screenshotButton,LinearLayout.LayoutParams(-1,dp(44)).apply { bottomMargin=dp(4) })
+        inspectorBugScreenshotLabel=TextView(this).apply {
+            text=menuText("Aucune capture sélectionnée","No screenshot selected","No hay captura seleccionada","Nenhuma captura selecionada","Kein Screenshot ausgewählt")
+            textSize=11f; setTextColor(p.fourth); setPadding(dp(4),dp(2),dp(4),dp(8))
+        }
+        panel.addView(inspectorBugScreenshotLabel)
+        val dialog=android.app.AlertDialog.Builder(this).setView(panel).create()
+        lateinit var send:Button
+        send=actionButton(menuText("Envoyer","Send","Enviar","Enviar","Senden"),p.secondary) {
+            val report=description.text.toString().trim()
+            if(report.isBlank()) {
+                description.error=menuText("Décris le problème","Describe the problem","Describe el problema","Descreva o problema","Beschreibe das Problem")
+                return@actionButton
+            }
+            send.isEnabled=false; send.text=menuText("Envoi en cours…","Sending…","Enviando…","A enviar…","Wird gesendet…")
+            sendInspectorBugReport(report,inspectorBugScreenshotUri,send,dialog)
+        }
+        panel.addView(send,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(6) })
+        val cancel=actionButton(menuText("Annuler","Cancel","Cancelar","Cancelar","Abbrechen"),p.press) { dialog.dismiss() }
+        panel.addView(cancel,LinearLayout.LayoutParams(-1,dp(44)))
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }
 
     private fun inspectorScreenshotName(uri:Uri):String {
@@ -981,15 +1129,51 @@ class PkgInspectorActivity : Activity() {
         val p=themeColors()
         HubSharedMenu.showLanguagePicker(this,p.card,p.border,p.third,currentLang) { selected ->
             if(selected!=currentLang) {
-                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit()
-                    .putString("lang",selected)
-                    .putBoolean("reopen_pkg_inspector_after_restart",true)
-                    .apply()
+                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).apply()
                 currentLang=selected
-                openMainHub("open_inspector_language_restart")
+                showInspectorRestartPrompt()
             }
         }
     }
+
+    private fun showInspectorRestartPrompt() {
+        val p=themeColors()
+        val restartMsg=when(currentLang) {
+            "en"->"Please restart the application to apply changes."
+            "es"->"Reinicia la aplicación para aplicar los cambios."
+            "pt"->"Reinicie o aplicativo para aplicar as alterações."
+            "de"->"Bitte starte die App neu, um die Änderungen zu übernehmen."
+            else->"Veuillez redémarrer l'application pour appliquer les changements."
+        }
+        val restartBtn=when(currentLang) {"en"->"Restart";"es"->"Reiniciar";"pt"->"Reiniciar";"de"->"Neustart";else->"Redémarrer"}
+        val cancelBtn=when(currentLang) {"en"->"Later";"es"->"Más tarde";"pt"->"Mais tarde";"de"->"Später";else->"Plus tard"}
+        val dialogView=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(16),dp(16),dp(16))
+            background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(p.border)) }
+        }
+        dialogView.addView(TextView(this).apply {
+            text="🌐 "+menuText("OPTIONS & MENU","OPTIONS & MENU","OPCIONES Y MENÚ","OPÇÕES E MENU","OPTIONEN & MENÜ")
+            textSize=14f; setTextColor(p.third); setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(8))
+        })
+        dialogView.addView(TextView(this).apply { text=restartMsg; textSize=12f; setTextColor(Color.WHITE); setPadding(0,0,0,dp(12)) })
+        val buttons=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.END }
+        val cancel=Button(this).apply { text=cancelBtn; setTextColor(Color.WHITE); textSize=12f; setBackgroundColor(Color.TRANSPARENT) }
+        val restart=Button(this).apply { text=restartBtn; setTextColor(p.third); textSize=12f; setTypeface(null,Typeface.BOLD); setBackgroundColor(Color.TRANSPARENT) }
+        buttons.addView(cancel); buttons.addView(restart); dialogView.addView(buttons)
+        val dialog=android.app.AlertDialog.Builder(this).setView(dialogView).setCancelable(false).create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        cancel.setOnClickListener { dialog.dismiss(); recreate() }
+        restart.setOnClickListener {
+            getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putBoolean("reopen_pkg_inspector_after_restart",true).apply()
+            val launch=packageManager.getLaunchIntentForPackage(packageName)
+            if(launch!=null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launch); finish()
+            } else Toast.makeText(this,"Impossible de redémarrer l'application.",Toast.LENGTH_LONG).show()
+        }
+        dialog.show()
+    }
+
     private fun chooseInspectorTheme() {
         val p=themeColors()
         HubSharedMenu.showUniversePicker(this,p.card,p.border,p.third,currentTheme,currentLang) { selected ->

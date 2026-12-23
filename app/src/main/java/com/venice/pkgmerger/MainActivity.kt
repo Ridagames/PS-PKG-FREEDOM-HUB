@@ -2568,6 +2568,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         var position = start
         var remaining = length
         while (remaining > 0L) {
+            if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Calcul SHA-256 annulé")
             buffer.clear()
             buffer.limit(minOf(buffer.capacity().toLong(), remaining).toInt())
             val n = channel.read(buffer, position)
@@ -2584,6 +2585,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         if (uris.size != 1) { toast("Le découpage nécessite un seul fichier PKG."); return }
         val sourceUri = uris[0]
         val verify = verifyBox.isChecked
+        val deleteSourcesAfterSuccess = deleteBox.isChecked
         processing = true
         cancelled = false
         goBtnLayout.isEnabled = false
@@ -2676,6 +2678,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 failure = e.message ?: e.javaClass.simpleName
                 created.forEach { try { it.delete() } catch (_: Exception) {} }
             }
+            val deletedSourceCount = if (success && deleteSourcesAfterSuccess) deleteSourceDocuments(listOf(sourceUri)) else 0
             ui.post {
                 processing = false
                 doneUi()
@@ -2684,7 +2687,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                     lastHash = sourceHash
                     if (sourceHash != null) hashView.text = "SHA-256 (Source) : $sourceHash"
                     statusView.text = "Découpage réussi — ${created.size} partie(s), chacune sous 3,9 Go"
-                    showResultNotif("PS PKG Freedom Hub", "Découpage terminé avec succès.")
+                    if (deleteSourcesAfterSuccess) statusView.append(
+                        if (deletedSourceCount == 1) " • Source supprimée" else " • Suppression de la source impossible"
+                    )
+                    showResultNotif("PS PKG Freedom Hub", statusView.text.toString())
                     triggerSuccessReward()
                 } else {
                     statusView.text = if (cancelled) "Découpage annulé." else "Échec : ${failure ?: "erreur inconnue"}"
@@ -2733,6 +2739,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
         if (list.any { it == out }) { toast("Le fichier de sortie ne peut pas être une source."); return }
         val verify = verifyBox.isChecked
+        val deleteSourcesAfterSuccess = deleteBox.isChecked
         val expectedHash = hashField.text.toString().trim()
         if (verify && expectedHash.isNotEmpty() && !expectedHash.matches(Regex("[0-9a-fA-F]{64}"))) {
             toast("Le SHA-256 attendu doit contenir 64 caractères hexadécimaux.")
@@ -2825,6 +2832,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                     try { DocumentFile.fromSingleUri(this, out)?.delete() } catch (_: Exception) {}
                 }
             }
+            val deletedSourceCount = if (success && deleteSourcesAfterSuccess) deleteSourceDocuments(list) else 0
             ui.post {
                 processing = false
                 doneUi()
@@ -2835,9 +2843,11 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                     if (computedHash != null) hashView.text = "SHA-256 : $computedHash"
                     statusView.text = if (verify) "Fusion vérifiée avec succès en ${seconds}s"
                         else "Fusion réussie en ${seconds}s (vérification SHA-256 désactivée)"
-                    showResultNotif("PS PKG Freedom Hub", if (verify)
-                        "Fusion réussie et intégrité vérifiée."
-                    else "Fusion terminée avec succès. Vérification SHA-256 désactivée.")
+                    if (deleteSourcesAfterSuccess) statusView.append(
+                        if (deletedSourceCount == list.size) " • Sources supprimées"
+                        else " • Suppression partielle des sources"
+                    )
+                    showResultNotif("PS PKG Freedom Hub", statusView.text.toString())
                     triggerSuccessReward()
                 } else {
                     statusView.text = if (cancelled) "Fusion annulée." else "Échec : ${failure ?: "erreur inconnue"}"
@@ -2856,6 +2866,18 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         val h = lastHash ?: return
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("sha256", h))
         toast("SHA-256 copié")
+    }
+
+    private fun deleteSourceDocuments(sources: List<Uri>): Int {
+        var deleted = 0
+        for (uri in sources) {
+            val result = runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }.getOrDefault(false)
+            val fallback = if (result) true else runCatching {
+                DocumentFile.fromSingleUri(this, uri)?.delete() == true
+            }.getOrDefault(false)
+            if (fallback) deleted++
+        }
+        return deleted
     }
 
     private fun size(u: Uri): Long = PkgInspector.size(this, u)

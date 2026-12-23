@@ -32,6 +32,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.documentfile.provider.DocumentFile
 import java.io.IOException
@@ -54,6 +55,9 @@ import java.util.concurrent.Executors
 class PkgInspectorActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var metadata: TextView
+    private lateinit var analysisStatus: TextView
+    private lateinit var analysisProgress: ProgressBar
+    private var analysisPulseAnimator: ValueAnimator? = null
     private lateinit var coverFrame: FrameLayout
     private lateinit var coverImage: ImageView
     private var coverGlowAnimator: ValueAnimator? = null
@@ -137,15 +141,15 @@ class PkgInspectorActivity : Activity() {
         window.navigationBarColor=cfg.first
         rootPanel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            setPadding(dp(14),dp(10),dp(14),dp(10))
+            setPadding(dp(12),dp(12),dp(12),dp(12))
             setBackgroundColor(if(currentTheme=="CLASSIC") cfg.first else Color.TRANSPARENT)
             elevation=dp(1).toFloat()
         }
         val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(4),0,dp(10)) }
         val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-        titleView=TextView(this).apply { text="🔍  PKG INSPECTOR"; textSize=19f; setTextColor(cfg.third); typeface=Typeface.DEFAULT_BOLD }
+        titleView=TextView(this).apply { text="✦  PKG INSPECTOR"; textSize=22f; setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD); letterSpacing=.08f; setShadowLayer(dp(12).toFloat(),0f,0f,cfg.second) }
         heading.addView(titleView)
-        heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB"; textSize=9f; letterSpacing=.16f; setTextColor(cfg.second) })
+        heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB  •  ADVANCED PACKAGE EXPLORER"; textSize=8.5f; letterSpacing=.12f; setTextColor(cfg.second); typeface=Typeface.DEFAULT_BOLD })
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
         header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(150),dp(56)))
         rootPanel.addView(header)
@@ -172,9 +176,20 @@ class PkgInspectorActivity : Activity() {
         selectCard.addView(selectRow,LinearLayout.LayoutParams(-1,dp(102)))
         column.addView(selectCard,cardLp())
         val infoCard=hubCard()
+        analysisStatus=TextView(this).apply {
+            text=""; textSize=11f; setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD)
+            letterSpacing=.09f; visibility=View.GONE; setPadding(dp(8),dp(5),dp(8),dp(3))
+        }
+        analysisProgress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate=true; indeterminateTintList=android.content.res.ColorStateList.valueOf(cfg.third)
+            progressTintList=android.content.res.ColorStateList.valueOf(cfg.third); visibility=View.GONE
+            backgroundTintList=android.content.res.ColorStateList.valueOf(Color.argb(55,255,255,255))
+        }
+        infoCard.addView(analysisStatus,LinearLayout.LayoutParams(-1,-2))
+        infoCard.addView(analysisProgress,LinearLayout.LayoutParams(-1,dp(5)).apply { leftMargin=dp(8); rightMargin=dp(8); bottomMargin=dp(5) })
         metadata=TextView(this).apply {
-            text=tr("select_hint"); textSize=12f; setTextColor(cfg.fourth)
-            typeface=Typeface.create("sans-serif",Typeface.NORMAL); letterSpacing=.015f; setLineSpacing(dp(3).toFloat(),1.04f); setPadding(dp(10),dp(10),dp(10),dp(10))
+            text=tr("select_hint"); textSize=12.5f; setTextColor(cfg.fourth)
+            typeface=Typeface.create("sans-serif",Typeface.NORMAL); letterSpacing=.025f; setLineSpacing(dp(4).toFloat(),1.06f); setPadding(dp(10),dp(10),dp(10),dp(10))
         }
         infoCard.addView(metadata)
         val infoActions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -257,6 +272,9 @@ class PkgInspectorActivity : Activity() {
             rootFrame.addView(inspectorBusView,FrameLayout.LayoutParams(dp(180),dp(110),Gravity.TOP or Gravity.START))
         }
         setContentView(rootFrame)
+        rootPanel.alpha=0f
+        rootPanel.translationY=dp(14).toFloat()
+        rootPanel.animate().alpha(1f).translationY(0f).setDuration(420L).start()
         styleTree()
         translateInspectorViewTree(rootPanel)
         setupInspectorUniverseMedia()
@@ -532,8 +550,8 @@ class PkgInspectorActivity : Activity() {
     private fun hubCard()=LinearLayout(this).apply {
         orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(10),dp(12),dp(10))
         val p=themeColors()
-        background=GradientDrawable().apply { setColor(p.card); cornerRadius=dp(8).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
-        elevation=dp(2).toFloat()
+        background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(p.card,Color.rgb((Color.red(p.card)*0.82f).toInt().coerceIn(0,255),(Color.green(p.card)*0.82f).toInt().coerceIn(0,255),(Color.blue(p.card)*0.82f).toInt().coerceIn(0,255)))).apply { cornerRadius=dp(15).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
+        elevation=dp(5).toFloat()
     }
     private fun cardLp()=LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(2) }
     // Même construction visuelle que ConverterActivity.customButton(), adaptée au ruban horizontal.
@@ -551,17 +569,18 @@ class PkgInspectorActivity : Activity() {
             gravity=Gravity.CENTER
             setPadding(dp(11),dp(8),dp(11),dp(8))
         }
-        val normalBg=GradientDrawable().apply {
-            setColor(Color.parseColor(bgHex)); cornerRadius=dp(6).toFloat()
-            setStroke(dp(2),Color.parseColor(borderHex))
+        val normalBg=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.parseColor(bgHex),Color.parseColor(p.press))).apply {
+            cornerRadius=dp(10).toFloat()
+            setStroke(dp(1),Color.parseColor(borderHex))
         }
-        val pressedBg=GradientDrawable().apply {
-            setColor(Color.parseColor(p.press)); cornerRadius=dp(6).toFloat()
-            setStroke(dp(3),Color.WHITE)
+        val pressedBg=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.parseColor(p.press),Color.parseColor(bgHex))).apply {
+            cornerRadius=dp(10).toFloat()
+            setStroke(dp(2),Color.WHITE)
         }
         content.background=normalBg
         content.addView(TextView(this).apply {
-            text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=if(label.contains("MENU")) 12f else 10.5f
+            text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=if(label.contains("MENU")) 12.5f else 11f
+            setShadowLayer(dp(5).toFloat(),0f,0f,Color.argb(110,255,255,255))
             setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
             maxLines=1
         },LinearLayout.LayoutParams(-2,-2))
@@ -825,6 +844,8 @@ class PkgInspectorActivity : Activity() {
     private fun styleTree() {
         val p=themeColors()
         metadata.setTextColor(p.fourth)
+        analysisStatus.setTextColor(p.third)
+        analysisProgress.indeterminateTintList=android.content.res.ColorStateList.valueOf(p.third)
     }
     private fun menuText(fr:String,en:String,es:String,pt:String,de:String):String = when(currentLang){"en"->en;"es"->es;"pt"->pt;"de"->de;else->fr}
     private fun showInspectorMenu() {
@@ -1322,6 +1343,7 @@ class PkgInspectorActivity : Activity() {
         val name=try { contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) ?: "package.pkg" else "package.pkg" } ?: "package.pkg" } catch (_:Exception) { "package.pkg" }
         val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
         if(ext !in setOf("pkg","fpkg","exfat","ffpkg","ffpfs")) {
+            analysisPulseAnimator?.cancel(); analysisStatus.visibility=View.GONE; analysisProgress.visibility=View.GONE
             inspectionGeneration++
             selectedUri=null
             selectedForBatch.clear()
@@ -1353,7 +1375,18 @@ class PkgInspectorActivity : Activity() {
         indexedTrophies=emptyList()
         indexedActivities=emptyList()
         indexedExecutables=emptyList()
-        metadata.text=styledInfo("ANALYSE DU PACKAGE\nLecture des index internes, sans extraction.")
+        val displayFormat=ext.uppercase(Locale.ROOT)
+        analysisStatus.text="◈  ANALYSE DU $displayFormat…"
+        analysisStatus.visibility=View.VISIBLE
+        analysisProgress.visibility=View.VISIBLE
+        analysisStatus.alpha=1f
+        analysisPulseAnimator?.cancel()
+        analysisPulseAnimator=ValueAnimator.ofFloat(0.45f,1f).apply {
+            duration=760L; repeatMode=ValueAnimator.REVERSE; repeatCount=ValueAnimator.INFINITE
+            addUpdateListener { value -> if(analysisStatus.visibility==View.VISIBLE) analysisStatus.alpha=value.animatedValue as Float }
+            start()
+        }
+        metadata.text=styledInfo("ANALYSE DU $displayFormat\nLecture des index internes, sans extraction.")
         tree.removeAllViews()
         worker.execute {
             val result=DumpForgeInspector.inspectFile(this,uri,sourceExt)
@@ -1364,6 +1397,9 @@ class PkgInspectorActivity : Activity() {
             val classification=if(result!=null) classifyPackage(uri,sourceExt) else ""
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
+                analysisPulseAnimator?.cancel(); analysisPulseAnimator=null
+                analysisStatus.visibility=View.GONE
+                analysisProgress.visibility=View.GONE
                 if(result==null) {
                     inspection=null
                     treeEntries=emptyList()
@@ -2108,7 +2144,7 @@ class PkgInspectorActivity : Activity() {
                 orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                 setPadding(dp(8)+dp(depth*13),dp(8),dp(8),dp(8))
                 val p=themeColors()
-                background=GradientDrawable().apply { setColor(if(isDir) Color.argb(75, Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(34,255,255,255)); cornerRadius=dp(5).toFloat() }
+                background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(if(isDir) Color.argb(105,Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(48,Color.red(p.third),Color.green(p.third),Color.blue(p.third)),Color.argb(22,255,255,255))).apply { cornerRadius=dp(9).toFloat(); setStroke(dp(1),if(isDir) Color.argb(125,Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(45,255,255,255)) }
             }
             val selection=CheckBox(this).apply {
                 isChecked = selectedForBatch.containsKey(entry.path)
@@ -2122,7 +2158,7 @@ class PkgInspectorActivity : Activity() {
             val icon=TextView(this).apply { text=if(isDir) (if(entry.path in expanded) "▾ 📁" else "▸ 📁") else if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼" else "📄"; textSize=13f; setPadding(0,0,dp(8),0) }
             val name=TextView(this).apply {
                 text=entry.path.substringAfterLast('/')+(if(isDir) "" else "  ·  "+humanSize(entry.size))
-                textSize=11.5f; setTextColor(if(isDir) themeColors().second else Color.WHITE)
+                textSize=12f; setTextColor(if(isDir) themeColors().second else themeColors().third)
                 typeface=if(isDir) Typeface.DEFAULT_BOLD else Typeface.MONOSPACE
                 maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
             }

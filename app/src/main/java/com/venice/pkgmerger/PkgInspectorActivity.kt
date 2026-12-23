@@ -166,10 +166,6 @@ open class PkgInspectorHost : ConverterActivity() {
         val savedTheme=prefs.getString("theme","CLASSIC") ?: "CLASSIC"
         currentTheme=if(BuildConfig.FLAVOR=="lite" || savedTheme !in setOf("CLASSIC","FORTNITE","GOW")) "CLASSIC" else savedTheme
         currentLang=prefs.getString("lang","fr") ?: "fr"
-        val prefs=getSharedPreferences("pkg_prefs", MODE_PRIVATE)
-        val savedTheme=prefs.getString("theme","CLASSIC") ?: "CLASSIC"
-        currentTheme=if(BuildConfig.FLAVOR=="lite" || savedTheme !in setOf("CLASSIC","FORTNITE","GOW")) "CLASSIC" else savedTheme
-        currentLang=prefs.getString("lang","fr") ?: "fr"
         val cfg=themeColors()
         window.statusBarColor=cfg.first
         window.navigationBarColor=cfg.first

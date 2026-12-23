@@ -285,15 +285,17 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
 
     data class DeleteResult(val entryId:Int,val newEntryCount:Int,val tableBytesWritten:Int,val signatureInvalidated:Boolean,val payloadReclaimed:Boolean)
 
-    fun deleteEntryByName(internalPath:String,allowIntegrityInvalidation:Boolean=false):DeleteResult {
-        val normalizedPath=internalPath.replace('\\','/').trimStart('/').lowercase(Locale.ROOT)
-        if(normalizedPath in setOf("sce_sys/param.sfo","sce_sys/param.json","sce_sys/eboot.bin","eboot.bin")) {
-            throw IOException("Suppression refusée pour un fichier d'identité ou d'exécution essentiel du package")
-        }
+    fun deleteEntryByName(
+        internalPath:String,
+        allowIntegrityInvalidation:Boolean=false,
+        expectedSize:Long=-1L
+    ):DeleteResult {
+        val normalizedPath=internalPath.replace('\\','/').trimStart('/')
         val size=source.sourceSize()
         if(size<PKG_HEADER_SIZE) throw IOException("PKG incomplet")
         val header=source.readSourceRange(0L,PKG_HEADER_SIZE)
         val view=ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
+        if(view.getInt(0)!=0x7F434E54) throw IOException("Signature PKG invalide")
         val count=view.getInt(0x10)
         val tableOffset=view.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if(count<=1 || count>MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide pour une suppression")
@@ -301,10 +303,16 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(tableLength>MAX_DELETE_TABLE_BYTES || tableOffset<PKG_HEADER_SIZE ||
             tableOffset>size || tableLength>size-tableOffset ||
             tableLength+PKG_HEADER_SIZE>MAX_TRANSACTION_BYTES) {
-            throw IOException("Table PKG trop volumineuse ou invalide pour une suppression transactionnelle")
+            throw IOException("Table PKG trop volumineuse ou invalide pour une suppression")
         }
         val table=source.readSourceRange(tableOffset,tableLength.toInt())
         val tableView=ByteBuffer.wrap(table).order(ByteOrder.BIG_ENDIAN)
+
+        // La table des noms n'est qu'une méthode de résolution. Si elle est absente
+        // ou endommagée, on retrouve l'entrée affichée grâce à sa taille physique
+        // remontée par l'arborescence Dump Forge.
+        var matchingIndex=-1
+        var matchingEntryId:Int?=null
         var namesOffset=-1L
         var namesLength=-1L
         for(i in 0 until count) {
@@ -315,41 +323,52 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
                 break
             }
         }
-        if(namesOffset<0L || namesLength<=0L || namesLength>MAX_METADATA_BYTES ||
-            namesOffset>size || namesLength>size-namesOffset) {
-            throw IOException("Table des noms PKG absente ou invalide")
-        }
-        if(tableLength+PKG_HEADER_SIZE+namesLength>MAX_TRANSACTION_BYTES) {
-            throw IOException("Table PKG et table des noms trop volumineuses pour une transaction sûre")
-        }
-        val names=source.readSourceRange(namesOffset,namesLength.toInt())
-        var matchingEntryId:Int?=null
-        var matchingIndex=-1
-        for(i in 0 until count) {
-            val record=i*ENTRY_SIZE
-            val id=tableView.getInt(record)
-            val nameOffset=tableView.getInt(record+4).toLong() and 0xFFFF_FFFFL
-            if(nameOffset==0L || id==0x1 || id==0x10 || id==0x20 || id==0x80 || id==0x100 || id==0x200) continue
-            if(nameOffset>=names.size.toLong()) continue
-            var end=nameOffset.toInt()
-            while(end<names.size && names[end].toInt()!=0) end++
-            if(end==names.size) continue
-            val name=try {
-                Charsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(names,nameOffset.toInt(),end-nameOffset.toInt())).toString()
-            } catch(_:Exception) { throw IOException("Nom UTF-8 invalide dans la table des noms PKG") }
-            if(name==internalPath) {
-                if(matchingEntryId!=null) throw IOException("Chemin PKG ambigu : plusieurs entrées portent ce nom")
-                matchingEntryId=id
-                matchingIndex=i
+        val namesValid=namesOffset>=0L && namesLength>0L && namesLength<=MAX_METADATA_BYTES &&
+            namesOffset<=size && namesLength<=size-namesOffset
+        if(namesValid) {
+            val names=source.readSourceRange(namesOffset,namesLength.toInt())
+            for(i in 0 until count) {
+                val record=i*ENTRY_SIZE
+                val id=tableView.getInt(record)
+                val nameOffset=tableView.getInt(record+4).toLong() and 0xFFFF_FFFFL
+                if(nameOffset==0L || id==0x1 || id==0x10 || id==0x20 || id==0x80 || id==0x100 || id==0x200) continue
+                if(nameOffset>=names.size.toLong()) continue
+                var end=nameOffset.toInt()
+                while(end<names.size && names[end].toInt()!=0) end++
+                if(end==names.size) continue
+                val name=runCatching {
+                    Charsets.UTF_8.newDecoder()
+                        .onMalformedInput(CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(CodingErrorAction.REPORT)
+                        .decode(ByteBuffer.wrap(names,nameOffset.toInt(),end-nameOffset.toInt())).toString()
+                }.getOrNull() ?: continue
+                if(name==normalizedPath || name==internalPath) {
+                    if(matchingEntryId!=null) throw IOException("Plusieurs entrées PKG correspondent à ce chemin")
+                    matchingEntryId=id
+                    matchingIndex=i
+                }
             }
         }
-        val entryId=matchingEntryId ?: throw IOException("Entrée PKG introuvable : $internalPath")
-        if(!allowIntegrityInvalidation) {
-            throw IOException("Attention : la suppression invalide la signature et les empreintes PKG. Confirme explicitement cette opération.")
+        if(matchingEntryId==null && expectedSize>=0L) {
+            val candidates=(0 until count).mapNotNull { i ->
+                val record=i*ENTRY_SIZE
+                val id=tableView.getInt(record)
+                val offset=tableView.getInt(record+16).toLong() and 0xFFFF_FFFFL
+                val length=tableView.getInt(record+20).toLong() and 0xFFFF_FFFFL
+                if(id in setOf(0x1,0x10,0x20,0x80,0x100,0x200) || length!=expectedSize ||
+                    length==0L || offset>size || length>size-offset) null else i to id
+            }
+            if(candidates.size==1) {
+                matchingIndex=candidates[0].first
+                matchingEntryId=candidates[0].second
+            } else if(candidates.size>1) {
+                throw IOException("Plusieurs entrées PKG ont la même taille : impossible d'identifier celle sélectionnée sans risque.")
+            }
         }
+        val entryId=matchingEntryId ?: throw IOException(
+            if(!namesValid) "Table des noms absente/invalide et correspondance physique introuvable pour « $normalizedPath »."
+            else "Entrée PKG introuvable : $normalizedPath"
+        )
         val plan=NativeEngine.planPkgDelete(header,table,size,entryId)
         if(!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })
         val json=JSONObject(plan.removePrefix("OK:"))
@@ -366,13 +385,12 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val destinationIndex=matchingIndex*ENTRY_SIZE
         val remaining=(count-matchingIndex-1)*ENTRY_SIZE
         if(remaining>0) System.arraycopy(table,sourceIndex,newTable,destinationIndex,remaining)
-        java.util.Arrays.fill(newTable,newTable.size-ENTRY_SIZE,newTable.size,0.toByte())
+        java.util.Arrays.fill(newTable,newTable.size-ENTRY_SIZE, newTable.size,0.toByte())
         val newHeader=header.copyOf()
         ByteBuffer.wrap(newHeader).order(ByteOrder.BIG_ENDIAN).putInt(0x10,newCount)
         source.writeSourceSegments(listOf(
             SourceRangePatch(0L,header,newHeader),
-            SourceRangePatch(tableOffset,table,newTable),
-            SourceRangePatch(namesOffset,names,names)
+            SourceRangePatch(tableOffset,table,newTable)
         ))
         return DeleteResult(entryId,newCount,newTable.size,true,false)
     }

@@ -470,6 +470,14 @@ jobs:
           mkdir -p app/src/lite/res/values
           mkdir -p app/src/full/res/values
 
+          # Icône dédiée à la variante Lite
+          mkdir -p app/src/lite/res/drawable-nodpi
+          if [ ! -f ic_app_logo_lite.png ]; then
+            echo "Erreur : ic_app_logo_lite.png est introuvable à la racine du dépôt."
+            exit 1
+          fi
+          cp ic_app_logo_lite.png app/src/lite/res/drawable-nodpi/ic_app_logo_lite.png
+
           write() {
             f="$1"
             echo "  écrit   $f"
@@ -683,6 +691,18 @@ jobs:
                   </provider>
               </application>
 
+          </manifest>
+          EOF
+
+          # La variante Lite remplace uniquement son icône ; Full conserve l'icône principale.
+          write app/src/lite/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:tools="http://schemas.android.com/tools">
+              <application
+                  android:icon="@drawable/ic_app_logo_lite"
+                  android:roundIcon="@drawable/ic_app_logo_lite"
+                  tools:replace="android:icon,android:roundIcon" />
           </manifest>
           EOF
 

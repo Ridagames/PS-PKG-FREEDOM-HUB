@@ -1265,6 +1265,8 @@ open class PkgInspectorHost : ConverterActivity() {
             if (selected != currentTheme) {
                 val returnToConverter = inspectorReturnToConverter
                 val selectedPackage = selectedUri
+                universeVideoPositionMs = 0
+                universeMusicPositionMs = 0
                 runCatching { universeVideo?.stopPlayback() }
                 universeVideo = null
                 runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }

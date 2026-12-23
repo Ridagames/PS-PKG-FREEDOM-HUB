@@ -4,7 +4,7 @@ name: Build Android APK (Lite & Full)
   workflow_dispatch:
     inputs:
       regenerate:
-        description: "Réécrire les sources depuis ce workflow"
+        description: "Régénérer les fichiers de configuration et ressources"
         type: boolean
         default: false
 
@@ -486,7 +486,12 @@ jobs:
           write() {
             f="$1"
             case "$f" in
-              .gitignore|settings.gradle.kts|build.gradle.kts|gradle.properties|app/build.gradle.kts|app/src/main/AndroidManifest.xml|app/src/main/res/drawable/ic_app_logo.xml|app/src/main/java/com/venice/pkgmerger/MainActivity.kt|app/src/main/java/com/venice/pkgmerger/PkgInspectorActivity.kt)
+              app/src/main/AndroidManifest.xml|app/src/main/java/com/venice/pkgmerger/MainActivity.kt|app/src/main/java/com/venice/pkgmerger/PkgInspectorActivity.kt|app/src/main/res/drawable/ic_app_logo.xml)
+                echo "  conservé $f (source de référence du dépôt)"
+                cat >/dev/null
+                return
+                ;;
+              .gitignore|settings.gradle.kts|build.gradle.kts|gradle.properties|app/build.gradle.kts)
                 if [ "$REGENERATE" != "true" ] && [ -f "$f" ]; then
                   echo "  conservé $f (source suivie dans le dépôt)"
                   cat >/dev/null

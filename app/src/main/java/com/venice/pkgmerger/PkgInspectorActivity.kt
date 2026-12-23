@@ -182,7 +182,7 @@ open class PkgInspectorHost : ConverterActivity() {
         window.statusBarColor=palette.first
         window.navigationBarColor=palette.first
         if (canReuse) {
-            setContentView(rootFrame)
+            displayHubScreen(rootFrame)
             resumeInspectorUniverseMedia()
             return
         }
@@ -321,7 +321,7 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             rootFrame.addView(inspectorBusView,FrameLayout.LayoutParams(dp(180),dp(110),Gravity.TOP or Gravity.START))
         }
-        setContentView(rootFrame)
+        displayHubScreen(rootFrame)
         rootPanel.alpha=0f
         rootPanel.translationY=dp(14).toFloat()
         rootPanel.animate().alpha(1f).translationY(0f).setDuration(420L).start()

@@ -489,7 +489,7 @@ jobs:
           write() {
             f="$1"
             case "$f" in
-              app/src/main/AndroidManifest.xml|app/src/main/java/com/venice/pkgmerger/MainActivity.kt|app/src/main/java/com/venice/pkgmerger/PkgInspectorActivity.kt|app/src/main/java/com/venice/pkgmerger/HubSharedMenu.kt|app/src/main/res/drawable/ic_app_logo.xml)
+              app/src/main/AndroidManifest.xml|app/src/main/java/com/venice/pkgmerger/MainActivity.kt|app/src/main/java/com/venice/pkgmerger/PkgInspectorActivity.kt|app/src/main/java/com/venice/pkgmerger/HubSharedMenu.kt|app/src/main/res/drawable/ic_app_logo.xml|app/src/main/res/xml/file_paths.xml)
                 echo "  conservé $f (source de référence du dépôt)"
                 cat >/dev/null
                 return

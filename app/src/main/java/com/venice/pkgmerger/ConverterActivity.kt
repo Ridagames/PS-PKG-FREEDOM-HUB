@@ -148,8 +148,8 @@ open class ConverterActivity : Activity() {
                     if (converterVideoResumePositionMs > 0) {
                         val position = converterVideoResumePositionMs
                         converterVideoResumePositionMs = 0
-                        video.setOnSeekCompleteListener { video.start() }
                         video.seekTo(position)
+                        video.start()
                     } else if (!video.isPlaying) video.start()
                 }
             }

@@ -1136,8 +1136,8 @@ class PkgInspectorActivity : Activity() {
         startActivity(intent)
     }
     private fun chooseInspectorLanguage() {
-        val p=themeColors()
-        HubSharedMenu.showLanguagePicker(this,p.card,p.border,p.third,currentLang) { selected ->
+        val cfg=inspectorDialogTheme()
+        HubSharedMenu.showLanguagePicker(this,cfg.card,cfg.border,cfg.primaryText,currentLang) { selected ->
             if(selected!=currentLang) {
                 getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("lang",selected).apply()
                 currentLang=selected
@@ -1162,7 +1162,7 @@ class PkgInspectorActivity : Activity() {
             background=GradientDrawable().apply { setColor(cfg.card); cornerRadius=dp(10).toFloat(); setStroke(dp(2),Color.parseColor(cfg.border)) }
         }
         dialogView.addView(TextView(this).apply {
-            text="🌐 "+menuText("OPTIONS & MENU","OPTIONS & MENU","OPCIONES Y MENÚ","OPÇÕES E MENU","OPTIONEN & MENÜ")
+            text="🌐 "+menuText("⚙️ MENU","⚙️ MENU","⚙️ MENÚ","⚙️ MENU","⚙️ MENÜ")
             textSize=14f; setTextColor(cfg.primaryText); setTypeface(null,Typeface.BOLD); setPadding(0,0,0,dp(8))
         })
         dialogView.addView(TextView(this).apply { text=restartMsg; textSize=12f; setTextColor(Color.WHITE); setPadding(0,0,0,dp(12)) })

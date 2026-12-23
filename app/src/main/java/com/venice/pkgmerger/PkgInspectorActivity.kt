@@ -147,6 +147,8 @@ open class PkgInspectorHost : ConverterActivity() {
         if (!inspectorScreenVisible) return
         inspectorScreenVisible = false
         inspectorResumed = false
+        runCatching { universeVideo?.currentPosition?.let { if (it > 0) universeVideoPositionMs = it } }
+        runCatching { universeMusicPlayer?.currentPosition?.let { if (it > 0) universeMusicPositionMs = it } }
         inspectorBusHandler.removeCallbacksAndMessages(null)
         runCatching { universeVideo?.pause() }
         runCatching { universeMusicPlayer?.pause() }
@@ -189,6 +191,9 @@ open class PkgInspectorHost : ConverterActivity() {
         val cfg=themeColors()
         window.statusBarColor=cfg.first
         window.navigationBarColor=cfg.first
+        if (::rootFrame.isInitialized) {
+            (rootFrame.parent as? android.view.ViewGroup)?.removeView(rootFrame)
+        }
         rootPanel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(12),dp(12),dp(12),dp(12))
@@ -1249,8 +1254,16 @@ open class PkgInspectorHost : ConverterActivity() {
         val p=themeColors()
         HubSharedMenu.showUniversePicker(this,p.card,p.border,p.third,currentTheme,currentLang) { selected ->
             getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("theme",selected).apply()
-            currentTheme=selected
-            recreate()
+            if (selected == currentTheme) return@showUniversePicker
+            val returnToConverter = inspectorReturnToConverter
+            val selectedPackage = selectedUri
+            currentTheme = selected
+            inspectorScreenVisible = false
+            showPkgInspectorScreen()
+            inspectorReturnToConverter = returnToConverter
+            if (selectedPackage != null) {
+                onActivityResult(7412, RESULT_OK, Intent().setData(selectedPackage))
+            }
         }
     }
 

@@ -28,8 +28,32 @@ android {
 
     kotlinOptions { jvmTarget = "17" }
 
+    flavorDimensions.add("version")
+
+    productFlavors {
+        create("lite") {
+            dimension = "version"
+            applicationIdSuffix = ".lite"
+        }
+        create("full") {
+            dimension = "version"
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("release.jks")
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("ALIAS") ?: ""
+            keyPassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+        }
+    }
+
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
 }
 
@@ -39,23 +63,18 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
 }
 
-// Tâche ultra-robuste : nettoie automatiquement tout caractère non valide au début des ressources
+// Nettoyage défensif des noms de ressources avant compilation.
 tasks.register("sanitizeResourceNames") {
     doLast {
         val resDir = file("src/main/res")
         if (resDir.exists()) {
-            resDir.walkTopDown().forEach { file ->
-                if (file.isFile) {
-                    val name = file.name
-                    // Si le nom ne commence pas par une lettre minuscule de a à z
-                    if (!name.matches(Regex("^[a-z].*"))) {
-                        // Supprime tous les caractères spéciaux / chiffres / symboles au début et met en minuscules
-                        val cleanName = name.replace(Regex("^[^a-zA-Z]+"), "").lowercase()
-                        if (cleanName.isNotEmpty() && cleanName != name) {
-                            val newFile = File(file.parent, cleanName)
-                            if (file.renameTo(newFile)) {
-                                println("✅ Nettoyage automatique : '$name' a été renommé proprement en '$cleanName'")
-                            }
+            resDir.walkTopDown().forEach { resource ->
+                if (resource.isFile && !resource.name.matches(Regex("^[a-z].*"))) {
+                    val cleanName = resource.name.replace(Regex("^[^a-zA-Z]+"), "").lowercase()
+                    if (cleanName.isNotEmpty() && cleanName != resource.name) {
+                        val target = File(resource.parent, cleanName)
+                        if (resource.renameTo(target)) {
+                            println("Renamed resource '${resource.name}' to '${target.name}'")
                         }
                     }
                 }
@@ -64,7 +83,6 @@ tasks.register("sanitizeResourceNames") {
     }
 }
 
-// S'exécute avant la construction pour intercepter et corriger les fichiers à la volée
 tasks.named("preBuild") {
     dependsOn("sanitizeResourceNames")
 }

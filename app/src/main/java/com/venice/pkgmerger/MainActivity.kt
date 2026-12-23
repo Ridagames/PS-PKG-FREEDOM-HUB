@@ -489,7 +489,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 return@setOnClickListener
             }
             val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE)) }
+            runCatching { runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE)) } }
             if (currentTheme == "GOW") {
                 playClickSound("gow_click")
             } else if (currentTheme == "FORTNITE") {
@@ -711,7 +711,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
         bus.setOnClickListener {
             val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            vibrator?.vibrate(VibrationEffect.createOneShot(100, VibrationEffect.DEFAULT_AMPLITUDE))
+            runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(100, VibrationEffect.DEFAULT_AMPLITUDE)) }
             bus.animate().scaleX((if (goRight) 1.4f else -1.4f)).scaleY(1.4f).setDuration(80).withEndAction {
                 bus.animate().scaleX((if (goRight) 1.25f else -1.25f)).scaleY(1.25f).setDuration(80).start()
             }.start()
@@ -1144,7 +1144,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 
                 rewardChestView?.setOnClickListener {
                     val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                    vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
+                    runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE)) }
                     rewardChestView?.animate()?.scaleX(1.35f)?.scaleY(1.35f)?.setDuration(90)?.withEndAction {
                         rewardChestView?.animate()?.scaleX(1.0f)?.scaleY(1.0f)?.setDuration(90)?.start()
                     }?.start()

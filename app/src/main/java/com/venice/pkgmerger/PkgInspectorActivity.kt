@@ -184,7 +184,7 @@ open class PkgInspectorHost : ConverterActivity() {
         window.statusBarColor=palette.first
         window.navigationBarColor=palette.first
         if (canReuse) {
-            displayHubScreen(rootFrame)
+            showToolView(rootFrame)
             resumeInspectorUniverseMedia()
             return
         }

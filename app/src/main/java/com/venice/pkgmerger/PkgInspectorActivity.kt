@@ -193,7 +193,7 @@ open class PkgInspectorHost : ConverterActivity() {
         if (canReuse) {
             showToolView(rootFrame)
             resumeInspectorUniverseMedia()
-            if (::coverFrame.isInitialized && coverFrame.visibility == View.VISIBLE) startCoverGlow()
+            if (::coverFrame.isInitialized && coverFrame.visibility == View.VISIBLE) startPackageCoverGlow()
             return
         }
         val cfg=themeColors()
@@ -3342,10 +3342,8 @@ open class PkgInspectorHost : ConverterActivity() {
         metadata.visibility=View.VISIBLE
     }
 
-    // Même taille, coins arrondis et lueur animée que ConverterActivity.startCoverGlow().
-    private fun applyPackageCover(bitmap:Bitmap) {
-        coverImage.setImageBitmap(bitmap)
-        coverFrame.visibility=View.VISIBLE
+    // Même taille, coins arrondis et lueur animée que le Convertisseur.
+    private fun startPackageCoverGlow() {
         coverGlowAnimator?.cancel()
         val base=Color.parseColor(themeColors().border)
         coverGlowAnimator=ValueAnimator.ofArgb(base,Color.WHITE).apply {
@@ -3359,6 +3357,12 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             start()
         }
+    }
+
+    private fun applyPackageCover(bitmap:Bitmap) {
+        coverImage.setImageBitmap(bitmap)
+        coverFrame.visibility=View.VISIBLE
+        startPackageCoverGlow()
     }
 
     private fun showArtwork() {

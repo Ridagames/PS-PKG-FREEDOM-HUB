@@ -69,6 +69,7 @@ open class ConverterActivity : Activity() {
     @Volatile private var cancelRequested = false
     private var lastConverterNotifTime = 0L
     private var converterScreenVisible = false
+    private var converterScreenBuilt = false
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var sourceLabel: TextView
@@ -109,19 +110,60 @@ open class ConverterActivity : Activity() {
         if (busy) return
         cleanupStaleConverterFiles()
         val prefs = getSharedPreferences("pkg_prefs", MODE_PRIVATE)
-        currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
+        val nextTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
             else prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
-        currentLang = prefs.getString("lang", "fr") ?: "fr"
+        val nextLang = prefs.getString("lang", "fr") ?: "fr"
+        val themeChanged = converterScreenBuilt && currentTheme != nextTheme
+        val languageChanged = converterScreenBuilt && currentLang != nextLang
+        currentTheme = nextTheme
+        currentLang = nextLang
         theme = resolveTheme(currentTheme)
-        converterVideoResumePositionMs = (this as? MainActivity)?.consumeThemeVideoPositionForConverter() ?: 0
-        converterMusicResumePositionMs = (this as? MainActivity)?.consumeThemeMusicPositionForConverter() ?: 0
+        if (!converterScreenBuilt) {
+            converterVideoResumePositionMs = (this as? MainActivity)?.consumeThemeVideoPositionForConverter() ?: 0
+            converterMusicResumePositionMs = (this as? MainActivity)?.consumeThemeMusicPositionForConverter() ?: 0
+        }
         converterScreenVisible = true
         prefs.edit().putBoolean("converter_active", true).apply()
-        if (sourceUri != null) rebuildForUniverseChange() else {
-            buildScreen()
-            scheduleUniverseBus()
+        when {
+            !converterScreenBuilt -> {
+                buildScreen()
+                converterScreenBuilt = true
+                scheduleUniverseBus()
+            }
+            themeChanged || languageChanged -> rebuildForUniverseChange()
+            else -> {
+                displayHubScreen(rootFrame)
+                resumeConverterMedia()
+                if (sourceCoverFrame.visibility == View.VISIBLE) startCoverGlow()
+                scheduleUniverseBus()
+            }
         }
         (this as? MainActivity)?.setConverterScreenMediaVisible(true)
+    }
+
+    private fun resumeConverterMedia() {
+        runCatching {
+            universeVideo?.let { video ->
+                if (video.visibility == View.VISIBLE) {
+                    if (converterVideoResumePositionMs > 0) {
+                        val position = converterVideoResumePositionMs
+                        converterVideoResumePositionMs = 0
+                        video.setOnSeekCompleteListener { video.start() }
+                        video.seekTo(position)
+                    } else if (!video.isPlaying) video.start()
+                }
+            }
+        }
+        runCatching {
+            universeMusicPlayer?.let { player ->
+                if (converterMusicResumePositionMs > 0) {
+                    val position = converterMusicResumePositionMs
+                    converterMusicResumePositionMs = 0
+                    player.seekTo(position)
+                }
+                if (!player.isPlaying) player.start()
+            }
+        }
     }
 
     protected fun isConverterScreenVisible(): Boolean = converterScreenVisible
@@ -145,21 +187,21 @@ open class ConverterActivity : Activity() {
         // Ne pas effacer converter_active ici : lors d'un redémarrage,
         // le nouveau MainActivity peut déjà avoir réactivé l'écran convertisseur.
         universeHandler.removeCallbacksAndMessages(null)
-        // Transférer la position au lecteur de Fusion/Splitter avant fermeture.
+        // Conserver l'état du Convertisseur : on masque sa vue sans la détruire.
         val videoPosition = runCatching { universeVideo?.currentPosition ?: 0 }.getOrDefault(0)
         val musicPosition = runCatching { universeMusicPlayer?.currentPosition ?: 0 }.getOrDefault(0)
+        if (videoPosition > 0) converterVideoResumePositionMs = videoPosition
+        if (musicPosition > 0) converterMusicResumePositionMs = musicPosition
         (this as? MainActivity)?.setThemeVideoPositionFromConverter(videoPosition)
         (this as? MainActivity)?.setThemeMusicPositionFromConverter(musicPosition)
-        runCatching { universeVideo?.stopPlayback() }
-        universeVideo = null
+        runCatching { universeVideo?.pause() }
+        runCatching { universeMusicPlayer?.pause() }
         universeBus?.animate()?.cancel()
         universeBus?.clearAnimation()
         universeBus?.visibility = View.GONE
-        universeBus = null
+        universeBusRunActive = false
         runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
         universeBusPlayer = null
-        runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
-        universeMusicPlayer = null
         coverGlowAnimator?.cancel()
         coverGlowAnimator = null
         (this as? MainActivity)?.returnFromConverterScreen()

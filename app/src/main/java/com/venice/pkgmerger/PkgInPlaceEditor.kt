@@ -148,7 +148,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val tableOffset=headerView.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if(count<=0 || count>=MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide pour un ajout")
         val tableLength=Math.multiplyExact(count.toLong(),ENTRY_SIZE.toLong())
-        if(tableLength>MAX_TABLE_BYTES || tableOffset<PKG_HEADER_SIZE ||
+        if(tableLength>MAX_TABLE_BYTES || tableOffset<MIN_CNT_TABLE_OFFSET ||
             tableOffset>size || tableLength>size-tableOffset) {
             throw IOException("Table PKG invalide ou trop volumineuse")
         }
@@ -331,7 +331,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val tableOffset=view.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if(count<=1 || count>MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide pour une suppression")
         val tableLength=count.toLong()*ENTRY_SIZE
-        if(tableLength>MAX_DELETE_TABLE_BYTES || tableOffset<PKG_HEADER_SIZE ||
+        if(tableLength>MAX_DELETE_TABLE_BYTES || tableOffset<MIN_CNT_TABLE_OFFSET ||
             tableOffset>size || tableLength>size-tableOffset ||
             tableLength+PKG_HEADER_SIZE>MAX_TRANSACTION_BYTES) {
             throw IOException("Table PKG trop volumineuse ou invalide pour une suppression")
@@ -445,7 +445,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             throw IOException("Nombre d'entrées PKG invalide")
         }
         val tableLength = entryCount.toLong() * ENTRY_SIZE
-        if (tableLength > MAX_WRITE_BYTES || tableOffset < PKG_HEADER_SIZE ||
+        if (tableLength > MAX_WRITE_BYTES || tableOffset < MIN_CNT_TABLE_OFFSET ||
             tableOffset > sourceSize || tableLength > sourceSize - tableOffset) {
             throw IOException("Table des entrées PKG invalide ou trop volumineuse")
         }
@@ -541,9 +541,6 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         return ReplaceResult(entryId, Math.addExact(base,selectedOffset), replacement.size, signatureInvalidated = true, integrityDigestsUpdated = false)
     }
 
-    private fun isSupportedPkgMagic(magic:Int):Boolean =
-        magic==0x7F434E54 || magic==0x7F464948 || magic==0x7F4C4948
-
     private fun invalidPkgHeaderMessage(magic:Int):String =
         "En-tête PKG invalide : magic 0x"+String.format(Locale.ROOT,"%08X",magic)+
             " (attendu CNT 0x7F434E54 ou FIH PS5 0x7F464948). Vérifie le package complet."
@@ -570,6 +567,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
 
     private companion object {
         const val PKG_HEADER_SIZE = 0x1000
+        const val MIN_CNT_TABLE_OFFSET = 0x5A0
         const val FIH_HEADER_SIZE = 0x10000
         const val FIH_CNT_OFFSET_FIELD = 0x58
         const val FIH_CNT_SIZE_FIELD = 0xA0

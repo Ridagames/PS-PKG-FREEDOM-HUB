@@ -51,8 +51,9 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
             throw IOException("Chemin PFS invalide")
         }
         val protected=normalized.lowercase(java.util.Locale.ROOT)
-        if(protected in setOf("eboot.bin","sce_sys/param.sfo","sce_sys/param.json","sce_sys/eboot.bin")) {
-            throw IOException("Suppression refusée pour un fichier d'identité ou d'exécution essentiel")
+        // eboot.bin est un fichier ordinaire : seule l'identification du dump reste protégée.
+        if(protected in setOf("sce_sys/param.sfo","sce_sys/param.json")) {
+            throw IOException("Suppression refusée pour une métadonnée d'identification")
         }
         val geometry=loadGeometry()
         if(geometry.filesystemReadOnly) throw IOException("Le système de fichiers PFS est marqué en lecture seule")

@@ -2249,9 +2249,10 @@ open class PkgInspectorHost : ConverterActivity() {
                 gravity=Gravity.CENTER_VERTICAL
                 setPadding(dp(8),dp(6),dp(8),dp(6))
                 background=GradientDrawable().apply {
-                    setColor(Color.argb(45,themeColors().second))
+                    val accent=themeColors().second
+                    setColor(Color.argb(45,Color.red(accent),Color.green(accent),Color.blue(accent)))
                     cornerRadius=dp(9).toFloat()
-                    setStroke(dp(1),Color.argb(90,themeColors().second))
+                    setStroke(dp(1),Color.argb(90,Color.red(accent),Color.green(accent),Color.blue(accent)))
                 }
             }
             rootRow.addView(TextView(this).apply {

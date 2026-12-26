@@ -637,8 +637,10 @@ internal class ExfatPathEditor(
     fun deletePath(internalPath:String):DeleteResult {
         if(partitionOffset<0L) throw IOException("Offset de partition exFAT invalide")
         val normalizedPath=internalPath.replace('\\','/').trimStart('/').lowercase(Locale.ROOT)
-        if(normalizedPath in setOf("sce_sys","sce_sys/param.sfo","sce_sys/param.json","sce_sys/eboot.bin","eboot.bin")) {
-            throw IOException("Suppression refusée pour un fichier d'identité ou d'exécution essentiel")
+        // eboot.bin est un fichier exécutable ordinaire du volume : l'utilisateur
+        // peut le supprimer. Seules les métadonnées d'identification restent protégées.
+        if(normalizedPath in setOf("sce_sys","sce_sys/param.sfo","sce_sys/param.json")) {
+            throw IOException("Suppression refusée pour une métadonnée d'identification du dump")
         }
         val parts=internalPath.replace('\\','/').split('/')
         if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {

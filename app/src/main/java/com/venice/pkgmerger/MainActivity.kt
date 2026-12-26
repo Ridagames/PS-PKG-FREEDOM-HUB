@@ -545,7 +545,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 if (musicResume > 0) {
                     player.setOnSeekCompleteListener {
                         themeMusicResumePositionMs = 0
-                        if (!prefs.getBoolean("converter_active", false)) runCatching { player.start() }
+                        if (!prefs.getBoolean("converter_active", false) && !isPkgInspectorScreenVisible()) runCatching { player.start() }
                     }
                     player.seekTo(musicResume)
                 } else if (!player.isPlaying) {
@@ -938,7 +938,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         runCatching { bgVideoView?.currentPosition?.let { if (it > 0) themeVideoResumePositionMs = it } }
         runCatching { musicPlayer?.currentPosition?.let { if (it > 0) themeMusicResumePositionMs = it } }
         bgVideoView?.pause()
-        // Garder le même MediaPlayer en pause : le retour reprend la même piste.
+        // Annuler un seek en attente : son callback ne doit pas relancer la musique
+        // principale pendant que le Convertisseur ou Pkg Inspector est visible.
+        runCatching { musicPlayer?.setOnSeekCompleteListener(null) }
         try { musicPlayer?.pause() } catch (_: Exception) {}
         try { fnBusPlayer?.stop(); fnBusPlayer?.release() } catch (_: Exception) {}
         fnBusPlayer = null

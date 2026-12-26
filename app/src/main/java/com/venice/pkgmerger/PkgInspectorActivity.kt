@@ -180,7 +180,7 @@ open class PkgInspectorHost : ConverterActivity() {
     protected fun showPkgInspectorScreen() {
         if (inspectorScreenVisible) return
         inspectorReturnToConverter = isConverterScreenVisible()
-        if (inspectorReturnToConverter) hideConverterScreen(returnToMain = false)
+        if (inspectorReturnToConverter) pauseConverterUniverseMediaForScreenSwitch()
         onInspectorScreenOpening()
         val mainHost = this as? MainActivity
         mainHost?.consumeThemeVideoPositionForConverter()?.takeIf { it > 0 }?.let { universeVideoPositionMs = it }

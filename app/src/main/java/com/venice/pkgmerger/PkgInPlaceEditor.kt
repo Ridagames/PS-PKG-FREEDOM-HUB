@@ -295,7 +295,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(size<PKG_HEADER_SIZE) throw IOException("PKG incomplet")
         val header=source.readSourceRange(0L,PKG_HEADER_SIZE)
         val view=ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        if(view.getInt(0)!=0x7F434E54) throw IOException(invalidPkgHeaderMessage(headerView.getInt(0)))
+        if(view.getInt(0)!=0x7F434E54) throw IOException(invalidPkgHeaderMessage(view.getInt(0)))
         val count=view.getInt(0x10)
         val tableOffset=view.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if(count<=1 || count>MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide pour une suppression")

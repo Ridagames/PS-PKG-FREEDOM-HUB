@@ -67,6 +67,10 @@ open class PkgInspectorHost : ConverterActivity() {
     private lateinit var coverImage: ImageView
     private var coverGlowAnimator: ValueAnimator? = null
     private lateinit var tree: LinearLayout
+    private lateinit var inspectorScroll: ScrollView
+    private var pendingTreeRows: List<Pair<TreeEntry,Int>> = emptyList()
+    private var renderedTreeRows = 0
+    private val treeRenderChunkSize = 300
     private lateinit var treeStatus: TextView
     private var inspection: DumpForgeInfo? = null
     private var selectedUri: Uri? = null
@@ -216,7 +220,18 @@ open class PkgInspectorHost : ConverterActivity() {
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
         header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(150),dp(56)))
         rootPanel.addView(header)
-        val content=ScrollView(this).apply { isFillViewport=false; overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS }
+        inspectorScroll=ScrollView(this).apply {
+            isFillViewport=false
+            overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            clipChildren=false
+            clipToPadding=false
+            setOnScrollChangeListener { view, _, scrollY, _, _ ->
+                val scroll=view as ScrollView
+                val contentHeight=scroll.getChildAt(0)?.height ?: 0
+                if(contentHeight>0 && scrollY+scroll.height>=contentHeight-dp(500)) appendTreeRows()
+            }
+        }
+        val content=inspectorScroll
         val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         val selectCard=hubCard()
         val selectRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -257,23 +272,27 @@ open class PkgInspectorHost : ConverterActivity() {
         infoCard.addView(metadata)
         val infoActions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         infoActions.addView(hubButton("📋 COPIER LES INFORMATIONS","secondary",true) {
-            val value=metadata.text?.toString().orEmpty()
-            if(value.isNotBlank()) {
-                val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cb.setPrimaryClip(android.content.ClipData.newPlainText("Informations du package",value))
-                Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Informations du package copiées."),Toast.LENGTH_SHORT).show()
-            }
+            copyPackageInformation()
         },LinearLayout.LayoutParams(-1,dp(38)))
         infoCard.addView(infoActions,LinearLayout.LayoutParams(-1,dp(42)))
         column.addView(infoCard,cardLp())
-        val actionCard=hubCard()
-        actionStrip=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        val actionCard=hubCard().apply { clipChildren=false; clipToPadding=false }
+        actionStrip=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL
+            gravity=Gravity.CENTER_VERTICAL
+            clipChildren=false
+            clipToPadding=false
+            setPadding(dp(4),dp(4),dp(4),dp(4))
+        }
         val horizontal=HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled=false
             overScrollMode=View.OVER_SCROLL_NEVER
+            clipChildren=false
+            clipToPadding=false
+            setPadding(dp(4),dp(5),dp(4),dp(5))
             addView(actionStrip,LinearLayout.LayoutParams(-2,-2))
         }
-        actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(52)))
+        actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(54)))
         rebuildActionStrip()
         column.addView(actionCard,cardLp())
         val treeCard=hubCard()
@@ -292,19 +311,12 @@ open class PkgInspectorHost : ConverterActivity() {
         treeCard.addView(searchField,LinearLayout.LayoutParams(-1,dp(42)))
         val treeControls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         treeControls.addView(hubButton("＋ OUVRIR TOUT","secondary",true) {
-            if(treeEntries.size>5000) {
-                showStyledText("Arborescence volumineuse","Ce package contient "+treeEntries.size+" entrées. Pour éviter de bloquer le téléphone, ouvre les dossiers progressivement ou utilise la recherche.",true)
-            } else {
-                expanded.clear()
-                expanded.addAll(treeEntries.filter { it.directory }.map { it.path })
-                renderTree()
-            }
+            expanded.clear()
+            expanded.addAll(treeEntries.filter { it.directory }.map { it.path })
+            renderTree()
         },LinearLayout.LayoutParams(0,dp(44),1f))
         treeControls.addView(hubButton("－ FERMER TOUT","secondary",true) {
             expanded.clear(); renderTree()
-        },LinearLayout.LayoutParams(0,dp(44),1f).apply { leftMargin=dp(6) })
-        treeControls.addView(hubButton("＋ AJOUTER","primary",true) {
-            showAddFile()
         },LinearLayout.LayoutParams(0,dp(44),1f).apply { leftMargin=dp(6) })
         treeCard.addView(treeControls,LinearLayout.LayoutParams(-1,dp(50)))
         treeStatus=TextView(this).apply {
@@ -662,7 +674,9 @@ open class PkgInspectorHost : ConverterActivity() {
             maxLines=1
         },LinearLayout.LayoutParams(-2,-2))
         container.addView(content,LinearLayout.LayoutParams(-2,dp(36)))
-        content.setOnClickListener {
+        container.isClickable=true
+        container.isFocusable=true
+        container.setOnClickListener {
             runCatching {
                 if(android.os.Build.VERSION.SDK_INT>=26) {
                     (getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator)?.vibrate(
@@ -671,6 +685,7 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             onClick()
         }
+        content.setOnClickListener { container.performClick() }
         content.setOnTouchListener { view,event ->
             when(event.action) {
                 MotionEvent.ACTION_DOWN -> { view.animate().scaleX(.96f).scaleY(.96f).setDuration(60).start(); view.background=pressedBg }
@@ -818,11 +833,18 @@ open class PkgInspectorHost : ConverterActivity() {
         return null
     }
 
-    private fun promptDirectPath(title:String,onContinue:(String)->Unit) {
+    private fun promptDirectPath(title:String,initialValue:String="",onContinue:(String)->Unit) {
         val dialog=Dialog(this); val colors=themeColors()
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(14),dp(14),dp(14),dp(14)); background=GradientDrawable().apply { setColor(colors.card); cornerRadius=dp(12).toFloat(); setStroke(dp(2),Color.parseColor(colors.border)) } }
         panel.addView(TextView(this).apply { text=title; textSize=15f; setTextColor(colors.second); typeface=Typeface.DEFAULT_BOLD })
-        val input=EditText(this).apply { hint="sce_sys/param.sfo"; setTextColor(Color.WHITE); setHintTextColor(colors.fourth); setSingleLine(true) }
+        val input=EditText(this).apply {
+            hint="sce_sys/param.sfo"
+            setTextColor(Color.WHITE)
+            setHintTextColor(colors.fourth)
+            setSingleLine(true)
+            setText(initialValue)
+            setSelection(text.length)
+        }
         panel.addView(input,LinearLayout.LayoutParams(-1,dp(48)))
         val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         actions.addView(hubButton("ANNULER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
@@ -2208,58 +2230,128 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             appendChildren("",0)
         }
-        if(rows.isEmpty()) {
-            val empty=TextView(this).apply { text=if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."; textSize=12f; setTextColor(themeColors().fourth); setPadding(dp(8),dp(14),dp(8),dp(14)) }
-            tree.addView(empty); return
-        }
-        rows.forEachIndexed { rowIndex, (entry,depth) ->
-            val isDir=entry.directory
-            val row=LinearLayout(this).apply {
-                orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
-                setPadding(dp(8)+dp(depth*13),dp(8),dp(8),dp(8))
-                val p=themeColors()
-                background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(if(isDir) Color.argb(105,Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(48,Color.red(p.third),Color.green(p.third),Color.blue(p.third)),Color.argb(22,255,255,255))).apply { cornerRadius=dp(9).toFloat(); setStroke(dp(1),if(isDir) Color.argb(125,Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(45,255,255,255)) }
-            }
-            val selection=CheckBox(this).apply {
-                isChecked = selectedForBatch.containsKey(entry.path)
-                buttonTintList = android.content.res.ColorStateList.valueOf(themeColors().second)
-                contentDescription = "Sélectionner "+entry.path
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) selectedForBatch[entry.path] = entry else selectedForBatch.remove(entry.path)
-                    treeStatus.text = localizedInspectorText("Sélection pour extraction : ")+selectedForBatch.size
+        pendingTreeRows=rows
+        renderedTreeRows=0
+
+        // La racine est un dossier à part entière : son bouton Ajouter reste ici,
+        // tandis que chaque dossier interne possède son propre bouton.
+        if(filter.isEmpty()) {
+            val rootRow=LinearLayout(this).apply {
+                orientation=LinearLayout.HORIZONTAL
+                gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(8),dp(6),dp(8),dp(6))
+                background=GradientDrawable().apply {
+                    setColor(Color.argb(45,themeColors().second))
+                    cornerRadius=dp(9).toFloat()
+                    setStroke(dp(1),Color.argb(90,themeColors().second))
                 }
             }
-            val icon=TextView(this).apply { text=if(isDir) (if(entry.path in expanded) "▾ 📁" else "▸ 📁") else if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼" else "📄"; textSize=13f; setPadding(0,0,dp(8),0) }
+            rootRow.addView(TextView(this).apply {
+                text="📁  RACINE DU PACKAGE"
+                textSize=12f
+                setTextColor(themeColors().second)
+                typeface=Typeface.DEFAULT_BOLD
+            },LinearLayout.LayoutParams(0,dp(36),1f))
+            rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddFile("") },
+                LinearLayout.LayoutParams(dp(100),dp(36)))
+            tree.addView(rootRow,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
+        }
+        if(rows.isEmpty()) {
+            val empty=TextView(this).apply {
+                text=if(filter.isEmpty()) "Aucun fichier indexé." else "Aucun résultat."
+                textSize=12f
+                setTextColor(themeColors().fourth)
+                setPadding(dp(8),dp(14),dp(8),dp(14))
+            }
+            tree.addView(empty)
+            return
+        }
+        appendTreeRows()
+    }
+
+    /** Ajoute les lignes par lots : aucun dossier/fichier indexé n'est abandonné,
+     * mais l'interface ne crée que quelques centaines de vues à la fois. */
+    private fun appendTreeRows() {
+        if(!::tree.isInitialized || renderedTreeRows>=pendingTreeRows.size) return
+        val end=(renderedTreeRows+treeRenderChunkSize).coerceAtMost(pendingTreeRows.size)
+        for(rowIndex in renderedTreeRows until end) {
+            val (entry,depth)=pendingTreeRows[rowIndex]
+            val isDir=entry.directory
+            val row=LinearLayout(this).apply {
+                orientation=LinearLayout.HORIZONTAL
+                gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(8)+dp(depth*13),dp(8),dp(8),dp(8))
+                clipChildren=false
+                clipToPadding=false
+                val p=themeColors()
+                background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(
+                        if(isDir) Color.argb(105,Color.red(p.second),Color.green(p.second),Color.blue(p.second))
+                        else Color.argb(48,Color.red(p.third),Color.green(p.third),Color.blue(p.third)),
+                        Color.argb(22,255,255,255)
+                    )).apply {
+                    cornerRadius=dp(9).toFloat()
+                    setStroke(dp(1),if(isDir) Color.argb(125,Color.red(p.second),Color.green(p.second),Color.blue(p.second)) else Color.argb(45,255,255,255))
+                }
+            }
+            val selection=CheckBox(this).apply {
+                isChecked=selectedForBatch.containsKey(entry.path)
+                buttonTintList=android.content.res.ColorStateList.valueOf(themeColors().second)
+                contentDescription="Sélectionner "+entry.path
+                setOnCheckedChangeListener { _,checked ->
+                    if(checked) selectedForBatch[entry.path]=entry else selectedForBatch.remove(entry.path)
+                    treeStatus.text=localizedInspectorText("Sélection pour extraction : ")+selectedForBatch.size
+                }
+            }
+            val icon=TextView(this).apply {
+                text=if(isDir) (if(entry.path in expanded) "▾ 📁" else "▸ 📁")
+                    else if(entry.path.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("png","jpg","jpeg","webp","bmp")) "🖼" else "📄"
+                textSize=13f
+                setPadding(0,0,dp(8),0)
+            }
             val name=TextView(this).apply {
                 text=entry.path.substringAfterLast('/')+(if(isDir) "" else "  ·  "+humanSize(entry.size))
-                textSize=12f; setTextColor(if(isDir) themeColors().second else themeColors().third)
+                textSize=12f
+                setTextColor(if(isDir) themeColors().second else themeColors().third)
                 typeface=if(isDir) Typeface.DEFAULT_BOLD else Typeface.MONOSPACE
-                maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
+                maxLines=2
+                ellipsize=android.text.TextUtils.TruncateAt.END
             }
             row.addView(selection,LinearLayout.LayoutParams(dp(34),dp(40)))
             row.addView(icon)
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
-            row.setOnClickListener {
-                if(isDir && filter.isEmpty()) { if(!expanded.add(entry.path)) expanded.remove(entry.path); renderTree() }
-                else if(!isDir) showFileActions(entry)
+            if(isDir) {
+                row.addView(hubButton("＋ AJOUTER","primary",true) { showAddFile(entry.path) },
+                    LinearLayout.LayoutParams(dp(94),dp(36)).apply { leftMargin=dp(6) })
             }
-            row.setOnTouchListener { v,event -> if(event.action==MotionEvent.ACTION_DOWN) v.animate().scaleX(.99f).scaleY(.99f).setDuration(55).start() else if(event.action==MotionEvent.ACTION_UP || event.action==MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(75).start(); false }
+            row.setOnClickListener {
+                if(isDir && filter.isEmpty()) {
+                    if(!expanded.add(entry.path)) expanded.remove(entry.path)
+                    renderTree()
+                } else if(!isDir) showFileActions(entry)
+            }
+            row.setOnTouchListener { v,event ->
+                if(event.action==MotionEvent.ACTION_DOWN) v.animate().scaleX(.99f).scaleY(.99f).setDuration(55).start()
+                else if(event.action==MotionEvent.ACTION_UP || event.action==MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(75).start()
+                false
+            }
             row.alpha=0f
             row.translationY=dp(5).toFloat()
             tree.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(5) })
             row.animate().alpha(1f).translationY(0f).setStartDelay((rowIndex.coerceAtMost(12)*18L)).setDuration(190L).start()
         }
+        renderedTreeRows=end
     }
 
     private fun showFileActions(entry:TreeEntry) {
-        // Un fichier sélectionné propose uniquement les deux opérations demandées.
         showStyledChoices(
             entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),
-            listOf("🗑  SUPPRIMER","♻  REMPLACER")
+            listOf("📤  EXTRAIRE","🗑  SUPPRIMER","♻  REMPLACER")
         ) { choice ->
             when(choice) {
-                0 -> deleteSelectedTreeFile(entry)
-                1 -> replaceSelectedTreeFile(entry)
+                0 -> requestSingleFileExport(entry)
+                1 -> deleteSelectedTreeFile(entry)
+                2 -> replaceSelectedTreeFile(entry)
             }
         }
     }
@@ -2336,7 +2428,7 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
-    private fun showAddFile() {
+    private fun showAddFile(targetDirectory:String = "") {
         val source=selectedUri ?: run {
             showStyledText("AJOUTER UN FICHIER","Sélectionne d'abord un PKG ou un volume pris en charge.",false)
             return
@@ -2359,8 +2451,16 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionOffset=partition.first
             selectedExfatPartitionLength=partition.second
         }
-        promptDirectPath("EMPLACEMENT ET NOM DU NOUVEAU FICHIER") { path ->
-            pickDirectReplacement(mode,path)
+        val folder=targetDirectory.replace('\\','/').trim('/')
+        val initialPath=if(folder.isBlank()) "" else "$folder/"
+        val prompt=if(folder.isBlank()) "AJOUTER UN FICHIER / DOSSIER À LA RACINE" else "AJOUTER UN FICHIER / DOSSIER DANS $folder"
+        promptDirectPath(prompt,initialPath) { path ->
+            val normalized=path.replace('\\','/').trim('/')
+            if(normalized.isBlank() || normalized==folder) {
+                showStyledText("AJOUTER UN FICHIER","Indique le nom du fichier à ajouter.",false)
+            } else {
+                pickDirectReplacement(mode,normalized)
+            }
         }
     }
 
@@ -3340,6 +3440,19 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun showPackageInformation() {
         metadata.visibility=View.VISIBLE
+    }
+
+    private fun copyPackageInformation() {
+        val value=metadata.text?.toString().orEmpty().ifBlank { inspection?.display().orEmpty() }
+        if(value.isBlank()) {
+            Toast.makeText(this,localizedInspectorText("Aucune information à copier."),Toast.LENGTH_SHORT).show()
+            return
+        }
+        val copied=runCatching {
+            val clipboard=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Informations du package",value))
+        }.isSuccess
+        Toast.makeText(this,localizedInspectorText(if(copied) "Informations du package copiées." else "Copie impossible."),Toast.LENGTH_SHORT).show()
     }
 
     // Même taille, coins arrondis et lueur animée que le Convertisseur.

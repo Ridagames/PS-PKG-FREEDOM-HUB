@@ -168,6 +168,31 @@ open class ConverterActivity : Activity() {
         }
     }
 
+    /** Cède immédiatement les médias à Pkg Inspector, même si une tâche de conversion tourne encore. */
+    protected fun pauseConverterUniverseMediaForScreenSwitch() {
+        if (!converterScreenVisible) return
+        converterScreenVisible = false
+        universeHandler.removeCallbacksAndMessages(null)
+        val videoPosition = runCatching { universeVideo?.currentPosition ?: 0 }.getOrDefault(0)
+        val musicPosition = runCatching { universeMusicPlayer?.currentPosition ?: 0 }.getOrDefault(0)
+        if (videoPosition > 0) converterVideoResumePositionMs = videoPosition
+        if (musicPosition > 0) converterMusicResumePositionMs = musicPosition
+        (this as? MainActivity)?.setThemeVideoPositionFromConverter(videoPosition)
+        (this as? MainActivity)?.setThemeMusicPositionFromConverter(musicPosition)
+        runCatching { universeVideo?.pause() }
+        runCatching { universeMusicPlayer?.setOnSeekCompleteListener(null) }
+        runCatching { universeMusicPlayer?.pause() }
+        universeBus?.animate()?.cancel()
+        universeBus?.clearAnimation()
+        universeBus?.visibility = View.GONE
+        universeBusRunActive = false
+        runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
+        universeBusPlayer = null
+        coverGlowAnimator?.cancel()
+        coverGlowAnimator = null
+        (this as? MainActivity)?.setConverterScreenMediaVisible(false)
+    }
+
     protected fun isConverterScreenVisible(): Boolean = converterScreenVisible
 
     // Hooks implémentés par MainActivity sans dépendance de la classe parent vers l'enfant.

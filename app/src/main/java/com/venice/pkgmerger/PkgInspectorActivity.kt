@@ -292,7 +292,7 @@ open class PkgInspectorHost : ConverterActivity() {
             setPadding(dp(4),dp(5),dp(4),dp(5))
             addView(actionStrip,LinearLayout.LayoutParams(-2,-2))
         }
-        actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(54)))
+        actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(60)))
         rebuildActionStrip()
         column.addView(actionCard,cardLp())
         val treeCard=hubCard()

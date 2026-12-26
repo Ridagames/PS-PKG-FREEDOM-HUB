@@ -125,6 +125,8 @@ open class ConverterActivity : Activity() {
         if (mainMusicPosition > 0 || !converterScreenBuilt) converterMusicResumePositionMs = mainMusicPosition
         converterScreenVisible = true
         prefs.edit().putBoolean("converter_active", true).apply()
+        // Couper la musique de l'écran principal avant de lancer celle du convertisseur.
+        (this as? MainActivity)?.setConverterScreenMediaVisible(true)
         when {
             !converterScreenBuilt -> {
                 buildScreen()
@@ -139,7 +141,6 @@ open class ConverterActivity : Activity() {
                 scheduleUniverseBus()
             }
         }
-        (this as? MainActivity)?.setConverterScreenMediaVisible(true)
     }
 
     private fun resumeConverterMedia() {
@@ -182,7 +183,7 @@ open class ConverterActivity : Activity() {
         Toast.makeText(this, tr("busy"), Toast.LENGTH_SHORT).show()
     }
 
-    protected fun hideConverterScreen() {
+    protected fun hideConverterScreen(returnToMain: Boolean = true) {
         if (busy) { toast(tr("busy")); return }
         converterScreenVisible = false
         // Ne pas effacer converter_active ici : lors d'un redémarrage,
@@ -206,7 +207,7 @@ open class ConverterActivity : Activity() {
         universeBusPlayer = null
         coverGlowAnimator?.cancel()
         coverGlowAnimator = null
-        (this as? MainActivity)?.returnFromConverterScreen()
+        if (returnToMain) (this as? MainActivity)?.returnFromConverterScreen()
     }
 
 

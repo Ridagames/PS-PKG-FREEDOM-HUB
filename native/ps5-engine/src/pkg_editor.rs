@@ -12,6 +12,10 @@ use std::collections::HashSet;
 pub const PKG_HEADER_SIZE: usize = 0x1000;
 pub const PKG_MAGIC: u32 = 0x7f43_4e54;
 pub const PKG_ENTRY_SIZE: usize = 32;
+
+fn is_supported_pkg_magic(magic: u32) -> bool {
+    matches!(magic, 0x7f43_4e54 | 0x7f46_4948 | 0x7f4c_4948)
+}
 pub const MAX_ENTRY_COUNT: usize = 1_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +103,7 @@ impl PkgIndex {
     pub fn parse(header: &[u8], table: &[u8], source_size: u64) -> Result<Self, PkgEditError> {
         if header.len() < PKG_HEADER_SIZE { return Err(PkgEditError::TruncatedHeader); }
         let magic = be_u32(header, 0)?;
-        if magic != PKG_MAGIC { return Err(PkgEditError::InvalidMagic(magic)); }
+        if !is_supported_pkg_magic(magic) { return Err(PkgEditError::InvalidMagic(magic)); }
 
         let entry_count = be_u32(header, 0x10)?;
         if entry_count as usize > MAX_ENTRY_COUNT {
@@ -227,6 +231,17 @@ mod tests {
         table[16..20].copy_from_slice(&0x2000u32.to_be_bytes());
         table[20..24].copy_from_slice(&0x100u32.to_be_bytes());
         (header, table)
+    }
+
+
+    #[test]
+    fn accepts_all_pkg_magics_recognized_by_the_inspector() {
+        let (header, table) = fixture();
+        for magic in [0x7f43_4e54u32, 0x7f46_4948, 0x7f4c_4948] {
+            let mut variant = header.clone();
+            variant[0..4].copy_from_slice(&magic.to_be_bytes());
+            assert!(PkgIndex::parse(&variant, &table, 0x3000).is_ok());
+        }
     }
 
     #[test]

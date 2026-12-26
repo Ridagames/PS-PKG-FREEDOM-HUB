@@ -10,12 +10,9 @@ use std::fmt;
 use std::collections::HashSet;
 
 pub const PKG_HEADER_SIZE: usize = 0x1000;
+pub const PKG_TABLE_MIN_OFFSET: u64 = 0x5A0;
 pub const PKG_MAGIC: u32 = 0x7f43_4e54;
 pub const PKG_ENTRY_SIZE: usize = 32;
-
-fn is_supported_pkg_magic(magic: u32) -> bool {
-    matches!(magic, 0x7f43_4e54 | 0x7f46_4948 | 0x7f4c_4948)
-}
 pub const MAX_ENTRY_COUNT: usize = 1_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +100,7 @@ impl PkgIndex {
     pub fn parse(header: &[u8], table: &[u8], source_size: u64) -> Result<Self, PkgEditError> {
         if header.len() < PKG_HEADER_SIZE { return Err(PkgEditError::TruncatedHeader); }
         let magic = be_u32(header, 0)?;
-        if !is_supported_pkg_magic(magic) { return Err(PkgEditError::InvalidMagic(magic)); }
+        if magic != PKG_MAGIC { return Err(PkgEditError::InvalidMagic(magic)); }
 
         let entry_count = be_u32(header, 0x10)?;
         if entry_count as usize > MAX_ENTRY_COUNT {
@@ -114,7 +111,7 @@ impl PkgIndex {
             .checked_mul(PKG_ENTRY_SIZE as u64)
             .ok_or(PkgEditError::InvalidTableRange)?;
         let table_end = table_offset.checked_add(table_len).ok_or(PkgEditError::InvalidTableRange)?;
-        if table_offset < PKG_HEADER_SIZE as u64 || table_end > source_size || table.len() as u64 != table_len {
+        if table_offset < PKG_TABLE_MIN_OFFSET || table_end > source_size || table.len() as u64 != table_len {
             return Err(PkgEditError::InvalidTableRange);
         }
 

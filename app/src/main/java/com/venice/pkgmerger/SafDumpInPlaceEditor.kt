@@ -24,11 +24,11 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
     fun validateDump(): Platform {
         if (!root.isDirectory) throw IOException("La source sélectionnée n'est pas un dump")
         val sceSys = findUniqueChild(root, "sce_sys")
-        val eboot = findUniqueChild(root, "eboot.bin")
-        if (sceSys?.isDirectory != true || eboot?.isFile != true) {
-            throw IOException("Dump refusé : sce_sys/ ou eboot.bin manquant")
+        if (sceSys?.isDirectory != true) {
+            throw IOException("Dump refusé : dossier sce_sys/ manquant")
         }
-        if (eboot.length() <= 0L) throw IOException("Dump refusé : eboot.bin est vide")
+        // eboot.bin est un fichier du dump, pas une métadonnée d'identification obligatoire.
+        // Il peut donc être supprimé ou remplacé sans rendre les autres opérations impossibles.
         val ps5Param = findUniqueChild(sceSys, "param.json")
         val ps4Param = findUniqueChild(sceSys, "param.sfo")
         if (ps4Param?.isFile == true) {
@@ -108,9 +108,9 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         validateDump()
         val normalized = normalize(relativePath)
         val protectedPath = normalized.lowercase(Locale.ROOT)
-        if (protectedPath == "eboot.bin" || protectedPath == "sce_sys" ||
+        if (protectedPath == "sce_sys" ||
             protectedPath == "sce_sys/param.json" || protectedPath == "sce_sys/param.sfo") {
-            throw IOException("Suppression refusée : élément indispensable à l'identification du dump")
+            throw IOException("Suppression refusée : métadonnée d'identification du dump")
         }
         val (parent, name) = parentAndName(normalized, createParents = false)
         val target = findUniqueChild(parent, name) ?: throw IOException("Entrée introuvable dans le dump")

@@ -23,6 +23,35 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
     private val sourceUri = sourceUri
     private val source = SafWritableSourceAdapter(app, sourceUri)
 
+    private data class PkgContainerLayout(val baseOffset: Long, val containerSize: Long, val header: ByteArray)
+
+    // PS4 packages begin with CNT. A finalized PS5 package begins with FIH and
+    // embeds its CNT metadata container at the little-endian offset stored in FIH.
+    private fun locateContainerLayout(): PkgContainerLayout {
+        val fileSize = source.sourceSize()
+        if (fileSize < PKG_HEADER_SIZE) throw IOException("PKG incomplet")
+        val firstHeader = source.readSourceRange(0L, PKG_HEADER_SIZE)
+        val magic = ByteBuffer.wrap(firstHeader).order(ByteOrder.BIG_ENDIAN).getInt(0)
+        if (magic == PKG_MAGIC) return PkgContainerLayout(0L, fileSize, firstHeader)
+        if (magic == LIH_MAGIC) throw IOException("Package PS5 LIH détecté : son conteneur doit être décodé par le moteur LIH dédié.")
+        if (magic != FIH_MAGIC) throw IOException(invalidPkgHeaderMessage(magic))
+
+        val fih = ByteBuffer.wrap(firstHeader).order(ByteOrder.LITTLE_ENDIAN)
+        val cntOffset = fih.getLong(FIH_CNT_OFFSET_FIELD)
+        val cntSize = fih.getLong(FIH_CNT_SIZE_FIELD)
+        if (cntOffset < FIH_HEADER_SIZE.toLong() || cntSize < PKG_HEADER_SIZE.toLong() ||
+            cntOffset > fileSize || cntSize > fileSize - cntOffset) {
+            throw IOException("En-tête FIH PS5 invalide : segment CNT hors des limites du package")
+        }
+        val cntHeader = source.readSourceRange(cntOffset, PKG_HEADER_SIZE)
+        val cntMagic = ByteBuffer.wrap(cntHeader).order(ByteOrder.BIG_ENDIAN).getInt(0)
+        if (cntMagic != PKG_MAGIC) {
+            throw IOException("Conteneur CNT intégré au package PS5 invalide : magic 0x"+
+                String.format(Locale.ROOT,"%08X",cntMagic))
+        }
+        return PkgContainerLayout(cntOffset, cntSize, cntHeader)
+    }
+
     data class ReplaceResult(
         val entryId: Int,
         val offset: Long,
@@ -36,8 +65,10 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         replacementUri: Uri,
         allowIntegrityInvalidation: Boolean = false
     ): ReplaceResult {
-        val size = source.sourceSize()
-        val header = source.readSourceRange(0L, PKG_HEADER_SIZE)
+        val layout = locateContainerLayout()
+        val size = layout.containerSize
+        val base = layout.baseOffset
+        val header = layout.header
         val headerView = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
         val count = headerView.getInt(0x10)
         val tableOffset = headerView.getInt(0x18).toLong() and 0xFFFF_FFFFL
@@ -46,7 +77,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if (tableLength > MAX_TABLE_BYTES || tableOffset > size || tableLength > size - tableOffset) {
             throw IOException("Table PKG invalide")
         }
-        val table = source.readSourceRange(tableOffset, tableLength.toInt())
+        val table = source.readSourceRange(Math.addExact(base,tableOffset), tableLength.toInt())
         val tableView = ByteBuffer.wrap(table).order(ByteOrder.BIG_ENDIAN)
         var namesOffset = -1L
         var namesLength = -1L
@@ -62,7 +93,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             namesOffset > size || namesLength > size - namesOffset) {
             throw IOException("Table des noms PKG absente ou invalide")
         }
-        val names = source.readSourceRange(namesOffset, namesLength.toInt())
+        val names = source.readSourceRange(Math.addExact(base,namesOffset), namesLength.toInt())
         var matchingEntryId: Int? = null
         for (i in 0 until count) {
             val record = i * ENTRY_SIZE
@@ -88,7 +119,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             }
         }
         val entryId = matchingEntryId ?: throw IOException("Entrée PKG introuvable : $internalPath")
-        return replaceExistingEntry(entryId, replacementUri, allowIntegrityInvalidation)
+        return replaceExistingEntry(entryId, replacementUri, allowIntegrityInvalidation, layout)
     }
 
 
@@ -108,11 +139,11 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             throw IOException("Chemin interne PKG invalide")
         }
         val replacement=readReplacement(replacementUri)
-        val size=source.sourceSize()
-        if(size<PKG_HEADER_SIZE) throw IOException("PKG incomplet")
-        val header=source.readSourceRange(0L,PKG_HEADER_SIZE)
+        val layout=locateContainerLayout()
+        val size=layout.containerSize
+        val base=layout.baseOffset
+        val header=layout.header
         val headerView=ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        if(!isSupportedPkgMagic(headerView.getInt(0))) throw IOException(invalidPkgHeaderMessage(headerView.getInt(0)))
         val count=headerView.getInt(0x10)
         val tableOffset=headerView.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if(count<=0 || count>=MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide pour un ajout")
@@ -126,8 +157,8 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(tableEnd>size || expandedTableLength>MAX_TABLE_BYTES) {
             throw IOException("Aucun emplacement préalloué après la table PKG ; la source ne sera pas redimensionnée")
         }
-        val table=source.readSourceRange(tableOffset,tableLength.toInt())
-        val extendedTable=source.readSourceRange(tableOffset,expandedTableLength.toInt())
+        val table=source.readSourceRange(Math.addExact(base,tableOffset),tableLength.toInt())
+        val extendedTable=source.readSourceRange(Math.addExact(base,tableOffset),expandedTableLength.toInt())
         val emptySlot=extendedTable.copyOfRange(tableLength.toInt(),expandedTableLength.toInt())
         if(emptySlot.any { it!=0.toByte() }) {
             throw IOException("Aucun emplacement d'index PKG nul après la table ; ajout refusé sans déplacement")
@@ -168,7 +199,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             namesLength+nameBytes.size>0xFFFF_FFFFL) {
             throw IOException("Nom PKG trop volumineux pour la table existante")
         }
-        val names=source.readSourceRange(namesOffset,namesLength.toInt())
+        val names=source.readSourceRange(Math.addExact(base,namesOffset),namesLength.toInt())
         for(index in 0 until count) {
             val record=index*ENTRY_SIZE
             val nameOffset=view.getInt(record+4).toLong() and 0xFFFF_FFFFL
@@ -187,7 +218,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val namesEnd=Math.addExact(namesOffset,Math.addExact(namesLength,nameBytes.size.toLong()))
         val nameAppendOffset=Math.addExact(namesOffset,namesLength)
         if(namesEnd>size) throw IOException("La table des noms PKG ne possède pas assez d'espace préalloué")
-        val nameGap=source.readSourceRange(nameAppendOffset,nameBytes.size)
+        val nameGap=source.readSourceRange(Math.addExact(base,nameAppendOffset),nameBytes.size)
         if(nameGap.any { it!=0.toByte() }) {
             throw IOException("La table des noms PKG ne possède pas de zone nulle contiguë pour ce nom")
         }
@@ -222,7 +253,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
                 val chunkLength=minOf(256L*1024L,end-cursor).toInt()
                 scanBudget=Math.addExact(scanBudget,chunkLength.toLong())
                 if(scanBudget>MAX_ADD_SCAN_BYTES) throw IOException("Recherche d'espace libre PKG limitée à 256 Mio ; aucune écriture effectuée")
-                val bytes=source.readSourceRange(cursor,chunkLength)
+                val bytes=source.readSourceRange(Math.addExact(base,cursor),chunkLength)
                 for(index in bytes.indices) {
                     if(bytes[index]==0.toByte()) {
                         if(runLength==0L) runStart=cursor+index
@@ -272,15 +303,15 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(transactionBytes>MAX_TRANSACTION_BYTES) {
             throw IOException("Ajout PKG trop volumineux pour une transaction directe sécurisée")
         }
-        val expectedData=source.readSourceRange(allocatedOffset,replacement.size)
+        val expectedData=source.readSourceRange(Math.addExact(base,allocatedOffset),replacement.size)
         if(expectedData.any { it!=0.toByte() }) throw IOException("L'espace de payload PKG a changé depuis sa sélection")
         source.writeSourceSegments(listOf(
-            SourceRangePatch(allocatedOffset,expectedData,replacement),
-            SourceRangePatch(nameAppendOffset,nameGap,nameBytes),
-            SourceRangePatch(tableOffset,extendedTable,updatedTable),
-            SourceRangePatch(0L,header,updatedHeader)
+            SourceRangePatch(Math.addExact(base,allocatedOffset),expectedData,replacement),
+            SourceRangePatch(Math.addExact(base,nameAppendOffset),nameGap,nameBytes),
+            SourceRangePatch(Math.addExact(base,tableOffset),extendedTable,updatedTable),
+            SourceRangePatch(base,header,updatedHeader)
         ))
-        return AddResult(newId,allocatedOffset,replacement.size,count+1)
+        return AddResult(newId,Math.addExact(base,allocatedOffset),replacement.size,count+1)
     }
 
     data class DeleteResult(val entryId:Int,val newEntryCount:Int,val tableBytesWritten:Int,val signatureInvalidated:Boolean,val payloadReclaimed:Boolean)
@@ -291,11 +322,11 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         expectedSize:Long=-1L
     ):DeleteResult {
         val normalizedPath=internalPath.replace('\\','/').trimStart('/')
-        val size=source.sourceSize()
-        if(size<PKG_HEADER_SIZE) throw IOException("PKG incomplet")
-        val header=source.readSourceRange(0L,PKG_HEADER_SIZE)
+        val layout=locateContainerLayout()
+        val size=layout.containerSize
+        val base=layout.baseOffset
+        val header=layout.header
         val view=ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        if(!isSupportedPkgMagic(view.getInt(0))) throw IOException(invalidPkgHeaderMessage(view.getInt(0)))
         val count=view.getInt(0x10)
         val tableOffset=view.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if(count<=1 || count>MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide pour une suppression")
@@ -305,7 +336,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             tableLength+PKG_HEADER_SIZE>MAX_TRANSACTION_BYTES) {
             throw IOException("Table PKG trop volumineuse ou invalide pour une suppression")
         }
-        val table=source.readSourceRange(tableOffset,tableLength.toInt())
+        val table=source.readSourceRange(Math.addExact(base,tableOffset),tableLength.toInt())
         val tableView=ByteBuffer.wrap(table).order(ByteOrder.BIG_ENDIAN)
 
         // La table des noms n'est qu'une méthode de résolution. Si elle est absente
@@ -326,7 +357,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val namesValid=namesOffset>=0L && namesLength>0L && namesLength<=MAX_METADATA_BYTES &&
             namesOffset<=size && namesLength<=size-namesOffset
         if(namesValid) {
-            val names=source.readSourceRange(namesOffset,namesLength.toInt())
+            val names=source.readSourceRange(Math.addExact(base,namesOffset),namesLength.toInt())
             for(i in 0 until count) {
                 val record=i*ENTRY_SIZE
                 val id=tableView.getInt(record)
@@ -389,19 +420,25 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val newHeader=header.copyOf()
         ByteBuffer.wrap(newHeader).order(ByteOrder.BIG_ENDIAN).putInt(0x10,newCount)
         source.writeSourceSegments(listOf(
-            SourceRangePatch(0L,header,newHeader),
-            SourceRangePatch(tableOffset,table,newTable)
+            SourceRangePatch(base,header,newHeader),
+            SourceRangePatch(Math.addExact(base,tableOffset),table,newTable)
         ))
         return DeleteResult(entryId,newCount,newTable.size,true,false)
     }
 
-    fun replaceExistingEntry(entryId: Int, replacementUri: Uri, allowIntegrityInvalidation: Boolean = false): ReplaceResult {
-        val sourceSize = source.sourceSize()
-        if (sourceSize < PKG_HEADER_SIZE) throw IOException("PKG incomplet")
+    fun replaceExistingEntry(entryId: Int, replacementUri: Uri, allowIntegrityInvalidation: Boolean = false): ReplaceResult =
+        replaceExistingEntry(entryId, replacementUri, allowIntegrityInvalidation, locateContainerLayout())
 
-        val header = source.readSourceRange(0, PKG_HEADER_SIZE)
+    private fun replaceExistingEntry(
+        entryId: Int,
+        replacementUri: Uri,
+        allowIntegrityInvalidation: Boolean,
+        layout: PkgContainerLayout
+    ): ReplaceResult {
+        val sourceSize = layout.containerSize
+        val base = layout.baseOffset
+        val header = layout.header
         val view = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        if (!isSupportedPkgMagic(view.getInt(0))) throw IOException(invalidPkgHeaderMessage(view.getInt(0)))
         val entryCount = view.getInt(0x10)
         val tableOffset = view.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if (entryCount < 0 || entryCount > MAX_ENTRY_COUNT) {
@@ -412,7 +449,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             tableOffset > sourceSize || tableLength > sourceSize - tableOffset) {
             throw IOException("Table des entrées PKG invalide ou trop volumineuse")
         }
-        val table = source.readSourceRange(tableOffset, tableLength.toInt())
+        val table = source.readSourceRange(Math.addExact(base,tableOffset), tableLength.toInt())
         val replacement = readReplacement(replacementUri)
 
         if (!allowIntegrityInvalidation) {
@@ -480,7 +517,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
             }
             val growthLength = replacement.size.toLong() - selectedSize
             if (growthLength > MAX_WRITE_BYTES.toLong()) throw IOException("Espace de croissance PKG trop volumineux")
-            val gap = source.readSourceRange(selectedEnd, growthLength.toInt())
+            val gap = source.readSourceRange(Math.addExact(base,selectedEnd), growthLength.toInt())
             if (gap.any { it != 0.toByte() }) {
                 throw IOException("Croissance PKG refusée : l'espace libre adjacent n'est pas entièrement nul")
             }
@@ -491,17 +528,17 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(transactionBytes>MAX_TRANSACTION_BYTES) {
             throw IOException("Remplacement et table PKG trop volumineux pour une transaction directe sécurisée")
         }
-        val expectedPayload=source.readSourceRange(selectedOffset,replacement.size)
+        val expectedPayload=source.readSourceRange(Math.addExact(base,selectedOffset),replacement.size)
         if(expectedPayload.size!=replacement.size) throw IOException("Lecture PKG incomplète avant remplacement")
         val updatedTable=table.copyOf()
         ByteBuffer.wrap(updatedTable).order(ByteOrder.BIG_ENDIAN).putInt(selectedRecord+20,replacement.size)
         val transaction=arrayListOf(
-            SourceRangePatch(selectedOffset,expectedPayload,replacement),
-            SourceRangePatch(0L,header,header.copyOf()),
-            SourceRangePatch(tableOffset,table,updatedTable)
+            SourceRangePatch(Math.addExact(base,selectedOffset),expectedPayload,replacement),
+            SourceRangePatch(base,header,header.copyOf()),
+            SourceRangePatch(Math.addExact(base,tableOffset),table,updatedTable)
         )
         source.writeSourceSegments(transaction)
-        return ReplaceResult(entryId, selectedOffset, replacement.size, signatureInvalidated = true, integrityDigestsUpdated = false)
+        return ReplaceResult(entryId, Math.addExact(base,selectedOffset), replacement.size, signatureInvalidated = true, integrityDigestsUpdated = false)
     }
 
     private fun isSupportedPkgMagic(magic:Int):Boolean =
@@ -509,7 +546,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
 
     private fun invalidPkgHeaderMessage(magic:Int):String =
         "En-tête PKG invalide : magic 0x"+String.format(Locale.ROOT,"%08X",magic)+
-            " (acceptés : 0x7F434E54, 0x7F464948, 0x7F4C4948). Vérifie le fichier source et ses droits d'accès."
+            " (attendu CNT 0x7F434E54 ou FIH PS5 0x7F464948). Vérifie le package complet."
 
     private fun readReplacement(uri: Uri): ByteArray {
         if (uri == sourceUri) throw IOException("L'image sélectionnée ne peut pas servir de fichier de remplacement")
@@ -533,6 +570,12 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
 
     private companion object {
         const val PKG_HEADER_SIZE = 0x1000
+        const val FIH_HEADER_SIZE = 0x10000
+        const val FIH_CNT_OFFSET_FIELD = 0x58
+        const val FIH_CNT_SIZE_FIELD = 0xA0
+        const val PKG_MAGIC = 0x7F434E54
+        const val FIH_MAGIC = 0x7F464948
+        const val LIH_MAGIC = 0x7F4C4948
         const val ENTRY_SIZE = 32
         const val MAX_METADATA_BYTES = 4 * 1024 * 1024
         const val MAX_TABLE_BYTES = 32 * 1024 * 1024

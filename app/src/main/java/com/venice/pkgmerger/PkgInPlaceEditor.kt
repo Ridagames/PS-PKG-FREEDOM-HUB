@@ -380,6 +380,9 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
                 }
             }
         }
+        if(matchingEntryId==null && normalizedPath.substringAfterLast('/').equals("eboot.bin",true)) {
+            throw IOException("eboot.bin se trouve dans le PFS interne du jeu, pas dans la table CNT externe modifiable ici. Aucune autre entrée de même taille ne sera supprimée à sa place.")
+        }
         if(matchingEntryId==null && expectedSize>=0L) {
             val candidates=(0 until count).mapNotNull { i ->
                 val record=i*ENTRY_SIZE

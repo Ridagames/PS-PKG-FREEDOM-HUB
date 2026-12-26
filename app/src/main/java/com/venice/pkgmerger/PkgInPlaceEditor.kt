@@ -112,7 +112,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(size<PKG_HEADER_SIZE) throw IOException("PKG incomplet")
         val header=source.readSourceRange(0L,PKG_HEADER_SIZE)
         val headerView=ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        if(headerView.getInt(0)!=0x7F434E54) throw IOException(invalidPkgHeaderMessage(headerView.getInt(0)))
+        if(!isSupportedPkgMagic(headerView.getInt(0))) throw IOException(invalidPkgHeaderMessage(headerView.getInt(0)))
         val count=headerView.getInt(0x10)
         val tableOffset=headerView.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if(count<=0 || count>=MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide pour un ajout")
@@ -295,7 +295,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         if(size<PKG_HEADER_SIZE) throw IOException("PKG incomplet")
         val header=source.readSourceRange(0L,PKG_HEADER_SIZE)
         val view=ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        if(view.getInt(0)!=0x7F434E54) throw IOException(invalidPkgHeaderMessage(view.getInt(0)))
+        if(!isSupportedPkgMagic(view.getInt(0))) throw IOException(invalidPkgHeaderMessage(view.getInt(0)))
         val count=view.getInt(0x10)
         val tableOffset=view.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if(count<=1 || count>MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide pour une suppression")
@@ -401,7 +401,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
 
         val header = source.readSourceRange(0, PKG_HEADER_SIZE)
         val view = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        if (view.getInt(0) != 0x7F434E54) throw IOException(invalidPkgHeaderMessage(view.getInt(0)))
+        if (!isSupportedPkgMagic(view.getInt(0))) throw IOException(invalidPkgHeaderMessage(view.getInt(0)))
         val entryCount = view.getInt(0x10)
         val tableOffset = view.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if (entryCount < 0 || entryCount > MAX_ENTRY_COUNT) {
@@ -504,9 +504,12 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         return ReplaceResult(entryId, selectedOffset, replacement.size, signatureInvalidated = true, integrityDigestsUpdated = false)
     }
 
+    private fun isSupportedPkgMagic(magic:Int):Boolean =
+        magic==0x7F434E54 || magic==0x7F464948 || magic==0x7F4C4948
+
     private fun invalidPkgHeaderMessage(magic:Int):String =
         "En-tête PKG invalide : magic 0x"+String.format(Locale.ROOT,"%08X",magic)+
-            " (attendu 0x7F434E54). Vérifie que la source est un PKG/FPKG PS4/PS5 et qu'elle a été sélectionnée avec les droits de lecture/écriture."
+            " (acceptés : 0x7F434E54, 0x7F464948, 0x7F4C4948). Vérifie le fichier source et ses droits d'accès."
 
     private fun readReplacement(uri: Uri): ByteArray {
         if (uri == sourceUri) throw IOException("L'image sélectionnée ne peut pas servir de fichier de remplacement")

@@ -190,7 +190,6 @@ open class ConverterActivity : Activity() {
         universeBusPlayer = null
         coverGlowAnimator?.cancel()
         coverGlowAnimator = null
-        (this as? MainActivity)?.setConverterScreenMediaVisible(false)
     }
 
     protected fun isConverterScreenVisible(): Boolean = converterScreenVisible

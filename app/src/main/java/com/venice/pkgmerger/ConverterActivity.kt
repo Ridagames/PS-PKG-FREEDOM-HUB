@@ -196,6 +196,7 @@ open class ConverterActivity : Activity() {
         (this as? MainActivity)?.setThemeVideoPositionFromConverter(videoPosition)
         (this as? MainActivity)?.setThemeMusicPositionFromConverter(musicPosition)
         runCatching { universeVideo?.pause() }
+        runCatching { universeMusicPlayer?.setOnSeekCompleteListener(null) }
         runCatching { universeMusicPlayer?.pause() }
         universeBus?.animate()?.cancel()
         universeBus?.clearAnimation()
@@ -601,8 +602,12 @@ open class ConverterActivity : Activity() {
                     val resumePosition = converterMusicResumePositionMs
                     if (resumePosition > 0) {
                         setOnSeekCompleteListener {
-                            converterMusicResumePositionMs = 0
-                            runCatching { start() }
+                            if (converterScreenVisible) {
+                                converterMusicResumePositionMs = 0
+                                runCatching { start() }
+                            } else {
+                                runCatching { pause() }
+                            }
                         }
                         seekTo(resumePosition)
                     } else {

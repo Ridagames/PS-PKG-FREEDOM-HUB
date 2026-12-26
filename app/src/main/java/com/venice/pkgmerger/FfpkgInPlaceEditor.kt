@@ -266,8 +266,9 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
 
     fun deleteFileByPath(internalPath:String):DeleteResult {
         val normalizedPath=internalPath.replace('\\','/').trimStart('/').lowercase(Locale.ROOT)
-        if(normalizedPath in setOf("sce_sys/param.sfo","sce_sys/param.json","sce_sys/eboot.bin","eboot.bin")) {
-            throw IOException("Suppression refusée pour un fichier d'identité ou d'exécution essentiel")
+        // eboot.bin reste un fichier ordinaire modifiable/supprimable.
+        if(normalizedPath in setOf("sce_sys/param.sfo","sce_sys/param.json")) {
+            throw IOException("Suppression refusée pour une métadonnée d'identification")
         }
         val parts=internalPath.replace('\\','/').split('/')
         if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {

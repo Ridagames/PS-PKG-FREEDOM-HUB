@@ -159,6 +159,9 @@ open class PkgInspectorHost : ConverterActivity() {
         coverGlowAnimator?.cancel()
         coverGlowAnimator = null
         runCatching { universeVideo?.pause() }
+        // Annuler tout seek asynchrone avant de céder la lecture au Convertisseur.
+        // Sans cela, un callback peut relancer cette piste après le changement d'écran.
+        runCatching { universeMusicPlayer?.setOnSeekCompleteListener(null) }
         runCatching { universeMusicPlayer?.pause() }
         stopInspectorBusAnimation()
     }
@@ -377,6 +380,7 @@ open class PkgInspectorHost : ConverterActivity() {
         runCatching { universeVideo?.currentPosition?.let { if(it>0) universeVideoPositionMs=it } }
         runCatching { universeMusicPlayer?.currentPosition?.let { if(it>0) universeMusicPositionMs=it } }
         runCatching { universeVideo?.pause() }
+        runCatching { universeMusicPlayer?.setOnSeekCompleteListener(null) }
         runCatching { universeMusicPlayer?.pause() }
         stopInspectorBusAnimation()
         super.onPause()
@@ -485,14 +489,18 @@ open class PkgInspectorHost : ConverterActivity() {
         if(musicId!=0) {
             universeMusicPlayer=runCatching { MediaPlayer.create(this,musicId) }.getOrNull()?.apply {
                 isLooping=true
-                setOnCompletionListener { if(inspectorResumed) runCatching { start() } }
+                setOnCompletionListener { player ->
+                    if(inspectorResumed && inspectorScreenVisible && !player.isPlaying) {
+                        runCatching { player.start() }
+                    }
+                }
             }
         }
         resumeInspectorUniverseMedia()
     }
 
     private fun resumeInspectorUniverseMedia() {
-        if(!inspectorResumed) return
+        if(!inspectorResumed || !inspectorScreenVisible) return
         runCatching {
             universeVideo?.takeIf { it.visibility==View.VISIBLE && !it.isPlaying }?.start()
         }
@@ -502,7 +510,14 @@ open class PkgInspectorHost : ConverterActivity() {
                     if(universeMusicPositionMs>0) {
                         val position=universeMusicPositionMs
                         universeMusicPositionMs=0
-                        player.setOnSeekCompleteListener { if(inspectorResumed) runCatching { player.start() } }
+                        player.setOnSeekCompleteListener { completed ->
+                            completed.setOnSeekCompleteListener(null)
+                            if(inspectorResumed && inspectorScreenVisible) {
+                                runCatching { if(!completed.isPlaying) completed.start() }
+                            } else {
+                                runCatching { completed.pause() }
+                            }
+                        }
                         player.seekTo(position)
                     } else player.start()
                 }

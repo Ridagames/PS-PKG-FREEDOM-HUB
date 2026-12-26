@@ -1311,7 +1311,12 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun choosePackage() {
-        val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*"; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
+        val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type="*/*"
+            // L'inspection lit le PKG, mais l'éditeur direct doit aussi pouvoir écrire dedans.
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
         startActivityForResult(i,7412)
     }
     @Deprecated("Compatibilité avec la structure actuelle du projet")
@@ -1435,7 +1440,10 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         if(requestCode!=7412 || resultCode!=RESULT_OK) return
         val uri=data?.data ?: return
-        try { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
+        val accessFlags=(data?.flags ?: 0) and
+            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val persistableFlags=if(accessFlags!=0) accessFlags else Intent.FLAG_GRANT_READ_URI_PERMISSION
+        try { contentResolver.takePersistableUriPermission(uri,persistableFlags) } catch (_:Exception) {}
         val name=try { contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) ?: "package.pkg" else "package.pkg" } ?: "package.pkg" } catch (_:Exception) { "package.pkg" }
         val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
         if(ext !in setOf("pkg","fpkg","exfat","ffpkg","ffpfs")) {

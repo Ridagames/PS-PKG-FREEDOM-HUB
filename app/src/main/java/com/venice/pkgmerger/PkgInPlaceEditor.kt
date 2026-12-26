@@ -401,7 +401,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
 
         val header = source.readSourceRange(0, PKG_HEADER_SIZE)
         val view = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        if (view.getInt(0) != 0x7F434E54) throw IOException(invalidPkgHeaderMessage(headerView.getInt(0)))
+        if (view.getInt(0) != 0x7F434E54) throw IOException(invalidPkgHeaderMessage(view.getInt(0)))
         val entryCount = view.getInt(0x10)
         val tableOffset = view.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if (entryCount < 0 || entryCount > MAX_ENTRY_COUNT) {

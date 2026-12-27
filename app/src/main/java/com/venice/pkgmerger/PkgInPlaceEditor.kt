@@ -74,7 +74,8 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
         val tableOffset = headerView.getInt(0x18).toLong() and 0xFFFF_FFFFL
         if (count < 0 || count > MAX_ENTRY_COUNT) throw IOException("Nombre d'entrées PKG invalide")
         val tableLength = count.toLong() * ENTRY_SIZE
-        if (tableLength > MAX_TABLE_BYTES || tableOffset > size || tableLength > size - tableOffset) {
+        if (tableLength > MAX_TABLE_BYTES || tableOffset < MIN_CNT_TABLE_OFFSET ||
+            tableOffset > size || tableLength > size - tableOffset) {
             throw IOException("Table PKG invalide")
         }
         val table = source.readSourceRange(Math.addExact(base,tableOffset), tableLength.toInt())
@@ -89,7 +90,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
                 break
             }
         }
-        if (namesOffset < 0L || namesLength <= 0L || namesLength > MAX_METADATA_BYTES ||
+        if (namesOffset < PKG_HEADER_SIZE.toLong() || namesLength <= 0L || namesLength > MAX_METADATA_BYTES ||
             namesOffset > size || namesLength > size - namesOffset) {
             throw IOException("Table des noms PKG absente ou invalide")
         }
@@ -354,7 +355,7 @@ internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
                 break
             }
         }
-        val namesValid=namesOffset>=0L && namesLength>0L && namesLength<=MAX_METADATA_BYTES &&
+        val namesValid=namesOffset>=PKG_HEADER_SIZE.toLong() && namesLength>0L && namesLength<=MAX_METADATA_BYTES &&
             namesOffset<=size && namesLength<=size-namesOffset
         if(namesValid) {
             val names=source.readSourceRange(Math.addExact(base,namesOffset),namesLength.toInt())

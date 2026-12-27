@@ -13,7 +13,11 @@ import java.util.Locale
  * Éditeur direct d'un dump PS4/PS5 sélectionné comme arbre SAF.
  * Il refuse les dossiers ordinaires et ne fabrique jamais de PKG ou de copie du dump.
  */
-internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
+internal class SafDumpInPlaceEditor(
+    context: Context,
+    treeUri: Uri,
+    private val onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
+) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
     private val root = DocumentFile.fromTreeUri(app, treeUri)
@@ -204,7 +208,21 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
     private fun writeUriDirect(uri: Uri, bytes: ByteArray) {
         val output = resolver.openOutputStream(uri, "wt")
             ?: throw IOException("Le fournisseur SAF refuse l'écriture directe dans cette entrée")
-        output.use { stream -> stream.write(bytes); stream.flush() }
+        var written = 0L
+        output.use { stream ->
+            var offset = 0
+            while (offset < bytes.size) {
+                val count = minOf(64 * 1024, bytes.size - offset)
+                stream.write(bytes, offset, count)
+                offset += count
+                written += count.toLong()
+                onProgress(written, bytes.size.toLong() * 2L, "Écriture du dump")
+            }
+            stream.flush()
+        }
+        val verify = readUriBounded(uri, MAX_REPLACE_BYTES)
+        if (!verify.contentEquals(bytes)) throw IOException("Vérification après écriture du dump échouée")
+        onProgress(bytes.size.toLong() * 2L, bytes.size.toLong() * 2L, "Vérification du dump")
     }
 
     private fun readReplacementBounded(uri: Uri): ByteArray {
@@ -244,6 +262,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
                     }
                     expectedDigest.update(buffer, 0, count)
                     outputStream.write(buffer, 0, count)
+                    onProgress(expectedLength, MAX_REPLACE_BYTES.toLong() * 2L, "Ajout du fichier dans le dump")
                 }
                 if (expectedLength == 0L) throw IOException("Le fichier à ajouter est vide")
                 outputStream.flush()

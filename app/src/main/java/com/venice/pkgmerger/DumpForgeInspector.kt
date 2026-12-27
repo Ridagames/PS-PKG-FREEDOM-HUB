@@ -98,7 +98,7 @@ internal object DumpForgeInspector {
         return try { NativeEngine.readPs3ItemRemote(remotePath, adapter, internalPath) } catch (_: Throwable) { null } finally { adapter.close() }
     }
 
-    fun readPs3ItemRange(context: Context, uri: Uri, absoluteFileOffset: Long, offset: Long, length: Int): ByteArray? {
+    fun readPs3ItemRange(context: Context, uri: Uri, extension: String, absoluteFileOffset: Long, offset: Long, length: Int): ByteArray? {
         if(absoluteFileOffset<0L || offset<0L || length<=0 || length>4*1024*1024) return null
         val safeExtension = extension.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "pkg" }
         val relative = "__source__/source.$safeExtension"

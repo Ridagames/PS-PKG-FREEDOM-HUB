@@ -34,7 +34,7 @@ class EditorFormatSupportTest {
         assertTrue(ffpkg.getValue(EditorFormatSupport.Operation.INSPECT).enabled)
         assertTrue(ffpkg.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
         assertFalse(ffpkg.getValue(EditorFormatSupport.Operation.ADD).enabled)
-        assertFalse(ffpkg.getValue(EditorFormatSupport.Operation.DELETE).enabled)
+        assertTrue(ffpkg.getValue(EditorFormatSupport.Operation.DELETE).enabled)
     }
 
     @Test
@@ -60,12 +60,16 @@ class EditorFormatSupportTest {
         assertTrue(ufs2.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
         assertTrue(ufs2.getValue(EditorFormatSupport.Operation.DELETE).enabled)
         assertFalse(ufs2.getValue(EditorFormatSupport.Operation.ADD).enabled)
+        assertTrue(ufs2.getValue(EditorFormatSupport.Operation.DELETE).enabled)
 
         val pfs = EditorFormatSupport.forExtension("ffpfs").associateBy { it.operation }
         assertTrue(pfs.getValue(EditorFormatSupport.Operation.INSPECT).enabled)
         assertTrue(pfs.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
         assertTrue(pfs.getValue(EditorFormatSupport.Operation.DELETE).enabled)
         assertFalse(pfs.getValue(EditorFormatSupport.Operation.ADD).enabled)
+        assertTrue(ufs2.getValue(EditorFormatSupport.Operation.INSPECT).limit.contains("ShadowMountPlus"))
+        assertTrue(pfs.getValue(EditorFormatSupport.Operation.INSPECT).limit.contains("ShadowMountPlus"))
+        assertTrue(EditorFormatSupport.forExtension("exfat").first { it.operation == EditorFormatSupport.Operation.INSPECT }.limit.contains("ShadowMountPlus"))
     }
 
     @Test

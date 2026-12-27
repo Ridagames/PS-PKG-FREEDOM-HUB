@@ -48,6 +48,11 @@ internal class PkgInPlaceEditor(
         }
         if (magic == LIH_MAGIC) throw IOException("Package PS5 LIH détecté : son conteneur doit être décodé par le moteur LIH dédié.")
         if (magic != FIH_MAGIC) throw IOException(invalidPkgHeaderMessage(magic))
+        // PS5 FIH classification is stored in the FIH header itself. The
+        // official marker must be rejected before even locating its CNT region.
+        if (firstHeader.size > 5 && (firstHeader[5].toInt() and 0xFF) == 0x80) {
+            throw IOException("PKG PS5 retail officiel détecté : modification directe interdite. Seuls les FPKG fake sont modifiables.")
+        }
 
         val fih = ByteBuffer.wrap(firstHeader).order(ByteOrder.LITTLE_ENDIAN)
         val cntOffset = fih.getLong(FIH_CNT_OFFSET_FIELD)
@@ -61,6 +66,10 @@ internal class PkgInPlaceEditor(
         if (cntMagic != PKG_MAGIC) {
             throw IOException("Conteneur CNT intégré au package PS5 invalide : magic 0x"+
                 String.format(Locale.ROOT,"%08X",cntMagic))
+        }
+        val cntType = ByteBuffer.wrap(cntHeader).order(ByteOrder.BIG_ENDIAN).getInt(0x04)
+        if ((cntType and Int.MIN_VALUE) != 0) {
+            throw IOException("Conteneur CNT PS5 retail officiel détecté : modification directe interdite.")
         }
         return PkgContainerLayout(cntOffset, cntSize, cntHeader)
     }

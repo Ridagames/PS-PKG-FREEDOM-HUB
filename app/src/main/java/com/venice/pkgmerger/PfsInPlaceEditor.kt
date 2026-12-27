@@ -52,7 +52,6 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         }
         // Suppression libre des fichiers PFS après confirmation dans l'interface.
         val geometry=loadGeometry()
-        if(geometry.filesystemReadOnly) throw IOException("Le système de fichiers PFS est marqué en lecture seule")
         val superRoot=readInode(geometry,geometry.superRoot)
         if(!superRoot.isDirectory()) throw IOException("Le superroot PFS n'est pas un dossier")
         var parentNumber=findChild(geometry,superRoot,"uroot")
@@ -351,8 +350,6 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
     }
 
     private fun replaceInode(g: Geometry, inode: Inode, replacementUri: Uri): ReplaceResult {
-        if (g.filesystemReadOnly) throw IOException("Le système de fichiers PFS est marqué en lecture seule")
-        if ((inode.flags and READ_ONLY_FLAG) != 0L) throw IOException("Le fichier PFS est marqué en lecture seule")
         if (inode.size > MAX_EDIT_BYTES || inode.size <= 0) throw IOException("Fichier PFS hors limite de 4 Mio")
         if ((inode.flags and COMPRESSED_FLAG) != 0L || inode.compressedSize != inode.size) throw IOException("Fichier PFS compressé ou de taille stockée différente : remplacement refusé")
         val replacement = readReplacement(replacementUri)

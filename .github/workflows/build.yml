@@ -178,6 +178,23 @@ jobs:
           path.write_text(source)
           PY
 
+          # Durcit les bornes des noms de fichiers des PKG PS3 avant tout déchiffrement.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/vendor/ps5upload-pkg/src/ps3.rs")
+          source = path.read_text()
+          old = """                    || name_off + name_size > ds
+                    || file_off.saturating_add(file_size) > ds
+          """
+          new = """                    || name_off.checked_add(name_size).map_or(true, |end| end > ds)
+                    || file_off.checked_add(file_size).map_or(true, |end| end > ds)
+          """
+          if old not in source:
+              raise SystemExit("Bornes de la table PS3 introuvables : patch de sécurité non appliqué")
+          source = source.replace(old, new, 1)
+          path.write_text(source)
+          PY
+
           # PS4 writer: sortie SAF distante et vérification sans copie locale.
           python3 - <<'PY'
           from pathlib import Path

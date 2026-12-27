@@ -314,8 +314,9 @@ open class PkgInspectorHost : ConverterActivity() {
             })
         }
         treeCard.addView(searchField,LinearLayout.LayoutParams(-1,dp(42)))
-        treeRootAddButton = hubButton("＋ AJOUTER UN FICHIER À LA RACINE","primary",true) { showAddFile("") }
-        treeCard.addView(treeRootAddButton,
+        val rootAddButton = hubButton("＋ AJOUTER UN FICHIER À LA RACINE","primary",true) { showAddFile("") }
+        treeRootAddButton = rootAddButton
+        treeCard.addView(rootAddButton,
             LinearLayout.LayoutParams(-1,dp(40)).apply { topMargin=dp(6) })
         val treeControls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         treeControls.addView(hubButton("＋ OUVRIR TOUT","secondary",true) {

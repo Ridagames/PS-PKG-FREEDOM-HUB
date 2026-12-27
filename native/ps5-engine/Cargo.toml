@@ -14,3 +14,4 @@ serde_json = "1.0"
 ps5-dump-forge-core = { path = "../ps5-dump-forge/crates/ps5-dump-forge-core" }
 ps5-dump-forge-fpkg = { path = "../ps5-dump-forge/crates/ps5-dump-forge-fpkg" }
 ps5upload-fpkg = { path = "../ps5-dump-forge/vendor/ps5upload-fpkg" }
+ps5upload-pkg = { path = "../ps5-dump-forge/vendor/ps5upload-pkg" }

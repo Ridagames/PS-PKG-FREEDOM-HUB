@@ -1762,7 +1762,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 val sourceFiles=result.files.size
                 val duplicateCount=(sourceFiles-indexedFiles).coerceAtLeast(0)
                 treeStatus.text=if(result.platform=="PS3") {
-                    "INDEX PS3 EN LECTURE SEULE  •  "+sourceFiles+" FICHIERS DÉTECTÉS  •  EXTRACTION/ÉDITION À INTÉGRER"
+                    "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  EXTRACTION DISPONIBLE  •  MODIFICATION DÉSACTIVÉE"
                 } else {
                     localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers uniques","unique files","archivos únicos","ficheiros únicos","eindeutige Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
                         if(duplicateCount>0) "  •  $duplicateCount chemin(s) fusionné(s)" else ""

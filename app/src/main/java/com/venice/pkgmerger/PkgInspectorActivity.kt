@@ -312,6 +312,8 @@ open class PkgInspectorHost : ConverterActivity() {
             })
         }
         treeCard.addView(searchField,LinearLayout.LayoutParams(-1,dp(42)))
+        treeCard.addView(hubButton("＋ AJOUTER UN FICHIER À LA RACINE","primary",true) { showAddFile("") },
+            LinearLayout.LayoutParams(-1,dp(40)).apply { topMargin=dp(6) })
         val treeControls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         treeControls.addView(hubButton("＋ OUVRIR TOUT","secondary",true) {
             expanded.clear()
@@ -884,14 +886,9 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             startActivityForResult(intent,directEditorPick)
         }
-        if(mode in setOf("pkg","ffpkg","exfat","ffpfs")) {
-            showStyledChoices(
-                "ATTENTION — REMPLACEMENT DÉFINITIF",
-                listOf("ANNULER","CONFIRMER LE REMPLACEMENT")
-            ) { choice ->
-                if(choice==1) launchPicker()
-            }
-        } else launchPicker()
+        // La confirmation destructive est affichée après le choix du fichier,
+        // juste avant l'écriture effective : une seule confirmation est nécessaire.
+        launchPicker()
     }
 
     private fun runDirectEditorTask(title:String,operation:()->String) {
@@ -1365,12 +1362,12 @@ open class PkgInspectorHost : ConverterActivity() {
                     "Entrée "+path+" ajoutée directement au PKG source. ID "+result.entryId+" ; "+result.length+" octets ; "+result.newEntryCount+" entrées. Aucun fichier PKG secondaire créé ; signature et empreintes invalidées."
                 }
             }
-            else if(mode=="pkg") showStyledChoices("PKG : REMPLACEMENT DIRECT — CROISSANCE UNIQUEMENT DANS UN ESPACE ADJACENT NUL — SIGNATURE INVALIDÉE",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
+            else if(mode=="pkg") showStyledChoices("REMPLACEMENT PKG DÉFINITIF • SIGNATURE INVALIDÉE\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT PKG") {
                     val result=PkgInPlaceEditor(this,source).replaceEntryByName(path,replacement,true)
                     "Entrée "+path+" modifiée directement dans le PKG d'origine (taille identique, réduite ou agrandie uniquement dans un espace adjacent vérifié nul). Signature et empreintes invalidées, non recalculées. "+result.length+" octets."
                 }
-            } else if(mode=="ffpkg") showStyledChoices("FFPKG : HASHES / MANIFESTES EXTERNES À VÉRIFIER",listOf("ANNULER","CONFIRMER L'ÉCRITURE DIRECTE")) { selected ->
+            } else if(mode=="ffpkg") showStyledChoices("REMPLACEMENT FFPKG DÉFINITIF\nLe système de fichiers ou le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPKG") {
                     val result=FfpkgInPlaceEditor(this,source).replaceFileByPath(path,replacement)
                     "Fichier "+path+" modifié directement dans la source. Inode "+result.inodeNumber+" ; "+result.segmentCount+" segments. Les éventuels hashes ou manifestes externes ne sont pas recalculés."
@@ -1382,13 +1379,13 @@ open class PkgInspectorHost : ConverterActivity() {
                     "Fichier "+path+" ajouté directement dans le volume exFAT. "+result.bytes+" octets ; "+result.clusters+" clusters alloués. Bitmap, checksum de répertoire et PercentInUse actualisés."
                 }
             }
-            else if(mode=="exfat") showStyledChoices("ÉCRITURE DIRECTE DANS LE VOLUME exFAT",listOf("ANNULER","CONFIRMER L'ÉCRITURE")) { selected ->
+            else if(mode=="exfat") showStyledChoices("REMPLACEMENT exFAT DÉFINITIF\nLe volume ou les données peuvent être corrompus. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT exFAT") {
                     val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).replacePath(path,replacement)
                     "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
                 }
             }
-            else if(mode=="ffpfs") showStyledChoices("PFS : CRC / MANIFESTES NON MIS À JOUR",listOf("ANNULER","CONFIRMER L'ÉCRITURE EXPERTE")) { selected ->
+            else if(mode=="ffpfs") showStyledChoices("REMPLACEMENT PFS DÉFINITIF • CRC / MANIFESTES NON MIS À JOUR\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPFS") {
                     val result=PfsInPlaceEditor(this,source).replaceFileByPath(path,replacement)
                     "Fichier "+path+" remplacé directement dans l'image PFS. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments. Indicateur read-only de l'image : "+result.filesystemReadOnly+" ; inode marqué read-only : "+result.fileReadOnly+". L'écriture experte reste autorisée ; les CRC et manifestes externes ne sont pas recalculés."
@@ -1408,7 +1405,7 @@ open class PkgInspectorHost : ConverterActivity() {
             val replacement=data?.data
             if(resultCode!=RESULT_OK || treeUri==null || path==null || mode==null || replacement==null) return
             try { contentResolver.takePersistableUriPermission(replacement,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
-            showStyledChoices(if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "REMPLACEMENT DIRECT DANS LE DUMP",listOf("ANNULER","CONFIRMER L'ÉCRITURE")) { selected ->
+            showStyledChoices(if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "REMPLACEMENT DÉFINITIF DANS LE DUMP\nLe dump peut devenir inutilisable ou corrompu. Continuer ?",listOf("ANNULER","JE CONFIRME L'ÉCRITURE")) { selected ->
                 if(selected==1) runDirectEditorTask("ÉDITION DIRECTE DU DUMP") {
                     val editor=SafDumpInPlaceEditor(this,treeUri)
                     if(mode=="add") editor.addFile(path,replacement) else editor.replaceFile(path,replacement)
@@ -2492,7 +2489,7 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         val folder=targetDirectory.replace('\\','/').trim('/')
         val initialPath=if(folder.isBlank()) "" else "$folder/"
-        val prompt=if(folder.isBlank()) "AJOUTER UN FICHIER / DOSSIER À LA RACINE" else "AJOUTER UN FICHIER / DOSSIER DANS $folder"
+        val prompt=if(folder.isBlank()) "CHEMIN DU FICHIER À AJOUTER À LA RACINE" else "CHEMIN DU FICHIER À AJOUTER DANS $folder"
         promptDirectPath(prompt,initialPath) { path ->
             val normalized=path.replace('\\','/').trim('/')
             if(normalized.isBlank() || normalized==folder) {

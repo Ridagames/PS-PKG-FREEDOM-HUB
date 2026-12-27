@@ -388,22 +388,8 @@ internal class PkgInPlaceEditor(
         if(matchingEntryId==null && normalizedPath.substringAfterLast('/').equals("eboot.bin",true)) {
             throw IOException("eboot.bin se trouve dans le PFS interne du jeu, pas dans la table CNT externe modifiable ici. Aucune autre entrée de même taille ne sera supprimée à sa place.")
         }
-        if(matchingEntryId==null && expectedSize>=0L) {
-            val candidates=(0 until count).mapNotNull { i ->
-                val record=i*ENTRY_SIZE
-                val id=tableView.getInt(record)
-                val offset=tableView.getInt(record+16).toLong() and 0xFFFF_FFFFL
-                val length=tableView.getInt(record+20).toLong() and 0xFFFF_FFFFL
-                if(id in setOf(0x1,0x10,0x20,0x80,0x100,0x200) || length!=expectedSize ||
-                    length==0L || offset>size || length>size-offset) null else i to id
-            }
-            if(candidates.size==1) {
-                matchingIndex=candidates[0].first
-                matchingEntryId=candidates[0].second
-            } else if(candidates.size>1) {
-                throw IOException("Plusieurs entrées PKG ont la même taille : impossible d'identifier celle sélectionnée sans risque.")
-            }
-        }
+        // Ne jamais supprimer une entrée externe sur la seule base de sa taille :
+        // le fichier sélectionné peut appartenir au PFS interne du jeu.
         val entryId=matchingEntryId ?: throw IOException(
             if(!namesValid) "Table des noms absente/invalide et correspondance physique introuvable pour « $normalizedPath »."
             else "Entrée PKG introuvable : $normalizedPath"

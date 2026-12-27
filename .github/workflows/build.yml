@@ -313,7 +313,7 @@ jobs:
                   }
                   let Some(raw_name) = decrypt_bounded(r, &h, name_off, name_size, size) else { continue; };
                   let Ok(decoded_name) = String::from_utf8(raw_name) else { continue; };
-                  let name = decoded_name.trim_end_matches('\\0').replace('\\\\', "/");
+                  let name = decoded_name.trim_end_matches('\0').replace('\\', "/");
                   let path = name.trim_matches('/').to_string();
                   if path.is_empty() || path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains(':') || p.chars().any(char::is_control)) {
                       continue;

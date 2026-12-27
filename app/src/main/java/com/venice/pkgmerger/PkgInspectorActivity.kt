@@ -3748,7 +3748,10 @@ open class PkgInspectorHost : ConverterActivity() {
         val ext=selectedExtension
         val generation=inspectionGeneration
         worker.execute {
-            val bytes=runCatching { DumpForgeInspector.readRange(this,uri,ext,artwork.path,0L,minOf(artwork.size,8L*1024L*1024L).toInt()) }.getOrNull()
+            val bytes=runCatching {
+                if(inspection?.platform=="PS3") DumpForgeInspector.readPs3Item(this,uri,ext,artwork.path)
+                else DumpForgeInspector.readRange(this,uri,ext,artwork.path,0L,minOf(artwork.size,8L*1024L*1024L).toInt())
+            }.getOrNull()
             val decoded=bytes?.let { BitmapFactory.decodeByteArray(it,0,it.size) }
             runOnUiThread {
                 if(generation!=inspectionGeneration) return@runOnUiThread

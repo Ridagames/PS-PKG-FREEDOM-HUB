@@ -24,22 +24,27 @@ class ConverterForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startAsForeground("Préparation de la conversion…", 0)
+            ACTION_START -> {
+                val title = intent.getStringExtra(EXTRA_TITLE) ?: "PS PKG Freedom Hub — Opération"
+                startAsForeground(title, intent.getStringExtra(EXTRA_STAGE) ?: "Préparation…", 0, "")
+            }
             ACTION_UPDATE -> updateNotification(
-                intent.getStringExtra(EXTRA_STAGE) ?: "Conversion en cours…",
-                intent.getIntExtra(EXTRA_PERCENT, 0)
+                intent.getStringExtra(EXTRA_TITLE) ?: "PS PKG Freedom Hub — Opération",
+                intent.getStringExtra(EXTRA_STAGE) ?: "Opération en cours…",
+                intent.getIntExtra(EXTRA_PERCENT, 0),
+                intent.getStringExtra(EXTRA_DETAILS) ?: ""
             )
             ACTION_STOP -> {
                 stopForegroundCompat()
                 stopSelf(startId)
             }
-            else -> startAsForeground("Conversion en cours…", 0)
+            else -> startAsForeground("PS PKG Freedom Hub — Opération", "Opération en cours…", 0, "")
         }
         return START_NOT_STICKY
     }
 
-    private fun startAsForeground(stage: String, percent: Int) {
-        val notification = buildNotification(stage, percent)
+    private fun startAsForeground(title: String, stage: String, percent: Int, details: String) {
+        val notification = buildNotification(title, stage, percent, details)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -51,12 +56,12 @@ class ConverterForegroundService : Service() {
         }
     }
 
-    private fun updateNotification(stage: String, percent: Int) {
+    private fun updateNotification(title: String, stage: String, percent: Int, details: String) {
         getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_ID, buildNotification(stage, percent))
+            .notify(NOTIFICATION_ID, buildNotification(title, stage, percent, details))
     }
 
-    private fun buildNotification(stage: String, percent: Int): Notification {
+    private fun buildNotification(title: String, stage: String, percent: Int, details: String): Notification {
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
@@ -64,8 +69,8 @@ class ConverterForegroundService : Service() {
             Notification.Builder(this)
         }
         return builder
-            .setContentTitle("PS PKG Freedom Hub — Conversion")
-            .setContentText(stage)
+            .setContentTitle(title)
+            .setContentText(if (details.isBlank()) stage else "$stage • $details")
             .setSmallIcon(R.drawable.ic_app_logo)
             .setProgress(100, percent.coerceIn(0, 100), false)
             .setOngoing(true)
@@ -107,17 +112,41 @@ class ConverterForegroundService : Service() {
         const val ACTION_UPDATE = "com.venice.pkgmerger.action.CONVERTER_UPDATE"
         const val ACTION_STOP = "com.venice.pkgmerger.action.CONVERTER_STOP"
 
+        private const val EXTRA_TITLE = "title"
         private const val EXTRA_STAGE = "stage"
+        private const val EXTRA_DETAILS = "details"
         private const val EXTRA_PERCENT = "percent"
         private const val CHANNEL_ID = "converter_foreground_channel"
         private const val NOTIFICATION_ID = 103
 
-        fun update(context: Context, stage: String, percent: Int) {
+        fun startOperation(context: Context, title: String, stage: String = "Préparation…") {
+            val intent = Intent(context, ConverterForegroundService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_STAGE, stage)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+                else context.startService(intent)
+            }
+        }
+
+        fun updateOperation(context: Context, title: String, stage: String, percent: Int, details: String) {
             val intent = Intent(context, ConverterForegroundService::class.java)
                 .setAction(ACTION_UPDATE)
+                .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_STAGE, stage)
                 .putExtra(EXTRA_PERCENT, percent)
+                .putExtra(EXTRA_DETAILS, details)
             runCatching { context.startService(intent) }
+        }
+
+        fun finishOperation(context: Context) {
+            val intent = Intent(context, ConverterForegroundService::class.java).setAction(ACTION_STOP)
+            runCatching { context.startService(intent) }
+        }
+
+        fun update(context: Context, stage: String, percent: Int) {
+            updateOperation(context, "PS PKG Freedom Hub — Conversion", stage, percent, "")
         }
     }
 }

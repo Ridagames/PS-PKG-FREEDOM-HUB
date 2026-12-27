@@ -195,6 +195,72 @@ jobs:
           path.write_text(source)
           PY
 
+          # Expose un index PS3 borné et validé pour Pkg Inspector (lecture seule).
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/vendor/ps5upload-pkg/src/ps3.rs")
+          source = path.read_text()
+          marker = "/// Reads a PS3 package. `size` is the file's length (for \"complete\")."
+          if marker not in source:
+              raise SystemExit("Insertion de l'index PS3 impossible")
+          addition = r'''
+          /// Une entrée de fichier PS3 déchiffrée, avec offset absolu dans le PKG.
+          #[derive(Debug, Clone, PartialEq, Eq)]
+          pub struct Ps3Item {
+              pub path: String,
+              pub size: u64,
+              pub offset: u64,
+          }
+
+          /// Construit un index borné sans extraire les données du jeu.
+          pub fn list_ps3_items<R: Read + Seek>(r: &mut R, size: u64) -> Result<Vec<Ps3Item>, String> {
+              let mut raw = [0u8; 128];
+              r.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+              r.read_exact(&mut raw).map_err(|_| "too small for a PS3 package".to_string())?;
+              let h = header(&raw)?;
+              let count = u64::from(h.item_count);
+              if count == 0 || count > 200_000 || h.data_off < 128 || h.data_size == 0 {
+                  return Err("PS3 item table outside supported bounds".into());
+              }
+              let table_len = count.checked_mul(32).ok_or("PS3 item table overflow")?;
+              if table_len > 16 << 20 {
+                  return Err("PS3 item table exceeds memory limit".into());
+              }
+              let table = decrypt(r, &h, 0, table_len)
+                  .ok_or("PS3 item table could not be decrypted")?;
+              let mut items = Vec::new();
+              for entry in table.chunks_exact(32) {
+                  let name_off = u64::from(be32(entry, 0));
+                  let name_size = u64::from(be32(entry, 4));
+                  let file_off = be64(entry, 8);
+                  let file_size = be64(entry, 16);
+                  let name_end = name_off.checked_add(name_size);
+                  let file_end = file_off.checked_add(file_size);
+                  if name_size == 0 || name_size > MAX_ITEM_NAME || name_end.map_or(true, |v| v > h.data_size)
+                      || file_end.map_or(true, |v| v > h.data_size) {
+                      continue;
+                  }
+                  let Some(raw_name) = decrypt(r, &h, name_off, name_size) else { continue; };
+                  let name = String::from_utf8_lossy(&raw_name).trim_end_matches('\0').replace('\\', "/");
+                  let path = name.trim_matches('/').to_string();
+                  if path.is_empty() || path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains(':')) {
+                      continue;
+                  }
+                  let Some(offset) = h.data_off.checked_add(file_off) else { continue; };
+                  let Some(end) = offset.checked_add(file_size) else { continue; };
+                  if end > size || file_size == 0 { continue; }
+                  items.push(Ps3Item { path, size: file_size, offset });
+              }
+              items.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
+              items.dedup_by(|a, b| a.path == b.path);
+              Ok(items)
+          }
+
+          '''
+          source = source.replace(marker, addition + marker, 1)
+          path.write_text(source)
+          PY
+
           # PS4 writer: sortie SAF distante et vérification sans copie locale.
           python3 - <<'PY'
           from pathlib import Path

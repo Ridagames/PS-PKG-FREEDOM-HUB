@@ -18,10 +18,14 @@ import java.util.Locale
  * Aucun fichier PKG temporaire n'est créé. Une suppression laisse les octets du payload
  * orphelins dans le conteneur ; signatures et empreintes ne sont pas recalculées.
  */
-internal class PkgInPlaceEditor(context: Context, sourceUri: Uri) {
+internal class PkgInPlaceEditor(
+    context: Context,
+    sourceUri: Uri,
+    onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
+) {
     private val app = context.applicationContext
     private val sourceUri = sourceUri
-    private val source = SafWritableSourceAdapter(app, sourceUri)
+    private val source = SafWritableSourceAdapter(app, sourceUri, onProgress)
 
     private data class PkgContainerLayout(val baseOffset: Long, val containerSize: Long, val header: ByteArray)
 

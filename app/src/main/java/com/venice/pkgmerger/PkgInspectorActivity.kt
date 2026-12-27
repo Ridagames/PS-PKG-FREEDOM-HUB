@@ -4225,5 +4225,20 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun addTreeRow(label:String, action:(()->Unit)?=null) { tree.addView(TextView(this).apply { text=label; textSize=12f; setTextColor(Color.WHITE); setPadding(dp(8),dp(9),dp(8),dp(9)); if(action!=null) { isClickable=true; isFocusable=true; setOnClickListener { action() } } }) }
     private fun humanSize(bytes:Long):String { if(bytes<1024) return "$bytes B"; val units=arrayOf("KB","MB","GB","TB"); var n=bytes.toDouble(); var i=-1; do { n/=1024.0; i++ } while(n>=1024.0 && i<units.lastIndex); return String.format(Locale.ROOT,"%.2f %s",n,units[i]) }
-    override fun onDestroy() { inspectorScreenVisible=false; inspectorResumed=false; stopInspectorBusAnimation(); coverGlowAnimator?.cancel(); runCatching { universeVideo?.stopPlayback() }; universeVideo=null; runCatching { universeMusicPlayer?.stop() }; runCatching { universeMusicPlayer?.release() }; universeMusicPlayer=null; inspectionGeneration++; worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() {
+        inspectorScreenVisible=false
+        inspectorResumed=false
+        stopInspectorBusAnimation()
+        coverGlowAnimator?.cancel()
+        runCatching { universeVideo?.stopPlayback() }
+        universeVideo=null
+        runCatching { universeMusicPlayer?.stop() }
+        runCatching { universeMusicPlayer?.release() }
+        universeMusicPlayer=null
+        inspectionGeneration++
+        // A foreground operation may still be using this activity's worker.
+        // shutdown() lets the current transfer finish instead of interrupting it.
+        worker.shutdown()
+        super.onDestroy()
+    }
 }

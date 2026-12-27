@@ -475,14 +475,10 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_readPs3ItemRangeRe
     if absolute_file_offset < 0 || file_offset < 0 || file_size < 0 || length <= 0 || length as usize > 4 * 1024 * 1024 {
         return std::ptr::null_mut();
     }
-    let range_end = match (file_offset as u64).checked_add(length as u64) {
-        Some(end) if end <= file_size as u64 => end,
-        _ => return std::ptr::null_mut(),
-    };
-    let _ = range_end;
+    if (file_offset as u64).checked_add(length as u64).map_or(true, |end| end > file_size as u64) {
+        return std::ptr::null_mut();
+    }
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let absolute = (absolute_file_offset as u64).checked_add(file_offset as u64)
-            .ok_or_else(|| "PS3 offset overflow".to_string())?;
         let vm = env.get_java_vm().map_err(|e| e.to_string())?;
         let global_adapter = env.new_global_ref(&adapter).map_err(|e| e.to_string())?;
         remote::set(Arc::new(AndroidSafRemote { vm, adapter: global_adapter }));

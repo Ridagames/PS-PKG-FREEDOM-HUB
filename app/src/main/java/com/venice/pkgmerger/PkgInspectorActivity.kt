@@ -2680,10 +2680,16 @@ open class PkgInspectorHost : ConverterActivity() {
             showStyledText("FICHIER EN LECTURE SEULE",label+"\nCoche ce fichier dans l'arborescence puis utilise EXTRAIRE SÉLECTION.",false)
             return
         }
-        // L'action d'un fichier reste volontairement simple : suppression confirmée.
-        // L'extraction se fait depuis la sélection multiple de l'arborescence.
-        showStyledChoices(label,listOf("🗑  SUPPRIMER")) { choice ->
-            if(choice==0) deleteSelectedTreeFile(entry)
+        val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+        val actions=when(extension) {
+            "ffpkg","exfat","ffpfs" -> listOf("✏  REMPLACER","🗑  SUPPRIMER")
+            else -> listOf("🗑  SUPPRIMER")
+        }
+        showStyledChoices(label,actions) { choice ->
+            when {
+                actions.size>1 && choice==0 -> replaceSelectedTreeFile(entry)
+                choice==actions.lastIndex -> deleteSelectedTreeFile(entry)
+            }
         }
     }
 

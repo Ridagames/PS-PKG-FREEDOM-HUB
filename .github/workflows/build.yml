@@ -213,24 +213,31 @@ jobs:
           }
 
           /// Construit un index borné sans extraire les données du jeu.
-          pub fn read_ps3_item_range<R: Read + Seek>(r: &mut R, size: u64, wanted: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
+          pub fn read_ps3_data_range<R: Read + Seek>(r: &mut R, size: u64, absolute_offset: u64, length: u64) -> Result<Vec<u8>, String> {
               if length == 0 || length > 16 << 20 {
                   return Err("PS3 read range outside supported bounds".into());
-              }
-              let items = list_ps3_items(r, size)?;
-              let item = items.iter().find(|item| item.path.eq_ignore_ascii_case(wanted))
-                  .ok_or_else(|| format!("PS3 file not found: {wanted}"))?;
-              let end = offset.checked_add(length).ok_or("PS3 file range overflow")?;
-              if end > item.size {
-                  return Err("PS3 file range exceeds declared file size".into());
               }
               let mut raw = [0u8; 128];
               r.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
               r.read_exact(&mut raw).map_err(|e| e.to_string())?;
               let h = header(&raw)?;
-              let relative = item.offset.checked_sub(h.data_off).and_then(|v| v.checked_add(offset))
-                  .ok_or("invalid PS3 item offset")?;
+              let relative = absolute_offset.checked_sub(h.data_off).ok_or("PS3 item starts before data area")?;
+              let relative_end = relative.checked_add(length).ok_or("PS3 item range overflow")?;
+              let absolute_end = absolute_offset.checked_add(length).ok_or("PS3 absolute range overflow")?;
+              if relative_end > h.data_size || absolute_end > size {
+                  return Err("PS3 item range exceeds package bounds".into());
+              }
               decrypt(r, &h, relative, length).ok_or_else(|| "PS3 item decryption failed".into())
+          }
+
+          pub fn read_ps3_item_range<R: Read + Seek>(r: &mut R, size: u64, wanted: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
+              let items = list_ps3_items(r, size)?;
+              let item = items.iter().find(|item| item.path.eq_ignore_ascii_case(wanted))
+                  .ok_or_else(|| format!("PS3 file not found: {wanted}"))?;
+              let absolute = item.offset.checked_add(offset).ok_or("PS3 file range overflow")?;
+              let end = offset.checked_add(length).ok_or("PS3 file range overflow")?;
+              if end > item.size { return Err("PS3 file range exceeds declared file size".into()); }
+              read_ps3_data_range(r, size, absolute, length)
           }
 
           pub fn read_ps3_item<R: Read + Seek>(r: &mut R, size: u64, wanted: &str, max_bytes: u64) -> Result<Vec<u8>, String> {

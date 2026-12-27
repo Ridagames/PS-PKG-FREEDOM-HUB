@@ -757,7 +757,10 @@ open class PkgInspectorHost : ConverterActivity() {
             label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit
         }
         val options=mutableListOf<String>()
-        if((ext=="pkg" || ext=="fpkg") && inspection?.platform!="PS3" && !isPs5LihUpdate()) {
+        if(isEmbeddedFpkgPfs()) {
+            options.add("REMPLACER UN FICHIER PFS INTERNE")
+            options.add("SUPPRIMER UN FICHIER PFS INTERNE")
+        } else if((ext=="pkg" || ext=="fpkg") && selectedContainerExtension!="fpkg" && inspection?.platform!="PS3" && !isPs5LihUpdate()) {
             options.add("AJOUTER UNE ENTRÉE CNT EXTERNE")
             options.add("REMPLACER UNE ENTRÉE CNT EXTERNE")
             options.add("SUPPRIMER UNE ENTRÉE CNT EXTERNE")
@@ -779,6 +782,16 @@ open class PkgInspectorHost : ConverterActivity() {
         options.add("CAPACITÉS ET LIMITES")
         showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
             when(options[choice]) {
+                "REMPLACER UN FICHIER PFS INTERNE" -> promptDirectPath("CHEMIN INTERNE PFS À REMPLACER") { path -> pickDirectReplacement("fpkg_pfs",path) }
+                "SUPPRIMER UN FICHIER PFS INTERNE" -> promptDirectPath("CHEMIN INTERNE PFS À SUPPRIMER") { path ->
+                    showStyledChoices("SUPPRESSION PFS DIRECTE DANS LE FPKG SOURCE\nLes métadonnées d'intégrité externes ne seront pas recalculées. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
+                        if(selected==1) runDirectEditorTask("SUPPRESSION PFS FPKG") { report ->
+                            val range=embeddedFpkgPfsRange() ?: throw IOException("PFS FPKG debug non reconnu ou non modifiable")
+                            val result=PfsInPlaceEditor(this,source,{ done,total,stage -> report(done,total,stage) },range.first,range.second).deleteFileByPath(path)
+                            "Fichier "+path+" supprimé directement dans le PFS du FPKG d'origine. Inode "+result.inodeNumber+" ; entrée compactée. Inode et blocs non récupérés."
+                        }
+                    }
+                }
                 "AJOUTER UNE ENTRÉE CNT EXTERNE" -> promptDirectPath("NOUVEAU CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg_add",path) }
                 "AJOUTER UN FICHIER exFAT" -> promptDirectPath("CHEMIN DE DESTINATION exFAT") { path -> pickDirectReplacement("exfat_add",path) }
                 "REMPLACER UNE ENTRÉE CNT EXTERNE" -> promptDirectPath("CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg",path) }
@@ -1781,7 +1794,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 inspection=result
                 val selectedExt=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
                 treeRootAddButton?.visibility=if(
-                    result.platform=="PS3" || isEncryptedPkgTree() || selectedExt !in setOf("pkg","fpkg","exfat")
+                    result.platform=="PS3" || isEncryptedPkgTree() || isEmbeddedFpkgPfs() || selectedExt !in setOf("pkg","fpkg","exfat")
                 ) View.GONE else View.VISIBLE
                 indexedTrophies=result.files.filter { isTrophyFile(it.path) }
                 indexedActivities=result.files.filter { isActivityFile(it.path) }
@@ -2602,7 +2615,7 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(selection,LinearLayout.LayoutParams(dp(34),dp(40)))
             row.addView(icon)
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
-            if(isDir && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
+            if(isDir && !isEncryptedPkgTree() && !isEmbeddedFpkgPfs() && inspection?.platform!="PS3") {
                 row.addView(hubButton("＋ FICHIER","primary",true) { showAddFile(entry.path) },
                     LinearLayout.LayoutParams(dp(94),dp(36)).apply { leftMargin=dp(6) })
             }
@@ -2686,7 +2699,7 @@ open class PkgInspectorHost : ConverterActivity() {
             showStyledText("REMPLACEMENT PS3","Le moteur ne prend pas encore en charge la réécriture interne sécurisée des PKG PS3.",false)
             return
         }
-        val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
+        val mode=if(isEmbeddedFpkgPfs()) "fpkg_pfs" else when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
             "pkg","fpkg" -> "pkg"
             "ffpkg" -> "ffpkg"
             "exfat" -> "exfat"
@@ -2759,6 +2772,11 @@ open class PkgInspectorHost : ConverterActivity() {
                         val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(entry.rawPath)
                         "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+"."
                     }
+                    "fpkg_pfs" -> {
+                        val range=embeddedFpkgPfsRange() ?: throw IOException("PFS FPKG debug non reconnu ou non modifiable")
+                        val result=PfsInPlaceEditor(this,source,{ done,total,stage -> report(done,total,stage) },range.first,range.second).deleteFileByPath(entry.rawPath)
+                        "Entrée "+entry.rawPath+" retirée directement du PFS FPKG. Inode "+result.inodeNumber+"."
+                    }
                     else -> throw IOException("Format non pris en charge")
                 }
             }
@@ -2768,6 +2786,10 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun showAddFile(targetDirectory:String = "") {
         if(inspection?.platform=="PS3") {
             showStyledText("AJOUT PS3","Le PKG PS3 est actuellement pris en charge en lecture, aperçu et extraction uniquement.",false)
+            return
+        }
+        if(isEmbeddedFpkgPfs()) {
+            showStyledText("AJOUT PFS FPKG","L'ajout exige encore une allocation d'inode et de blocs PFS. Le remplacement et la suppression existants sont raccordés directement au PFS embarqué.",false)
             return
         }
         if(isEncryptedPkgTree()) {

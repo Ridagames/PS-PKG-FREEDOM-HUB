@@ -13,6 +13,9 @@ internal object NativeEngine {
 
     external fun inspectRemote(sourcePath: String, adapter: Any): String
 
+    /** Lit les métadonnées NPDRM PS3 à distance sans copier le PKG en mémoire. */
+    external fun inspectPs3Remote(sourcePath: String, adapter: Any): String
+
     external fun extractCover(sourcePath: String, adapter: SafSourceAdapter): String
 
     external fun readFileRange(sourcePath: String, adapter: SafSourceAdapter, internalPath: String, offset: Long, length: Int): ByteArray

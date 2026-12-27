@@ -745,12 +745,18 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionOffset=partition.first
             selectedExfatPartitionLength=partition.second
         }
-        val caps=EditorFormatSupport.forExtension(ext).joinToString("\n") { c ->
+        val capabilities=if(inspection?.platform=="PS3") listOf(
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"PKG PS3 NPDRM : métadonnées, arborescence, aperçu et extraction."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Réécriture interne PS3 non implémentée."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,false,"Réécriture interne PS3 non implémentée."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,false,"Réécriture interne PS3 non implémentée.")
+        ) else EditorFormatSupport.forExtension(ext)
+        val caps=capabilities.joinToString("\n") { c ->
             val label=when(c.operation) { EditorFormatSupport.Operation.INSPECT->"LECTURE"; EditorFormatSupport.Operation.ADD->"AJOUT"; EditorFormatSupport.Operation.DELETE->"SUPPRESSION"; EditorFormatSupport.Operation.REPLACE->"REMPLACEMENT" }
             label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit
         }
         val options=mutableListOf<String>()
-        if(ext=="pkg" || ext=="fpkg") {
+        if((ext=="pkg" || ext=="fpkg") && inspection?.platform!="PS3") {
             options.add("AJOUTER UNE ENTRÉE PKG")
             options.add("REMPLACER UNE ENTRÉE PKG")
             options.add("SUPPRIMER UNE ENTRÉE PKG")
@@ -2745,6 +2751,10 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun showAddFile(targetDirectory:String = "") {
+        if(inspection?.platform=="PS3") {
+            showStyledText("AJOUT PS3","Le PKG PS3 est actuellement pris en charge en lecture, aperçu et extraction uniquement.",false)
+            return
+        }
         if(isEncryptedPkgTree()) {
             showStyledText("AJOUT INTERNE PS4 / PS5","L'ajout dans le PFS chiffré du PKG nécessite une reconstruction complète du conteneur. Le bouton d'édition directe reste réservé aux entrées CNT externes.",false)
             return

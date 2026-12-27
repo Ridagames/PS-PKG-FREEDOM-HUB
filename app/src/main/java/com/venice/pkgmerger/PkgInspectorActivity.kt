@@ -944,8 +944,16 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun runDirectEditorTask(title:String,operation:()->String) {
-        val loading=styledLoading(title,"Opération en cours… Le traitement continue en arrière-plan.")
+        val loading=ProgressDialog(this).apply {
+            setTitle(title)
+            setMessage("Opération en cours… Le traitement continue en arrière-plan.")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            isIndeterminate=true
+            setCancelable(false)
+            show()
+        }
         ConverterForegroundService.startOperation(this,title,"Opération en cours…")
+        ConverterForegroundService.updateOperation(this,title,"Traitement du système de fichiers",-1,"Opération active en arrière-plan")
         worker.execute {
             val result=try { "OK\\n"+operation() } catch(error:Exception) { "ÉCHEC\\n"+(error.message ?: error.javaClass.simpleName) }
             ConverterForegroundService.finishOperation(this)

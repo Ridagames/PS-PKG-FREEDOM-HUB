@@ -1761,8 +1761,8 @@ open class PkgInspectorHost : ConverterActivity() {
                 val indexedDirs=treeEntries.count { it.directory }
                 val sourceFiles=result.files.size
                 val duplicateCount=(sourceFiles-indexedFiles).coerceAtLeast(0)
-                treeStatus.text=if(result.platform=="PS3" && result.files.isEmpty()) {
-                    "MÉTADONNÉES PS3 VALIDÉES  •  INDEX DES FICHIERS PS3 NON DISPONIBLE"
+                treeStatus.text=if(result.platform=="PS3") {
+                    "INDEX PS3 EN LECTURE SEULE  •  "+sourceFiles+" FICHIERS DÉTECTÉS  •  EXTRACTION/ÉDITION À INTÉGRER"
                 } else {
                     localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers uniques","unique files","archivos únicos","ficheiros únicos","eindeutige Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
                         if(duplicateCount>0) "  •  $duplicateCount chemin(s) fusionné(s)" else ""
@@ -2592,6 +2592,10 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun showFileActions(entry:TreeEntry) {
+        if(inspection?.platform=="PS3") {
+            showStyledText("FICHIER PS3",entry.path+"\n\n"+humanSize(entry.size)+"\n\nIndex PS3 déchiffré et validé. L'extraction individuelle et la modification ne sont pas encore disponibles pour ce format.",false)
+            return
+        }
         showStyledChoices(
             entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),
             listOf("👁  APERÇU","📤  EXTRAIRE","🗑  SUPPRIMER","♻  REMPLACER")
@@ -2606,6 +2610,10 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun replaceSelectedTreeFile(entry:TreeEntry) {
+        if(inspection?.platform=="PS3") {
+            showStyledText("REMPLACEMENT PS3","Le moteur ne prend pas encore en charge la réécriture interne sécurisée des PKG PS3.",false)
+            return
+        }
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
             "pkg","fpkg" -> "pkg"
             "ffpkg" -> "ffpkg"
@@ -2631,6 +2639,10 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun deleteSelectedTreeFile(entry:TreeEntry) {
+        if(inspection?.platform=="PS3") {
+            showStyledText("SUPPRESSION PS3","La suppression interne PS3 n'est pas encore prise en charge. Aucun octet du package n'a été modifié.",false)
+            return
+        }
         val source=selectedUri ?: return
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
             "pkg","fpkg" -> "pkg"

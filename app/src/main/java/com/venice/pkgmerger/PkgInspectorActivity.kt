@@ -2601,7 +2601,7 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(icon)
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
             if(isDir && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
-                row.addView(hubButton("＋ AJOUTER","primary",true) { showAddFile(entry.path) },
+                row.addView(hubButton("＋ AJOUTER UN FICHIER","primary",true) { showAddFile(entry.path) },
                     LinearLayout.LayoutParams(dp(94),dp(36)).apply { leftMargin=dp(6) })
             }
             row.setOnClickListener {

@@ -2498,7 +2498,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 setTextColor(themeColors().second)
                 typeface=Typeface.DEFAULT_BOLD
             },LinearLayout.LayoutParams(0,dp(36),1f))
-            if(inspection?.platform != "PS3") {
+            if(inspection?.platform != "PS3" && !isEncryptedPkgTree()) {
                 rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddFile("") },
                     LinearLayout.LayoutParams(dp(100),dp(36)))
             }
@@ -2568,7 +2568,7 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(selection,LinearLayout.LayoutParams(dp(34),dp(40)))
             row.addView(icon)
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
-            if(isDir) {
+            if(isDir && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
                 row.addView(hubButton("＋ AJOUTER","primary",true) { showAddFile(entry.path) },
                     LinearLayout.LayoutParams(dp(94),dp(36)).apply { leftMargin=dp(6) })
             }
@@ -2591,10 +2591,24 @@ open class PkgInspectorHost : ConverterActivity() {
         renderedTreeRows=end
     }
 
+    private fun isEncryptedPkgTree():Boolean {
+        val ext=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+        return ext in setOf("pkg","fpkg") && inspection?.platform in setOf("PS4","PS5")
+    }
+
     private fun showFileActions(entry:TreeEntry) {
         if(inspection?.platform=="PS3") {
             showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),listOf("📤  EXTRAIRE")) { choice ->
                 if(choice==0) requestSingleFileExport(entry)
+            }
+            return
+        }
+        if(isEncryptedPkgTree()) {
+            showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),listOf("👁  APERÇU","📤  EXTRAIRE")) { choice ->
+                when(choice) {
+                    0 -> previewFile(entry.rawPath,entry.size)
+                    1 -> requestSingleFileExport(entry)
+                }
             }
             return
         }
@@ -2612,6 +2626,10 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun replaceSelectedTreeFile(entry:TreeEntry) {
+        if(isEncryptedPkgTree()) {
+            showStyledText("REMPLACEMENT INTERNE PS4 / PS5","Le PFS du PKG est chiffré et signé. Le remplacement de fichiers internes nécessite une réécriture complète du conteneur ; aucune écriture partielle ne sera tentée.",false)
+            return
+        }
         if(inspection?.platform=="PS3") {
             showStyledText("REMPLACEMENT PS3","Le moteur ne prend pas encore en charge la réécriture interne sécurisée des PKG PS3.",false)
             return
@@ -2641,6 +2659,10 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun deleteSelectedTreeFile(entry:TreeEntry) {
+        if(isEncryptedPkgTree()) {
+            showStyledText("SUPPRESSION INTERNE PS4 / PS5","Le PFS du PKG est chiffré et signé. La suppression interne nécessite une réécriture complète du conteneur ; aucune entrée externe de même taille ne sera supprimée à sa place.",false)
+            return
+        }
         if(inspection?.platform=="PS3") {
             showStyledText("SUPPRESSION PS3","La suppression interne PS3 n'est pas encore prise en charge. Aucun octet du package n'a été modifié.",false)
             return
@@ -2692,6 +2714,10 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun showAddFile(targetDirectory:String = "") {
+        if(isEncryptedPkgTree()) {
+            showStyledText("AJOUT INTERNE PS4 / PS5","L'ajout dans le PFS chiffré du PKG nécessite une reconstruction complète du conteneur. Le bouton d'édition directe reste réservé aux entrées CNT externes.",false)
+            return
+        }
         val source=selectedUri ?: run {
             showStyledText("AJOUTER UN FICHIER","Sélectionne d'abord un PKG ou un volume pris en charge.",false)
             return

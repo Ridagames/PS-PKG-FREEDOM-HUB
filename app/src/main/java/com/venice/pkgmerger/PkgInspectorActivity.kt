@@ -2905,7 +2905,7 @@ open class PkgInspectorHost : ConverterActivity() {
                         contentResolver.openOutputStream(destination.uri,"w")?.use { output ->
                             while(written<entry.size) {
                                 val count=minOf(1024L*1024L,entry.size-written).toInt()
-                                val bytes=DumpForgeInspector.readRange(this,source,extension,entry.rawPath,written,count)
+                                val bytes=readTreeFileRange(source,extension,entry,written,count)
                                     ?: throw IOException("Lecture impossible : "+entry.path+" à l'offset "+written)
                                 if(bytes.isEmpty() || bytes.size>count || bytes.size.toLong()>entry.size-written) throw IOException("Bloc de données invalide : "+entry.path)
                                 output.write(bytes); sourceDigest.update(bytes)

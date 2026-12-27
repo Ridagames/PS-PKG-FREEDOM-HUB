@@ -19,6 +19,9 @@ internal object NativeEngine {
     /** Déchiffre un fichier PS3 indexé (limite native de 8 Mio). */
     external fun readPs3ItemRemote(sourcePath: String, adapter: Any, internalPath: String): ByteArray?
 
+    /** Lit un bloc déchiffré borné d'un fichier interne PS3. */
+    external fun readPs3ItemRangeRemote(sourcePath: String, adapter: Any, internalPath: String, offset: Long, length: Int): ByteArray?
+
     external fun extractCover(sourcePath: String, adapter: SafSourceAdapter): String
 
     external fun readFileRange(sourcePath: String, adapter: SafSourceAdapter, internalPath: String, offset: Long, length: Int): ByteArray

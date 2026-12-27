@@ -2,7 +2,6 @@ package com.venice.pkgmerger
 
 import android.app.Activity
 import android.app.Dialog
-import android.app.ProgressDialog
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.graphics.Bitmap
@@ -893,10 +892,21 @@ open class PkgInspectorHost : ConverterActivity() {
         launchPicker()
     }
 
-    private inner class InspectorOperationProgress(private val title:String, private val totalBytes:Long, private val dialog:ProgressDialog) {
+    private inner class InspectorOperationProgress(
+        private val title:String,
+        private val totalBytes:Long,
+        private val dialog:Dialog,
+        private val bar:ProgressBar,
+        private val stageLabel:TextView,
+        private val amountLabel:TextView,
+        private val speedLabel:TextView,
+        private val etaLabel:TextView,
+        private val percentLabel:TextView
+    ) {
         private val startedAt=SystemClock.elapsedRealtime()
         private var lastUpdate=0L
         @Volatile private var finished=false
+
         fun update(doneBytes:Long,stage:String) {
             val now=SystemClock.elapsedRealtime()
             val done=doneBytes.coerceAtLeast(0L).coerceAtMost(totalBytes)
@@ -905,26 +915,44 @@ open class PkgInspectorHost : ConverterActivity() {
             val remaining=(totalBytes-done).coerceAtLeast(0L)
             val eta=if(speed>0.0) (remaining/speed).toLong() else -1L
             val percent=((done*100L)/totalBytes).toInt().coerceIn(0,100)
-            val details=if(speed>0.0) String.format(Locale.ROOT,"%.2f Mo/s • reste %s",speed/1048576.0,formatEta(eta)) else "Calcul du débit…"
-            if(now-lastUpdate>=450L || done==totalBytes) {
+            val speedText=if(speed>0.0) String.format(Locale.ROOT,"%.2f Mo/s",speed/1048576.0) else "Calcul…"
+            val etaText=formatEta(eta)
+            if(now-lastUpdate>=300L || done==totalBytes) {
                 lastUpdate=now
-                runOnUiThread { if(!finished && !isFinishing && !isDestroyed) {
-                    dialog.progress=((done*1000L)/totalBytes).toInt().coerceIn(0,1000)
-                    dialog.setMessage(stage+"\n"+humanSize(done)+" / "+humanSize(totalBytes)+"\n"+details)
-                } }
-                ConverterForegroundService.updateOperation(this@PkgInspectorHost,title,stage,percent,details)
+                runOnUiThread {
+                    if(!finished && !isFinishing && !isDestroyed) {
+                        bar.isIndeterminate=false
+                        bar.progress=((done*1000L)/totalBytes).toInt().coerceIn(0,1000)
+                        stageLabel.text=stage
+                        amountLabel.text=humanSize(done)+" / "+humanSize(totalBytes)
+                        speedLabel.text=speedText
+                        etaLabel.text=etaText
+                        percentLabel.text="$percent%"
+                    }
+                }
+                ConverterForegroundService.updateOperation(this@PkgInspectorHost,title,stage,percent,"$speedText • reste $etaText")
             }
         }
+
         fun finish(success:Boolean,summary:String) {
             finished=true
-            runOnUiThread { if(!isFinishing && !isDestroyed) dialog.dismiss() }
+            runOnUiThread {
+                if(!isFinishing && !isDestroyed) {
+                    stageLabel.text=if(success) "Opération terminée" else "Opération interrompue"
+                    speedLabel.text=if(success) "Terminé" else "Arrêt"
+                    etaLabel.text="—"
+                    percentLabel.text=if(success) "100%" else percentLabel.text
+                    if(success) bar.progress=1000
+                    dialog.dismiss()
+                }
+            }
             ConverterForegroundService.updateOperation(this@PkgInspectorHost,title,if(success) "Terminé" else "Interrompu",if(success) 100 else 0,summary)
             ConverterForegroundService.finishOperation(this@PkgInspectorHost)
         }
     }
 
     private fun formatEta(seconds:Long):String {
-        if(seconds<0L) return "—"
+        if(seconds<0L) return "Calcul…"
         val hours=seconds/3600L
         val minutes=(seconds%3600L)/60L
         val secs=seconds%60L
@@ -934,13 +962,109 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun beginInspectorProgress(title:String,totalBytes:Long):InspectorOperationProgress {
-        val dialog=ProgressDialog(this).apply {
-            setTitle(title); setMessage("Préparation de l'opération…")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL); max=1000; progress=0
-            setCancelable(false); show()
+        val p=themeColors()
+        val dialog=Dialog(this)
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(20),dp(20),dp(20),dp(18))
+            background=GradientDrawable().apply {
+                setColor(p.card)
+                cornerRadius=dp(18).toFloat()
+                setStroke(dp(1),Color.parseColor(p.border))
+            }
         }
+        val eyebrow=TextView(this).apply {
+            text="PS PKG FREEDOM HUB  •  OPÉRATION"
+            textSize=9.5f
+            letterSpacing=0.12f
+            setTextColor(Color.parseColor(p.third))
+            typeface=Typeface.DEFAULT_BOLD
+        }
+        val heading=TextView(this).apply {
+            text=title
+            textSize=17f
+            setTextColor(p.second)
+            typeface=Typeface.DEFAULT_BOLD
+            setPadding(0,dp(6),0,dp(3))
+        }
+        val stage=TextView(this).apply {
+            text="Préparation de l'opération…"
+            textSize=11.5f
+            setTextColor(Color.LTGRAY)
+            setPadding(0,dp(4),0,dp(14))
+        }
+        val percent=TextView(this).apply {
+            text="0%"
+            textSize=22f
+            setTextColor(p.second)
+            typeface=Typeface.DEFAULT_BOLD
+            gravity=Gravity.END
+        }
+        val bar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+            max=1000
+            progress=0
+            isIndeterminate=true
+            progressTintList=android.content.res.ColorStateList.valueOf(Color.parseColor(p.third))
+            progressBackgroundTintList=android.content.res.ColorStateList.valueOf(Color.parseColor(p.border))
+        }
+        val amount=TextView(this).apply {
+            text="Préparation…"
+            textSize=10.5f
+            setTextColor(Color.LTGRAY)
+            setPadding(0,dp(7),0,dp(14))
+        }
+        val metrics=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL
+            gravity=Gravity.CENTER
+        }
+        fun metric(label:String,value:String):Pair<LinearLayout,TextView> {
+            val valueView=TextView(this).apply {
+                text=value
+                textSize=13f
+                setTextColor(p.second)
+                typeface=Typeface.DEFAULT_BOLD
+            }
+            val caption=TextView(this).apply {
+                text=label
+                textSize=9f
+                setTextColor(Color.LTGRAY)
+                setPadding(0,dp(3),0,0)
+            }
+            val column=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL
+                setPadding(dp(10),dp(10),dp(10),dp(10))
+                background=GradientDrawable().apply {
+                    setColor(Color.parseColor(p.border).let { Color.argb(45,Color.red(it),Color.green(it),Color.blue(it)) })
+                    cornerRadius=dp(10).toFloat()
+                }
+                addView(valueView)
+                addView(caption)
+            }
+            return column to valueView
+        }
+        val speed=metric("VITESSE","Calcul…")
+        val eta=metric("TEMPS RESTANT","Calcul…")
+        metrics.addView(speed.first,LinearLayout.LayoutParams(0,dp(62),1f).apply { marginEnd=dp(5) })
+        metrics.addView(eta.first,LinearLayout.LayoutParams(0,dp(62),1f).apply { marginStart=dp(5) })
+        panel.addView(eyebrow)
+        panel.addView(heading)
+        val percentRow=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL
+            gravity=Gravity.CENTER_VERTICAL
+            addView(stage,LinearLayout.LayoutParams(0,-2,1f))
+            addView(percent)
+        }
+        panel.addView(percentRow)
+        panel.addView(bar,LinearLayout.LayoutParams(-1,dp(8)).apply { topMargin=dp(2) })
+        panel.addView(amount)
+        panel.addView(metrics)
+        dialog.setContentView(panel)
+        dialog.setCancelable(false)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(42)).coerceAtLeast(dp(280)),-2)
         ConverterForegroundService.startOperation(this,title,"Préparation de l'opération…")
-        return InspectorOperationProgress(title,totalBytes.coerceAtLeast(1L),dialog)
+        return InspectorOperationProgress(title,totalBytes.coerceAtLeast(1L),dialog,bar,stage,amount,speed.second,eta.second,percent)
     }
 
     private fun runDirectEditorTask(title:String,operation:()->String) {

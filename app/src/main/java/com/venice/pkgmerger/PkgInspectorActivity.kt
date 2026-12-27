@@ -1072,12 +1072,12 @@ open class PkgInspectorHost : ConverterActivity() {
         ConverterForegroundService.updateOperation(this,title,"Préparation du système de fichiers",-1,"Mesure du transfert en cours")
         worker.execute {
             val result=try {
-                "OK\\n"+operation { done,total,stage -> progress.update(done,stage,total) }
+                "OK\n"+operation { done,total,stage -> progress.update(done,stage,total) }
             } catch(error:Exception) {
-                "ÉCHEC\\n"+(error.message ?: error.javaClass.simpleName)
+                "ÉCHEC\n"+(error.message ?: error.javaClass.simpleName)
             }
-            val success=result.startsWith("OK\\n")
-            progress.finish(success,result.substringAfter('\\n').take(180))
+            val success=result.startsWith("OK\n")
+            progress.finish(success,result.substringAfter('\n').take(180))
             runOnUiThread { if(!isFinishing && !isDestroyed) showStyledText(title,result,false) }
         }
     }

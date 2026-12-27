@@ -16,12 +16,13 @@ internal class ExfatPathEditor(
     context: Context,
     sourceUri: Uri,
     private val partitionOffset: Long = 0L,
-    private val partitionLength: Long? = null
+    private val partitionLength: Long? = null,
+    private val onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
 ) {
     private val app = context.applicationContext
     private val sourceUri = sourceUri
-    private val source = SafWritableSourceAdapter(app, sourceUri)
-    private val direct = ExfatInPlaceEditor(app, sourceUri)
+    private val source = SafWritableSourceAdapter(app, sourceUri, onProgress)
+    private val direct = ExfatInPlaceEditor(app, sourceUri, onProgress)
 
     fun replacePath(internalPath: String, replacementUri: Uri): ExfatInPlaceEditor.ReplaceResult {
         if (partitionOffset < 0L) throw IOException("Offset de partition exFAT invalide")

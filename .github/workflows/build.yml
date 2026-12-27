@@ -283,7 +283,7 @@ jobs:
                   let Some(raw_name) = decrypt(r, &h, name_off, name_size) else { continue; };
                   let name = String::from_utf8_lossy(&raw_name).trim_end_matches('\0').replace('\\', "/");
                   let path = name.trim_matches('/').to_string();
-                  if path.is_empty() || path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains(':')) {
+                  if path.is_empty() || path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains(':') || p.chars().any(char::is_control)) {
                       continue;
                   }
                   let Some(offset) = h.data_off.checked_add(file_off) else { continue; };

@@ -2631,34 +2631,15 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun showFileActions(entry:TreeEntry) {
-        if(inspection?.platform=="PS3") {
-            showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),listOf("👁  APERÇU","📤  EXTRAIRE")) { choice ->
-                when(choice) {
-                    0 -> previewFile(entry.rawPath,entry.size)
-                    1 -> requestSingleFileExport(entry)
-                }
-            }
+        val label=entry.path.substringAfterLast('/')+" • "+humanSize(entry.size)
+        if(inspection?.platform=="PS3" || isEncryptedPkgTree()) {
+            showStyledText("FICHIER EN LECTURE SEULE",label+"\nCoche ce fichier dans l'arborescence puis utilise EXTRAIRE SÉLECTION.",false)
             return
         }
-        if(isEncryptedPkgTree()) {
-            showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),listOf("👁  APERÇU","📤  EXTRAIRE")) { choice ->
-                when(choice) {
-                    0 -> previewFile(entry.rawPath,entry.size)
-                    1 -> requestSingleFileExport(entry)
-                }
-            }
-            return
-        }
-        showStyledChoices(
-            entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),
-            listOf("👁  APERÇU","📤  EXTRAIRE","🗑  SUPPRIMER","♻  REMPLACER")
-        ) { choice ->
-            when(choice) {
-                0 -> previewFile(entry.rawPath,entry.size)
-                1 -> requestSingleFileExport(entry)
-                2 -> deleteSelectedTreeFile(entry)
-                3 -> replaceSelectedTreeFile(entry)
-            }
+        // L'action d'un fichier reste volontairement simple : suppression confirmée.
+        // L'extraction se fait depuis la sélection multiple de l'arborescence.
+        showStyledChoices(label,listOf("🗑  SUPPRIMER")) { choice ->
+            if(choice==0) deleteSelectedTreeFile(entry)
         }
     }
 

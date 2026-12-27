@@ -23,6 +23,21 @@ class EditorFormatSupportTest {
     }
 
     @Test
+    fun fakePackagesUsePkgExtensionAndAreDistinctFromFfpkgFilesystemImages() {
+        val pkg = EditorFormatSupport.forExtension(".pkg").associateBy { it.operation }
+        assertTrue(pkg.getValue(EditorFormatSupport.Operation.INSPECT).enabled)
+        assertTrue(pkg.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
+        assertTrue(pkg.getValue(EditorFormatSupport.Operation.ADD).enabled)
+        assertTrue(pkg.getValue(EditorFormatSupport.Operation.DELETE).enabled)
+
+        val ffpkg = EditorFormatSupport.forExtension("ffpkg").associateBy { it.operation }
+        assertTrue(ffpkg.getValue(EditorFormatSupport.Operation.INSPECT).enabled)
+        assertTrue(ffpkg.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
+        assertFalse(ffpkg.getValue(EditorFormatSupport.Operation.ADD).enabled)
+        assertFalse(ffpkg.getValue(EditorFormatSupport.Operation.DELETE).enabled)
+    }
+
+    @Test
     fun exfatSupportsOnlyDocumentedOperations() {
         val capabilities = EditorFormatSupport.forExtension("exfat").associateBy { it.operation }
         assertTrue(capabilities.values.all { it.enabled })

@@ -1794,7 +1794,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     if(sourceFiles>0) "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  APERÇU / EXTRACTION  •  MODIFICATION DÉSACTIVÉE"
                     else "INDEX PS3 INDISPONIBLE  •  MÉTADONNÉES UNIQUEMENT  •  EXTRACTION INDISPONIBLE"
                 } else if(isEncryptedPkgTree()) {
-                    "INDEX PFS INTERNE  •  "+sourceFiles+" FICHIERS  •  APERÇU / EXTRACTION  •  MODIFICATION INTERNE NON DISPONIBLE"
+                    "INDEX INTERNE DU PKG  •  "+sourceFiles+" FICHIERS  •  APERÇU / EXTRACTION  •  MODIFICATION INTERNE NON DISPONIBLE"
                 } else {
                     localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers uniques","unique files","archivos únicos","ficheiros únicos","eindeutige Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
                         if(duplicateCount>0) "  •  $duplicateCount chemin(s) fusionné(s)" else ""
@@ -2664,7 +2664,7 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun replaceSelectedTreeFile(entry:TreeEntry) {
         if(isEncryptedPkgTree()) {
-            showStyledText("REMPLACEMENT INTERNE PS4 / PS5","Le PFS du PKG est chiffré et signé. Le remplacement de fichiers internes nécessite une réécriture complète du conteneur ; aucune écriture partielle ne sera tentée.",false)
+            showStyledText("REMPLACEMENT INTERNE PS4 / PS5","Le système de fichiers interne du PKG est chiffré et signé. Le remplacement de fichiers internes nécessite une réécriture complète du conteneur ; aucune écriture partielle ne sera tentée.",false)
             return
         }
         if(inspection?.platform=="PS3") {
@@ -2697,7 +2697,7 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun deleteSelectedTreeFile(entry:TreeEntry) {
         if(isEncryptedPkgTree()) {
-            showStyledText("SUPPRESSION INTERNE PS4 / PS5","Le PFS du PKG est chiffré et signé. La suppression interne nécessite une réécriture complète du conteneur ; aucune entrée externe de même taille ne sera supprimée à sa place.",false)
+            showStyledText("SUPPRESSION INTERNE PS4 / PS5","Le système de fichiers interne du PKG est chiffré et signé. La suppression interne nécessite une réécriture complète du conteneur ; aucune entrée externe de même taille ne sera supprimée à sa place.",false)
             return
         }
         if(inspection?.platform=="PS3") {

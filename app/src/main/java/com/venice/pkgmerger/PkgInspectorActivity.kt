@@ -109,7 +109,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private var indexedActivities:List<DumpForgeFile> = emptyList()
     private var indexedExecutables:List<DumpForgeFile> = emptyList()
     private var indexedTrophies:List<DumpForgeFile> = emptyList()
-    private data class TreeEntry(val path:String,val directory:Boolean,val size:Long,val rawPath:String=path)
+    private data class TreeEntry(val path:String,val directory:Boolean,val size:Long,val rawPath:String=path,val sourceOffset:Long=0L)
     private var treeEntries:List<TreeEntry> = emptyList()
     private var childrenByParent:Map<String,List<TreeEntry>> = emptyMap()
     private var pendingExport:TreeEntry? = null
@@ -2417,7 +2417,7 @@ open class PkgInspectorHost : ConverterActivity() {
             if(logical.isNotBlank()) {
                 // Une même entrée physique ne doit apparaître qu'une fois, mais les
                 // variantes de casse et Image0/Sc0 restent toutes visibles.
-                byPath.putIfAbsent(logical,TreeEntry(logical,false,file.size,raw))
+                byPath.putIfAbsent(logical,TreeEntry(logical,false,file.size,raw,file.offset))
             }
         }
         val dirsByPath=linkedMapOf<String,String>()
@@ -2446,7 +2446,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     dirsByPath[parent] ?: parent
                 }
             }.joinToString("/")
-            TreeEntry(canonicalPath,false,entry.size,entry.rawPath)
+            TreeEntry(canonicalPath,false,entry.size,entry.rawPath,entry.sourceOffset)
         }
         val entries=(dirsByPath.values.map { TreeEntry(it,true,0L,it) }+canonicalFiles)
             .distinctBy { it.path }
@@ -2743,9 +2743,9 @@ open class PkgInspectorHost : ConverterActivity() {
         showStyledText("Informations du fichier",details,true)
     }
 
-    private fun readTreeFileRange(source:Uri,extension:String,path:String,offset:Long,length:Int):ByteArray? {
-        return if(inspection?.platform=="PS3") DumpForgeInspector.readPs3ItemRange(this,source,extension,path,offset,length)
-        else DumpForgeInspector.readRange(this,source,extension,path,offset,length)
+    private fun readTreeFileRange(source:Uri,extension:String,entry:TreeEntry,offset:Long,length:Int):ByteArray? {
+        return if(inspection?.platform=="PS3") DumpForgeInspector.readPs3ItemRange(this,source,entry.sourceOffset,offset,length)
+        else DumpForgeInspector.readRange(this,source,extension,entry.rawPath,offset,length)
     }
 
     private fun requestSingleFileExport(entry:TreeEntry) {
@@ -2788,7 +2788,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     val chunkSize=1024*1024
                     while(written<entry.size) {
                         val count=minOf(chunkSize.toLong(),entry.size-written).toInt()
-                        val bytes=readTreeFileRange(source,extension,entry.rawPath,written,count)
+                        val bytes=readTreeFileRange(source,extension,entry,written,count)
                             ?: throw IllegalStateException("Lecture impossible à l'offset "+written)
                         if(bytes.isEmpty() || bytes.size>count || bytes.size.toLong()>entry.size-written) throw IllegalStateException("Bloc de données invalide")
                         output.write(bytes); sourceDigest.update(bytes)

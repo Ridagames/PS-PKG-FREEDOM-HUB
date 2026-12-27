@@ -213,6 +213,24 @@ jobs:
           }
 
           /// Construit un index borné sans extraire les données du jeu.
+          pub fn read_ps3_item<R: Read + Seek>(r: &mut R, size: u64, wanted: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+              if max_bytes == 0 || max_bytes > 16 << 20 {
+                  return Err("PS3 read limit outside supported bounds".into());
+              }
+              let items = list_ps3_items(r, size)?;
+              let item = items.iter().find(|item| item.path.eq_ignore_ascii_case(wanted))
+                  .ok_or_else(|| format!("PS3 file not found: {wanted}"))?;
+              if item.size > max_bytes {
+                  return Err(format!("PS3 file exceeds read limit: {} bytes", item.size));
+              }
+              let mut raw = [0u8; 128];
+              r.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+              r.read_exact(&mut raw).map_err(|e| e.to_string())?;
+              let h = header(&raw)?;
+              let relative = item.offset.checked_sub(h.data_off).ok_or("invalid PS3 item offset")?;
+              decrypt(r, &h, relative, item.size).ok_or_else(|| "PS3 item decryption failed".into())
+          }
+
           pub fn list_ps3_items<R: Read + Seek>(r: &mut R, size: u64) -> Result<Vec<Ps3Item>, String> {
               let mut raw = [0u8; 128];
               r.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;

@@ -10,6 +10,7 @@ class EditorFormatSupportTest {
         val capabilities = EditorFormatSupport.forExtension("ffpfsc")
         assertTrue(capabilities.isNotEmpty())
         assertTrue(capabilities.all { !it.enabled })
+        assertTrue(EditorFormatSupport.forExtension("fpkg").all { !it.enabled })
     }
 
     @Test
@@ -60,7 +61,6 @@ class EditorFormatSupportTest {
         assertTrue(ufs2.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
         assertTrue(ufs2.getValue(EditorFormatSupport.Operation.DELETE).enabled)
         assertFalse(ufs2.getValue(EditorFormatSupport.Operation.ADD).enabled)
-        assertTrue(ufs2.getValue(EditorFormatSupport.Operation.DELETE).enabled)
 
         val pfs = EditorFormatSupport.forExtension("ffpfs").associateBy { it.operation }
         assertTrue(pfs.getValue(EditorFormatSupport.Operation.INSPECT).enabled)

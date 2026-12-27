@@ -19,7 +19,7 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
     private val root = DocumentFile.fromTreeUri(app, treeUri)
         ?: throw IOException("Arbre du dump inaccessible")
 
-    enum class Platform { PS4, PS5 }
+    enum class Platform { PS4, PS5, UNKNOWN }
 
     fun validateDump(): Platform {
         if (!root.isDirectory) throw IOException("La source sélectionnée n'est pas un dump")
@@ -42,7 +42,9 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
             if (json.length() == 0) throw IOException("Dump PS5 refusé : param.json vide")
             return Platform.PS5
         }
-        throw IOException("Dump refusé : sce_sys/param.json ou param.sfo manquant")
+        // Les métadonnées d'identification peuvent avoir été supprimées volontairement.
+        // La présence de sce_sys suffit à laisser l'utilisateur poursuivre l'édition du dump.
+        return Platform.UNKNOWN
     }
 
     fun addFile(relativePath: String, replacementUri: Uri, mimeType: String? = null) {
@@ -107,11 +109,6 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
     fun deleteEntry(relativePath: String) {
         validateDump()
         val normalized = normalize(relativePath)
-        val protectedPath = normalized.lowercase(Locale.ROOT)
-        if (protectedPath == "sce_sys" ||
-            protectedPath == "sce_sys/param.json" || protectedPath == "sce_sys/param.sfo") {
-            throw IOException("Suppression refusée : métadonnée d'identification du dump")
-        }
         val (parent, name) = parentAndName(normalized, createParents = false)
         val target = findUniqueChild(parent, name) ?: throw IOException("Entrée introuvable dans le dump")
         if (target.isDirectory && target.listFiles().isNotEmpty()) {

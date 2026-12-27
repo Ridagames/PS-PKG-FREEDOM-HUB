@@ -912,8 +912,8 @@ open class PkgInspectorHost : ConverterActivity() {
                         "Entrée supprimée dans le dump sélectionné : "+path
                     }
                 } else {
-                    val actionLabel=if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "REMPLACEMENT DIRECT DANS LE DUMP — RISQUE DE CORRUPTION"
-                    showStyledChoices(actionLabel+" — SOURCE MODIFIÉE SUR PLACE",listOf("ANNULER",if(mode=="add") "CHOISIR LE FICHIER" else "CONFIRMER ET CHOISIR")) { selected ->
+                    val actionLabel=if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "CHOISIR LE FICHIER DE REMPLACEMENT"
+                    showStyledChoices(actionLabel+" — SOURCE MODIFIÉE SUR PLACE",listOf("ANNULER","CHOISIR LE FICHIER")) { selected ->
                         if(selected==1) {
                             directDumpUri=treeUri; directDumpPath=path; directDumpMode=mode
                             val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*"; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }

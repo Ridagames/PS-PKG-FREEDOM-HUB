@@ -774,7 +774,7 @@ open class PkgInspectorHost : ConverterActivity() {
             options.add("REMPLACER UN FICHIER PFS")
             options.add("SUPPRIMER UN FICHIER PFS")
         }
-        options.add("ÉDITER UN DUMP PS4 / PS5")
+        if(inspection?.platform!="PS3") options.add("ÉDITER UN DUMP PS4 / PS5")
         options.add("CAPACITÉS ET LIMITES")
         showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
             when(options[choice]) {

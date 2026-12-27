@@ -207,6 +207,7 @@ fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Re
             })).collect(), None),
             Err(error) => (Vec::new(), Some(format!("Index des fichiers PS3 indisponible : {error}"))),
         };
+    let indexed_file_count = file_rows.len();
     let value = json!({
         "kind": "PS3 NPDRM",
         "title": pkg.title,
@@ -230,7 +231,7 @@ fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Re
             if pkg.retail { "Package retail chiffré".to_string() } else { "Package debug / non-retail".to_string() },
             if pkg.complete { "Taille déclarée cohérente".to_string() } else { "Package incomplet selon la taille déclarée".to_string() },
             "Métadonnées extraites de PARAM.SFO et de l'en-tête PS3".to_string(),
-            format!("Index PS3 : {} fichier(s) détecté(s)", file_rows.len())
+            format!("Index PS3 : {} fichier(s) détecté(s)", indexed_file_count)
         ],
         "findings": {
             let mut findings = Vec::<String>::new();

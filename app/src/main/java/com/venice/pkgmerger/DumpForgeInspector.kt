@@ -84,9 +84,18 @@ internal object DumpForgeInspector {
         val remotePath = "flink://$SAF_KEY/$relative"
         val adapter = try { SafSourceAdapter(context, uri, relative) } catch (_: Exception) { return null }
         return try {
-            val standard = try { parse(NativeEngine.inspectRemote(remotePath, adapter)) } catch (_: Throwable) { null }
-            if (standard != null || safeExtension != "pkg") standard
-            else parsePs3(NativeEngine.inspectPs3Remote(remotePath, adapter))
+            val header = runCatching { adapter.readAt(relative, 0L, 8) }.getOrNull()
+            val isPs3Npdrm = header != null && header.size >= 8 &&
+                header[0] == 0x7F.toByte() && header[1] == 'P'.code.toByte() &&
+                header[2] == 'K'.code.toByte() && header[3] == 'G'.code.toByte() &&
+                (((header[6].toInt() and 255) shl 8) or (header[7].toInt() and 255)) == 1
+            if (isPs3Npdrm) {
+                parsePs3(NativeEngine.inspectPs3Remote(remotePath, adapter))
+            } else {
+                val standard = try { parse(NativeEngine.inspectRemote(remotePath, adapter)) } catch (_: Throwable) { null }
+                if (standard != null || safeExtension != "pkg") standard
+                else parsePs3(NativeEngine.inspectPs3Remote(remotePath, adapter))
+            }
         } catch (_: Throwable) { null } finally { adapter.close() }
     }
 

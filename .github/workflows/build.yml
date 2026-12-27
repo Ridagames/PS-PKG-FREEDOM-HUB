@@ -218,7 +218,8 @@ jobs:
               if length == 0 || length > 16 << 20 { return None; }
               let start = pos & !0xF;
               let prefix = pos.checked_sub(start)? as usize;
-              let blocks = (prefix as u64).checked_add(length)?.div_ceil(16);
+              let covered = (prefix as u64).checked_add(length)?;
+              let blocks = covered.checked_add(15)? / 16;
               let padded_len = blocks.checked_mul(16)?;
               let absolute_start = h.data_off.checked_add(start)?;
               let absolute_end = absolute_start.checked_add(padded_len)?;
@@ -316,6 +317,21 @@ jobs:
 
           '''
           source = source.replace(marker, addition + marker, 1)
+
+          # Le parseur de métadonnées utilise lui aussi le déchiffrement borné.
+          replacements = [
+              ("if let Some(table) = decrypt(r, &h, 0, n * 32)",
+               "if let Some(table) = decrypt_bounded(r, &h, 0, n * 32, size)"),
+              ("let Some(name) = decrypt(r, &h, name_off, name_size) else",
+               "let Some(name) = decrypt_bounded(r, &h, name_off, name_size, size) else"),
+              ("if let Some(sfo) = decrypt(r, &h, file_off, file_size)",
+               "if let Some(sfo) = decrypt_bounded(r, &h, file_off, file_size, size)"),
+          ]
+          for old, new in replacements:
+              if old not in source:
+                  raise SystemExit("Déchiffrement PS3 non borné introuvable : " + old)
+              source = source.replace(old, new, 1)
+
           path.write_text(source)
           PY
 

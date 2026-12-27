@@ -90,6 +90,14 @@ internal object DumpForgeInspector {
         } catch (_: Throwable) { null } finally { adapter.close() }
     }
 
+    fun readPs3Item(context: Context, uri: Uri, extension: String, internalPath: String): ByteArray? {
+        val safeExtension = extension.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "pkg" }
+        val relative = "__source__/source.$safeExtension"
+        val remotePath = "flink://$SAF_KEY/$relative"
+        val adapter = try { SafSourceAdapter(context, uri, relative) } catch (_: Exception) { return null }
+        return try { NativeEngine.readPs3ItemRemote(remotePath, adapter, internalPath) } catch (_: Throwable) { null } finally { adapter.close() }
+    }
+
     fun readSourceRange(context: Context, uri: Uri, extension: String, offset: Long, length: Int): ByteArray? {
         if (offset < 0L || length < 0 || length > 4 * 1024 * 1024) return null
         val safeExtension = extension.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "pkg" }

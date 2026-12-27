@@ -77,6 +77,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private var inspection: DumpForgeInfo? = null
     private var selectedUri: Uri? = null
     private var selectedExtension: String = "pkg"
+    private var selectedContainerExtension: String = "pkg"
     private var selectedExfatPartitionOffset: Long = 0L
     private var selectedExfatPartitionLength: Long? = null
     private var inspectionGeneration = 0
@@ -1729,6 +1730,7 @@ open class PkgInspectorHost : ConverterActivity() {
         val sourceExt=if(ext=="fpkg") "pkg" else ext
         selectedUri=uri
         selectedForBatch.clear()
+        selectedContainerExtension=ext
         selectedExtension=sourceExt
         val generation=++inspectionGeneration
         inspection=null
@@ -2632,11 +2634,34 @@ open class PkgInspectorHost : ConverterActivity() {
         return header.size>=4 && header.copyOfRange(0,4).toString(Charsets.US_ASCII)=="\u007fLIH"
     }
 
+    /** Retourne la fenêtre PFS intégrée d'un FPKG PS5 debug uniquement. */
+    private fun embeddedFpkgPfsRange():Pair<Long,Long>? {
+        if(selectedContainerExtension!="fpkg" || inspection?.platform!="PS5") return null
+        val uri=selectedUri ?: return null
+        val header=DumpForgeInspector.readSourceRange(this,uri,selectedExtension,0L,0x28) ?: return null
+        if(header.size<0x28 || header[0]!=0x7F.toByte() ||
+            header[1]!='F'.code.toByte() || header[2]!='I'.code.toByte() || header[3]!='H'.code.toByte() ||
+            (header[5].toInt() and 0xFF)!=0) return null
+        val fields=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        val offset=fields.getLong(0x10)
+        val length=fields.getLong(0x18)
+        if(offset<0L || length<=0L || offset>Long.MAX_VALUE-length) return null
+        val total=inspection?.sourceBytes ?: 0L
+        if(total>0L && offset+length>total) return null
+        val superblock=DumpForgeInspector.readSourceRange(this,uri,selectedExtension,offset,0x50) ?: return null
+        val parsed=runCatching { NativeEngine.parsePfsSuperblock(superblock) }.getOrNull() ?: return null
+        if(!parsed.startsWith("OK:")) return null
+        val geometry=runCatching { JSONObject(parsed.removePrefix("OK:")) }.getOrNull() ?: return null
+        if(geometry.optBoolean("signed") || geometry.optBoolean("encrypted") || geometry.optBoolean("inode64")) return null
+        return offset to length
+    }
+
+    private fun isEmbeddedFpkgPfs():Boolean = embeddedFpkgPfsRange()!=null
+
     private fun isEncryptedPkgTree():Boolean {
         val ext=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-        // Tout arbre PKG non PS3 peut être le PFS interne chiffré : ne jamais
-        // confondre ses fichiers avec les entrées CNT externes modifiables.
-        return ext in setOf("pkg","fpkg") && inspection?.platform != "PS3"
+        // Les PKG retail et les FPKG non reconnus comme PFS debug restent en lecture seule.
+        return ext in setOf("pkg","fpkg") && inspection?.platform != "PS3" && !isEmbeddedFpkgPfs()
     }
 
     private fun showFileActions(entry:TreeEntry) {

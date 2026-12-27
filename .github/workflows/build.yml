@@ -280,7 +280,7 @@ jobs:
               if item.size > max_bytes {
                   return Err(format!("PS3 file exceeds read limit: {} bytes", item.size));
               }
-              read_ps3_item_range(r, size, wanted, 0, item.size)
+              read_ps3_data_range(r, size, item.offset, item.size)
           }
 
           pub fn list_ps3_items<R: Read + Seek>(r: &mut R, size: u64) -> Result<Vec<Ps3Item>, String> {

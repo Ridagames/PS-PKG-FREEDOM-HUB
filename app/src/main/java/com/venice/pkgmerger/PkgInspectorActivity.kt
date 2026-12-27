@@ -756,7 +756,7 @@ open class PkgInspectorHost : ConverterActivity() {
             label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit
         }
         val options=mutableListOf<String>()
-        if((ext=="pkg" || ext=="fpkg") && inspection?.platform!="PS3") {
+        if((ext=="pkg" || ext=="fpkg") && inspection?.platform!="PS3" && !isPs5LihUpdate()) {
             options.add("AJOUTER UNE ENTRÉE CNT EXTERNE")
             options.add("REMPLACER UNE ENTRÉE CNT EXTERNE")
             options.add("SUPPRIMER UNE ENTRÉE CNT EXTERNE")
@@ -2621,6 +2621,15 @@ open class PkgInspectorHost : ConverterActivity() {
             row.animate().alpha(1f).translationY(0f).setStartDelay((rowIndex.coerceAtMost(12)*18L)).setDuration(190L).start()
         }
         renderedTreeRows=end
+    }
+
+    private fun isPs5LihUpdate():Boolean {
+        val ext=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+        if(ext!="pkg" && ext!="fpkg") return false
+        val source=selectedUri ?: return false
+        val header=runCatching { DumpForgeInspector.readSourceRange(this,source,ext,0L,8) }.getOrNull()
+            ?: return false
+        return header.size>=4 && header.copyOfRange(0,4).toString(Charsets.US_ASCII)=="\\u007fLIH"
     }
 
     private fun isEncryptedPkgTree():Boolean {

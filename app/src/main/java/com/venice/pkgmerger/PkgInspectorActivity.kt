@@ -2629,7 +2629,7 @@ open class PkgInspectorHost : ConverterActivity() {
         val source=selectedUri ?: return false
         val header=runCatching { DumpForgeInspector.readSourceRange(this,source,ext,0L,8) }.getOrNull()
             ?: return false
-        return header.size>=4 && header.copyOfRange(0,4).toString(Charsets.US_ASCII)=="\\u007fLIH"
+        return header.size>=4 && header.copyOfRange(0,4).toString(Charsets.US_ASCII)=="\u007fLIH"
     }
 
     private fun isEncryptedPkgTree():Boolean {

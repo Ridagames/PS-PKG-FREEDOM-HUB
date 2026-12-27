@@ -266,10 +266,7 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
 
     fun deleteFileByPath(internalPath:String):DeleteResult {
         val normalizedPath=internalPath.replace('\\','/').trimStart('/').lowercase(Locale.ROOT)
-        // eboot.bin reste un fichier ordinaire modifiable/supprimable.
-        if(normalizedPath in setOf("sce_sys/param.sfo","sce_sys/param.json")) {
-            throw IOException("Suppression refusée pour une métadonnée d'identification")
-        }
+        // Toute entrée fichier est supprimable après confirmation dans l'interface.
         val parts=internalPath.replace('\\','/').split('/')
         if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
             throw IOException("Chemin interne UFS2 invalide")

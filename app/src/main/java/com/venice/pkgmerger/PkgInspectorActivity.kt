@@ -2806,7 +2806,11 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun readTreeFileRange(source:Uri,extension:String,entry:TreeEntry,offset:Long,length:Int):ByteArray? {
-        return readInspectorRange(source,extension,entry.rawPath,offset,length)
+        return if(inspection?.platform=="PS3") {
+            DumpForgeInspector.readPs3ItemRange(this,source,extension,entry.sourceOffset,entry.size,offset,length)
+        } else {
+            DumpForgeInspector.readRange(this,source,extension,entry.rawPath,offset,length)
+        }
     }
 
     private fun requestSingleFileExport(entry:TreeEntry) {

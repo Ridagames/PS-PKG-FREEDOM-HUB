@@ -10,10 +10,14 @@ import java.io.IOException
 import java.util.Locale
 
 /** Remplacement direct d'un fichier UFS2 identifié par son numéro d'inode. */
-internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
+internal class FfpkgInPlaceEditor(
+    context: Context,
+    sourceUri: Uri,
+    onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
+) {
     private val app = context.applicationContext
     private val sourceUri = sourceUri
-    private val source = SafWritableSourceAdapter(app, sourceUri)
+    private val source = SafWritableSourceAdapter(app, sourceUri, onProgress)
 
     data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int)
 

@@ -2608,8 +2608,10 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun exportSingleFile(destination:Uri,entry:TreeEntry,source:Uri,extension:String,generation:Int) {
         metadata.text=localizedInspectorText("Extraction du fichier : ")+entry.path.substringAfterLast('/')+"\n"+humanSize(entry.size)+"\n"+localizedInspectorText("Le reste du package n'est pas extrait.")
+        val progress=beginInspectorProgress("Extraction — "+entry.path.substringAfterLast('/'),maxOf(1L,entry.size*2L))
         worker.execute {
             var written=0L
+            var verified=0L
             var failure:String?=null
             try {
                 if(entry.size<0L) throw IOException("Taille de fichier négative")
@@ -2621,15 +2623,14 @@ open class PkgInspectorHost : ConverterActivity() {
                         val bytes=DumpForgeInspector.readRange(this,source,extension,entry.rawPath,written,count)
                             ?: throw IllegalStateException("Lecture impossible à l'offset "+written)
                         if(bytes.isEmpty() || bytes.size>count || bytes.size.toLong()>entry.size-written) throw IllegalStateException("Bloc de données invalide")
-                        output.write(bytes)
-                        sourceDigest.update(bytes)
+                        output.write(bytes); sourceDigest.update(bytes)
                         written=Math.addExact(written,bytes.size.toLong())
+                        progress.update(written,"Extraction en cours")
                     }
                     output.flush()
                 } ?: throw IllegalStateException("Impossible d'écrire dans le fichier de destination")
                 if(written!=entry.size) throw IOException("Taille écrite incorrecte")
                 val destinationDigest=java.security.MessageDigest.getInstance("SHA-256")
-                var verified=0L
                 contentResolver.openInputStream(destination)?.use { input ->
                     val buffer=ByteArray(1024*1024)
                     while(true) {
@@ -2639,14 +2640,12 @@ open class PkgInspectorHost : ConverterActivity() {
                         verified=Math.addExact(verified,count.toLong())
                         if(verified>entry.size) throw IOException("La destination contient plus de données que prévu")
                         destinationDigest.update(buffer,0,count)
+                        progress.update(written+verified,"Vérification SHA-256")
                     }
                 } ?: throw IOException("Relecture du fichier extrait impossible")
-                if(verified!=entry.size || !sourceDigest.digest().contentEquals(destinationDigest.digest())) {
-                    throw IOException("Vérification SHA-256 après extraction échouée")
-                }
-            } catch (e:Exception) {
-                failure=e.message ?: "Erreur inconnue"
-            }
+                if(verified!=entry.size || !sourceDigest.digest().contentEquals(destinationDigest.digest())) throw IOException("Vérification SHA-256 après extraction échouée")
+            } catch(e:Exception) { failure=e.message ?: "Erreur inconnue" }
+            progress.finish(failure==null && written==entry.size,humanSize(written)+" écrits • "+(failure ?: "SHA-256 vérifié"))
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
                 if(failure==null && written==entry.size) {
@@ -2659,6 +2658,7 @@ open class PkgInspectorHost : ConverterActivity() {
             }
         }
     }
+
 
     private fun requestBatchExport() {
         val source = selectedUri
@@ -2702,63 +2702,51 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
-    private fun exportBatchToTree(
-        treeUri: Uri,
-        entries: List<TreeEntry>,
-        source: Uri,
-        extension: String,
-        generation: Int
-    ) {
-        val root = DocumentFile.fromTreeUri(this,treeUri)
+    private fun exportBatchToTree(treeUri:Uri,entries:List<TreeEntry>,source:Uri,extension:String,generation:Int) {
+        val root=DocumentFile.fromTreeUri(this,treeUri)
             ?: run { showStyledText("EXTRACTION GROUPÉE","Dossier de destination inaccessible.",false); return }
-        metadata.text = localizedInspectorText("Extraction groupée en cours : ")+entries.size+" fichiers."
+        val totalBytes=entries.fold(0L) { total,entry -> Math.addExact(total,Math.multiplyExact(entry.size.coerceAtLeast(0L),2L)) }.coerceAtLeast(1L)
+        metadata.text=localizedInspectorText("Extraction groupée en cours : ")+entries.size+" fichiers."
+        val progress=beginInspectorProgress("Extraction groupée",totalBytes)
         worker.execute {
-            var completed = 0
-            var totalWritten = 0L
-            var failure: String? = null
+            var completed=0
+            var totalWritten=0L
+            var progressBytes=0L
+            var failure:String?=null
             try {
-                for (entry in entries) {
-                    var parent = root
-                    val parts = entry.path.replace('\\','/').split('/')
-                    if (parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
-                        throw IOException("Chemin interne invalide : "+entry.path)
-                    }
-                    for (directoryName in parts.dropLast(1)) {
-                        val matches = parent.listFiles().filter { it.name == directoryName }
-                        if (matches.size > 1) throw IOException("Dossier de destination ambigu : "+directoryName)
-                        val directory = matches.singleOrNull() ?: parent.createDirectory(directoryName)
+                for(entry in entries) {
+                    var parent=root
+                    val parts=entry.path.replace('\\','/').split('/')
+                    if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) throw IOException("Chemin interne invalide : "+entry.path)
+                    for(directoryName in parts.dropLast(1)) {
+                        val matches=parent.listFiles().filter { it.name==directoryName }
+                        if(matches.size>1) throw IOException("Dossier de destination ambigu : "+directoryName)
+                        val directory=matches.singleOrNull() ?: parent.createDirectory(directoryName)
                             ?: throw IOException("Création du dossier impossible : "+directoryName)
-                        if (!directory.isDirectory) throw IOException("Un fichier bloque le dossier : "+directoryName)
-                        parent = directory
+                        if(!directory.isDirectory) throw IOException("Un fichier bloque le dossier : "+directoryName)
+                        parent=directory
                     }
-                    val fileName = parts.last()
-                    if (parent.listFiles().any { it.name == fileName }) {
-                        throw IOException("Le fichier existe déjà dans la destination : "+entry.path)
-                    }
+                    val fileName=parts.last()
+                    if(parent.listFiles().any { it.name==fileName }) throw IOException("Le fichier existe déjà dans la destination : "+entry.path)
                     if(entry.size<0L) throw IOException("Taille de fichier négative : "+entry.path)
-                    val destination = parent.createFile("application/octet-stream",fileName)
+                    val destination=parent.createFile("application/octet-stream",fileName)
                         ?: throw IOException("Création du fichier impossible : "+entry.path)
-                    var written = 0L
-                    val sourceDigest = java.security.MessageDigest.getInstance("SHA-256")
+                    var written=0L
+                    val sourceDigest=java.security.MessageDigest.getInstance("SHA-256")
                     try {
                         contentResolver.openOutputStream(destination.uri,"w")?.use { output ->
-                            val chunkSize = 1024 * 1024
-                            while (written < entry.size) {
-                                val count = minOf(chunkSize.toLong(),entry.size-written).toInt()
-                                val bytes = DumpForgeInspector.readRange(this,source,extension,entry.rawPath,written,count)
+                            while(written<entry.size) {
+                                val count=minOf(1024L*1024L,entry.size-written).toInt()
+                                val bytes=DumpForgeInspector.readRange(this,source,extension,entry.rawPath,written,count)
                                     ?: throw IOException("Lecture impossible : "+entry.path+" à l'offset "+written)
-                                if (bytes.isEmpty() || bytes.size > count || bytes.size.toLong()>entry.size-written) {
-                                    throw IOException("Bloc de données invalide : "+entry.path)
-                                }
-                                output.write(bytes)
-                                sourceDigest.update(bytes)
-                                written = Math.addExact(written,bytes.size.toLong())
+                                if(bytes.isEmpty() || bytes.size>count || bytes.size.toLong()>entry.size-written) throw IOException("Bloc de données invalide : "+entry.path)
+                                output.write(bytes); sourceDigest.update(bytes)
+                                written=Math.addExact(written,bytes.size.toLong())
+                                progress.update(progressBytes+written,"Extraction : "+entry.path.substringAfterLast('/'))
                             }
                             output.flush()
                         } ?: throw IOException("Ouverture de destination impossible : "+entry.path)
-                        if (written != entry.size || destination.length() != entry.size) {
-                            throw IOException("Vérification de taille échouée : "+entry.path)
-                        }
+                        if(written!=entry.size || destination.length()!=entry.size) throw IOException("Vérification de taille échouée : "+entry.path)
                         val destinationDigest=java.security.MessageDigest.getInstance("SHA-256")
                         var verified=0L
                         contentResolver.openInputStream(destination.uri)?.use { input ->
@@ -2770,35 +2758,34 @@ open class PkgInspectorHost : ConverterActivity() {
                                 verified=Math.addExact(verified,count.toLong())
                                 if(verified>entry.size) throw IOException("La destination contient plus de données que prévu : "+entry.path)
                                 destinationDigest.update(buffer,0,count)
+                                progress.update(progressBytes+written+verified,"Vérification : "+entry.path.substringAfterLast('/'))
                             }
                         } ?: throw IOException("Relecture de destination impossible : "+entry.path)
-                        if(verified!=entry.size || !sourceDigest.digest().contentEquals(destinationDigest.digest())) {
-                            throw IOException("Vérification SHA-256 après extraction échouée : "+entry.path)
-                        }
-                    } catch (failureForFile: Exception) {
-                        if (!destination.delete()) {
-                            throw IOException("Extraction interrompue ; fichier partiel impossible à supprimer : "+entry.path,failureForFile)
-                        }
-                        throw failureForFile
+                        if(verified!=entry.size || !sourceDigest.digest().contentEquals(destinationDigest.digest())) throw IOException("Vérification SHA-256 après extraction échouée : "+entry.path)
+                    } catch(fileFailure:Exception) {
+                        if(!destination.delete()) throw IOException("Extraction interrompue ; fichier partiel impossible à supprimer : "+entry.path,fileFailure)
+                        throw fileFailure
                     }
                     completed++
-                    totalWritten = Math.addExact(totalWritten,written)
+                    totalWritten=Math.addExact(totalWritten,written)
+                    progressBytes=Math.addExact(progressBytes,Math.multiplyExact(entry.size,2L))
+                    progress.update(progressBytes,"Fichier terminé : "+entry.path.substringAfterLast('/'))
                 }
-            } catch (error: Exception) {
-                failure = error.message ?: error.javaClass.simpleName
-            }
+            } catch(error:Exception) { failure=error.message ?: error.javaClass.simpleName }
+            progress.finish(failure==null,completed.toString()+"/"+entries.size+" fichiers • "+humanSize(totalWritten))
             runOnUiThread {
-                if (isFinishing || isDestroyed || generation != inspectionGeneration) return@runOnUiThread
-                if (failure == null) {
-                    metadata.text = localizedInspectorText("Extraction groupée terminée : ")+completed+"/"+entries.size+" fichiers\n"+humanSize(totalWritten)
+                if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
+                if(failure==null) {
+                    metadata.text=localizedInspectorText("Extraction groupée terminée : ")+completed+"/"+entries.size+" fichiers\n"+humanSize(totalWritten)
                     Toast.makeText(this,localizedInspectorText("Extraction groupée terminée : ")+completed+" fichiers",Toast.LENGTH_LONG).show()
                 } else {
-                    metadata.text = localizedInspectorText("Extraction groupée interrompue : ")+failure+"\n"+completed+"/"+entries.size+" fichiers ; "+humanSize(totalWritten)
+                    metadata.text=localizedInspectorText("Extraction groupée interrompue : ")+failure+"\n"+completed+"/"+entries.size+" fichiers ; "+humanSize(totalWritten)
                     Toast.makeText(this,localizedInspectorText("Extraction groupée interrompue : ")+failure,Toast.LENGTH_LONG).show()
                 }
             }
         }
     }
+
 
     private fun isTrophyFile(path:String):Boolean {
         val p=path.lowercase(Locale.ROOT)

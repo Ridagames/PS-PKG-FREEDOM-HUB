@@ -2848,9 +2848,24 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
+    private fun safeProgressTotal(bytes:Long):Long {
+        if(bytes<=0L) return 1L
+        return if(bytes>Long.MAX_VALUE/2L) Long.MAX_VALUE else bytes*2L
+    }
+
+    private fun safeBatchProgressTotal(entries:List<TreeEntry>):Long {
+        var total=0L
+        for(entry in entries) {
+            val doubled=safeProgressTotal(entry.size.coerceAtLeast(0L))
+            if(total>Long.MAX_VALUE-doubled) return Long.MAX_VALUE
+            total+=doubled
+        }
+        return total.coerceAtLeast(1L)
+    }
+
     private fun exportSingleFile(destination:Uri,entry:TreeEntry,source:Uri,extension:String,generation:Int) {
         metadata.text=localizedInspectorText("Extraction du fichier : ")+entry.path.substringAfterLast('/')+"\n"+humanSize(entry.size)+"\n"+localizedInspectorText("Le reste du package n'est pas extrait.")
-        val progress=beginInspectorProgress("Extraction — "+entry.path.substringAfterLast('/'),maxOf(1L,entry.size*2L))
+        val progress=beginInspectorProgress("Extraction — "+entry.path.substringAfterLast('/'),safeProgressTotal(entry.size))
         worker.execute {
             var written=0L
             var verified=0L
@@ -2947,7 +2962,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun exportBatchToTree(treeUri:Uri,entries:List<TreeEntry>,source:Uri,extension:String,generation:Int) {
         val root=DocumentFile.fromTreeUri(this,treeUri)
             ?: run { showStyledText("EXTRACTION GROUPÉE","Dossier de destination inaccessible.",false); return }
-        val totalBytes=entries.fold(0L) { total,entry -> Math.addExact(total,Math.multiplyExact(entry.size.coerceAtLeast(0L),2L)) }.coerceAtLeast(1L)
+        val totalBytes=safeBatchProgressTotal(entries)
         metadata.text=localizedInspectorText("Extraction groupée en cours : ")+entries.size+" fichiers."
         val progress=beginInspectorProgress("Extraction groupée",totalBytes)
         worker.execute {

@@ -745,7 +745,7 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionOffset=partition.first
             selectedExfatPartitionLength=partition.second
         }
-        val isPkgContainer = ext=="pkg" || ext=="fpkg"
+        val isPkgContainer = ext=="pkg"
         val fakePkgWritable = isPkgContainer && inspection?.platform!="PS3" && isSelectedFakePackage(source,ext)
         val capabilities=if(inspection?.platform=="PS3") listOf(
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"PKG PS3 NPDRM : métadonnées, arborescence, aperçu et extraction."),
@@ -1711,7 +1711,7 @@ open class PkgInspectorHost : ConverterActivity() {
         try { contentResolver.takePersistableUriPermission(uri,persistableFlags) } catch (_:Exception) {}
         val name=try { contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) ?: "package.pkg" else "package.pkg" } ?: "package.pkg" } catch (_:Exception) { "package.pkg" }
         val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
-        if(ext !in setOf("pkg","fpkg","exfat","ffpkg","ffpfs")) {
+        if(ext !in setOf("pkg","exfat","ffpkg","ffpfs")) {
             analysisPulseAnimator?.cancel(); analysisStatus.visibility=View.GONE; analysisProgress.visibility=View.GONE
             inspectionGeneration++
             selectedUri=null
@@ -1733,7 +1733,7 @@ open class PkgInspectorHost : ConverterActivity() {
         coverGlowAnimator?.cancel()
         coverFrame.visibility=View.GONE
         coverImage.setImageDrawable(null)
-        val sourceExt=if(ext=="fpkg") "pkg" else ext
+        val sourceExt=ext
         selectedUri=uri
         selectedForBatch.clear()
         selectedExtension=sourceExt
@@ -1786,7 +1786,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 inspection=result
                 val selectedExt=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
                 treeRootAddButton?.visibility=if(
-                    result.platform=="PS3" || isEncryptedPkgTree() || selectedExt !in setOf("pkg","fpkg","exfat")
+                    result.platform=="PS3" || isEncryptedPkgTree() || selectedExt !in setOf("pkg","exfat")
                 ) View.GONE else View.VISIBLE
                 indexedTrophies=result.files.filter { isTrophyFile(it.path) }
                 indexedActivities=result.files.filter { isActivityFile(it.path) }
@@ -2632,7 +2632,7 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun isPs5LihUpdate():Boolean {
         val ext=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-        if(ext!="pkg" && ext!="fpkg") return false
+        if(ext!="pkg") return false
         val source=selectedUri ?: return false
         val header=runCatching { DumpForgeInspector.readSourceRange(this,source,ext,0L,8) }.getOrNull()
             ?: return false
@@ -2671,7 +2671,7 @@ open class PkgInspectorHost : ConverterActivity() {
         val ext=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
         // Tout arbre PKG non PS3 peut être le PFS interne chiffré : ne jamais
         // confondre ses fichiers avec les entrées CNT externes modifiables.
-        return ext in setOf("pkg","fpkg") && inspection?.platform != "PS3"
+        return ext=="pkg" && inspection?.platform != "PS3"
     }
 
     private fun showFileActions(entry:TreeEntry) {
@@ -2697,7 +2697,7 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
-            "pkg","fpkg" -> "pkg"
+            "pkg" -> "pkg"
             "ffpkg" -> "ffpkg"
             "exfat" -> "exfat"
             "ffpfs" -> "ffpfs"
@@ -2789,7 +2789,7 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
-            "pkg","fpkg" -> "pkg_add"
+            "pkg" -> "pkg_add"
             "exfat" -> "exfat_add"
             else -> null
         }

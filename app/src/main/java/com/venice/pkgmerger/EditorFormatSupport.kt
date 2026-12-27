@@ -15,10 +15,10 @@ internal object EditorFormatSupport {
     fun forExtension(extension: String): List<Capability> {
         return when (extension.lowercase().removePrefix(".")) {
             "pkg", "fpkg" -> listOf(
-                Capability(Operation.INSPECT, true, "Table PKG externe"),
-                Capability(Operation.REPLACE, true, "Entrées de la table PKG externe uniquement (pas le PFS interne chiffré), remplacement de taille identique, réduction ou croissance uniquement dans l'espace adjacent vérifié entièrement nul, 32 Mio maximum ; empreintes et signature invalidées"),
-                Capability(Operation.ADD, true, "Ajout direct uniquement si la table possède un slot nul préalloué, la table des noms une zone nulle contiguë et le PKG une zone de payload contiguë entièrement nulle ; aucune extension du fichier source, 32 Mio maximum par transaction ; signature et empreintes invalidées"),
-                Capability(Operation.DELETE, true, "Suppression d’une entrée ordinaire dans la table en place ; données conservées comme espace orphelin, signature et empreintes invalidées")
+                Capability(Operation.INSPECT, true, "Table CNT externe : PS4 PKG et PS5 FIH ; PS5 LIH update non modifiable"),
+                Capability(Operation.REPLACE, true, "Table CNT externe PS4/PS5 FIH uniquement (pas le PFS interne chiffré ni PS5 LIH), remplacement de taille identique, réduction ou croissance uniquement dans l'espace adjacent vérifié entièrement nul, 32 Mio maximum ; empreintes et signature invalidées"),
+                Capability(Operation.ADD, true, "Ajout dans CNT PS4/PS5 FIH uniquement si la table possède un slot nul préalloué, la table des noms une zone nulle contiguë et le conteneur une zone de payload contiguë entièrement nulle ; aucune extension du fichier source, 32 Mio maximum par transaction ; signature et empreintes invalidées"),
+                Capability(Operation.DELETE, true, "Suppression d’une entrée ordinaire dans CNT PS4/PS5 FIH ; données conservées comme espace orphelin, signature et empreintes invalidées ; PFS interne et PS5 LIH non modifiables")
             )
             "exfat" -> listOf(
                 Capability(Operation.INSPECT, true, "Volume exFAT brut ou partition MBR/GPT détectée ; parcours des chemins et entry-sets à l'offset réel"),

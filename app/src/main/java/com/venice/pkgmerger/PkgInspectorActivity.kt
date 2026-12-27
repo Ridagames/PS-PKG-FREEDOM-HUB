@@ -754,7 +754,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 "AJOUTER UN FICHIER exFAT" -> promptDirectPath("CHEMIN DE DESTINATION exFAT") { path -> pickDirectReplacement("exfat_add",path) }
                 "REMPLACER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg",path) }
                 "SUPPRIMER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG À SUPPRIMER") { path ->
-                    showStyledChoices("PKG : SUPPRESSION DIRECTE DANS LA TABLE",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
+                    showStyledChoices("PKG : SUPPRESSION DÉFINITIVE\nLa signature sera invalidée et le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION PKG") {
                             val result=PkgInPlaceEditor(this,source).deleteEntryByName(path,true)
                             "Entrée "+path+" retirée de la table du PKG d'origine. Nouvelle table : "+result.newEntryCount+" entrées. Les octets de données restent dans le conteneur ; signature et empreintes invalidées."
@@ -763,7 +763,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 }
                 "REMPLACER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG") { path -> pickDirectReplacement("ffpkg",path) }
                 "SUPPRIMER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG À SUPPRIMER") { path ->
-                    showStyledChoices("FFPKG : RETIRER L'ENTRÉE DU RÉPERTOIRE",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
+                    showStyledChoices("FFPKG : SUPPRESSION DÉFINITIVE\nLe système de fichiers peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION UFS2") {
                             val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(path)
                             "Entrée "+path+" retirée du répertoire UFS2. Inode "+result.targetInode+" ; compteur de liens décrémenté. L'inode et ses blocs ne sont pas libérés."
@@ -772,7 +772,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 }
                 "REMPLACER UN FICHIER exFAT" -> promptDirectPath("CHEMIN INTERNE exFAT") { path -> pickDirectReplacement("exfat",path) }
                 "SUPPRIMER UN FICHIER exFAT" -> promptDirectPath("CHEMIN INTERNE exFAT À SUPPRIMER") { path ->
-                    showStyledChoices("exFAT : SUPPRIMER ET LIBÉRER LES CLUSTERS",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
+                    showStyledChoices("exFAT : SUPPRESSION DÉFINITIVE\nLe volume peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION exFAT") {
                             val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(path)
                             val reclamationMessage = when (result.clustersReclaimed) {
@@ -785,7 +785,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 }
                 "REMPLACER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS") { path -> pickDirectReplacement("ffpfs",path) }
                 "SUPPRIMER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS À SUPPRIMER") { path ->
-                    showStyledChoices("PFS : SUPPRESSION • INODE/BLOCS CONSERVÉS • CRC NON MIS À JOUR",listOf("ANNULER","CONFIRMER LA SUPPRESSION EXPERTE")) { selected ->
+                    showStyledChoices("PFS : SUPPRESSION DÉFINITIVE • INODE/BLOCS CONSERVÉS • CRC NON MIS À JOUR\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION PFS") {
                             val result=PfsInPlaceEditor(this,source).deleteFileByPath(path)
                             "Entrée "+path+" retirée du répertoire PFS. "+result.directoryRecordBytes+" octets de record compactés ; lien inode restant : "+result.linkCountAfter+". L'inode et ses blocs de données ne sont pas récupérés ; CRC et manifestes externes non recalculés."

@@ -83,7 +83,11 @@ internal object DumpForgeInspector {
         val relative = "__source__/source.$safeExtension"
         val remotePath = "flink://$SAF_KEY/$relative"
         val adapter = try { SafSourceAdapter(context, uri, relative) } catch (_: Exception) { return null }
-        return try { parse(NativeEngine.inspectRemote(remotePath, adapter)) } catch (_: Throwable) { null } finally { adapter.close() }
+        return try {
+            val standard = try { parse(NativeEngine.inspectRemote(remotePath, adapter)) } catch (_: Throwable) { null }
+            if (standard != null || safeExtension != "pkg") standard
+            else parsePs3(NativeEngine.inspectPs3Remote(remotePath, adapter))
+        } catch (_: Throwable) { null } finally { adapter.close() }
     }
 
     fun readSourceRange(context: Context, uri: Uri, extension: String, offset: Long, length: Int): ByteArray? {
@@ -106,6 +110,38 @@ internal object DumpForgeInspector {
         val remotePath = "flink://$SAF_KEY/$relative"
         val adapter = try { SafTreeSourceAdapter(context, treeUri, relative) } catch (_: Exception) { return null }
         return try { parse(NativeEngine.inspectRemote(remotePath, adapter)) } catch (_: Throwable) { null }
+    }
+
+    private fun parsePs3(result: String): DumpForgeInfo? {
+        if (!result.startsWith("OK:")) return null
+        return try {
+            val json = JSONObject(result.removePrefix("OK:"))
+            fun str(key: String) = json.optString(key).takeUnless { it == "null" }.orEmpty()
+            val details = json.optJSONArray("details")?.let { a ->
+                (0 until a.length()).mapNotNull { i -> a.optString(i).takeIf { it.isNotBlank() } }
+            }.orEmpty()
+            val findings = json.optJSONArray("findings")?.let { a ->
+                (0 until a.length()).mapNotNull { i -> a.optString(i).takeIf { it.isNotBlank() } }
+            }.orEmpty()
+            DumpForgeInfo(
+                kind = str("kind"),
+                title = str("title"),
+                titleId = str("title_id"),
+                contentId = str("content_id"),
+                version = str("version"),
+                firmware = "",
+                sdk = "",
+                totalBytes = json.optLong("total_bytes", 0L),
+                sourceBytes = json.optLong("file_bytes", 0L),
+                ps4Kind = "",
+                entitlementKey = "",
+                coverDataUrl = "",
+                details = details,
+                findings = findings,
+                files = emptyList(),
+                emptyDirs = emptyList()
+            )
+        } catch (_: Exception) { null }
     }
 
     private fun parse(result: String): DumpForgeInfo? {

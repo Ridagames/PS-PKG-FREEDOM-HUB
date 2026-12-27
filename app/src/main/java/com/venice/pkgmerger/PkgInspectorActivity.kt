@@ -798,7 +798,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 }
                 "REMPLACER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG") { path -> pickDirectReplacement("ffpkg",path) }
                 "SUPPRIMER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG À SUPPRIMER") { path ->
-                    showStyledChoices("FFCNT EXTERNE : SUPPRESSION DÉFINITIVE\nLe système de fichiers peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
+                    showStyledChoices("UFS2 : SUPPRESSION DÉFINITIVE\nLe système de fichiers peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION UFS2") { report ->
                             val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(path)
                             "Entrée "+path+" retirée du répertoire UFS2. Inode "+result.targetInode+" ; compteur de liens décrémenté. L'inode et ses blocs ne sont pas libérés."

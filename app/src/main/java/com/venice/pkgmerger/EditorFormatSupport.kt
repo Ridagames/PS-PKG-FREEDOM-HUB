@@ -5,6 +5,12 @@ internal object EditorFormatSupport {
     enum class Operation { INSPECT, ADD, DELETE, REPLACE }
     data class Capability(val operation: Operation, val enabled: Boolean, val limit: String)
 
+    /** Retail markers used by the direct PKG editor; only fake packages may be written. */
+    fun isOfficialPs4Package(packageType: Int): Boolean = (packageType and Int.MIN_VALUE) != 0
+
+    /** PS5 FIH byte 0x05 uses 0x80 for official packages. */
+    fun isOfficialPs5Fih(flagsByte: Int): Boolean = (flagsByte and 0xFF) == 0x80
+
     fun forDump(): List<Capability> = listOf(
         Capability(Operation.INSPECT, true, "Dump PS4/PS5 identifié par sce_sys ; les métadonnées param.sfo/param.json peuvent aussi être supprimées"),
         Capability(Operation.ADD, true, "Création directe dans le dump sélectionné"),

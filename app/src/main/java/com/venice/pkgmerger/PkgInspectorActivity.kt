@@ -3942,6 +3942,10 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun previewFile(path:String,fileSize:Long,sourceUri:Uri?=selectedUri,sourceExtension:String=selectedExtension,generation:Int=inspectionGeneration) {
+        if(fileSize==0L) {
+            showTextPreview(path,"Fichier vide (0 octet).")
+            return
+        }
         val uri=sourceUri ?: return
         val ext=path.substringAfterLast('.',"").lowercase(Locale.ROOT)
         val image=ext in setOf("png","jpg","jpeg","webp","bmp")

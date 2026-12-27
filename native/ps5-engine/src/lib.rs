@@ -490,7 +490,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_readPs3ItemRangeRe
         let peer = remote::get_for(&path).map_err(|e| e.to_string())?;
         let mut reader = remote::RemoteReader::open(peer, &path).map_err(|e| e.to_string())?;
         let size = reader.len();
-        ps5upload_pkg::ps3::read_ps3_data_range(&mut reader, size, absolute, length as u64)
+        ps5upload_pkg::ps3::read_ps3_indexed_file_range(&mut reader, size, absolute_file_offset as u64, file_size as u64, file_offset as u64, length as u64)
     }));
     match result {
         Ok(Ok(bytes)) => env.byte_array_from_slice(&bytes).map(|v| v.into_raw()).unwrap_or(std::ptr::null_mut()),

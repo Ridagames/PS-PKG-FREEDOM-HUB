@@ -941,7 +941,7 @@ open class PkgInspectorHost : ConverterActivity() {
             val speed=done.toDouble()*1000.0/elapsed.toDouble()
             val remaining=(totalBytes-done).coerceAtLeast(0L)
             val eta=if(speed>0.0) (remaining/speed).toLong() else -1L
-            val percent=((done*100L)/totalBytes).toInt().coerceIn(0,100)
+            val percent=((done.toDouble()/totalBytes.toDouble())*100.0).toInt().coerceIn(0,100)
             val speedText=if(speed>0.0) String.format(Locale.ROOT,"%.2f Mo/s",speed/1048576.0) else "Calcul…"
             val etaText=formatEta(eta)
             if(now-lastUpdate>=300L || done==totalBytes) {
@@ -949,7 +949,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 runOnUiThread {
                     if(!finished && !isFinishing && !isDestroyed) {
                         bar.isIndeterminate=false
-                        val targetProgress=((done*1000L)/totalBytes).toInt().coerceIn(0,1000)
+                        val targetProgress=((done.toDouble()/totalBytes.toDouble())*1000.0).toInt().coerceIn(0,1000)
                         progressAnimator?.cancel()
                         progressAnimator=ValueAnimator.ofInt(bar.progress,targetProgress).apply {
                             duration=220L

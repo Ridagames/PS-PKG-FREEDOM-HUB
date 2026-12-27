@@ -198,6 +198,13 @@ fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Re
     let size = reader.len();
     let pkg = ps5upload_pkg::ps3::parse_ps3(&mut reader, size)
         .map_err(|e| format!("Analyse du PKG PS3 impossible : {e}"))?;
+    let files = ps5upload_pkg::ps3::list_ps3_items(&mut reader, size)
+        .map_err(|e| format!("Index des fichiers PS3 impossible : {e}"))?;
+    let file_rows: Vec<serde_json::Value> = files.iter().map(|item| json!({
+        "path": item.path,
+        "size": item.size,
+        "offset": item.offset
+    })).collect();
     let value = json!({
         "kind": "PS3 NPDRM",
         "title": pkg.title,
@@ -213,7 +220,7 @@ fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Re
         "kind_reason": pkg.kind_reason,
         "file_bytes": size,
         "total_bytes": size,
-        "files": [],
+        "files": file_rows,
         "empty_dirs": [],
         "details": [
             format!("Type de package : {:?}", pkg.kind),

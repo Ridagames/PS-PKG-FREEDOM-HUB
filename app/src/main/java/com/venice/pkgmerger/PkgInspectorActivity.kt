@@ -3150,7 +3150,7 @@ open class PkgInspectorHost : ConverterActivity() {
             .take(500)
             .forEach { entry ->
                 if(totalBytes+entry.third>32L*1024L*1024L) return@forEach
-                val bytes=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,entry.second,entry.third.toInt()) ?: return@forEach
+                val bytes=readInspectorRange(uri,sourceExtension,file.path,entry.second,entry.third.toInt()) ?: return@forEach
                 if(bytes.size!=entry.third.toInt() || bytes.size<33 || !bytes.copyOfRange(0,8).contentEquals(signature)) return@forEach
                 if(bytes.copyOfRange(12,16).toString(Charsets.US_ASCII)!="IHDR" || be32(bytes,16)!=240L || be32(bytes,20)!=240L) return@forEach
                 var position=8
@@ -3280,7 +3280,7 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun readUcpTrophies(file:DumpForgeFile,uri:Uri,sourceExtension:String):Pair<String,List<TrophyEntry>>? {
-        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,offset,length)
+        fun read(offset:Long,length:Int)=readInspectorRange(uri,sourceExtension,file.path,offset,length)
         fun be32(b:ByteArray,p:Int):Long {
             if(p<0 || p+4>b.size) return -1L
             return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
@@ -3443,7 +3443,7 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun readUcpTrophiesLoopayeh(file:DumpForgeFile,uri:Uri,sourceExtension:String):Pair<String,List<TrophyEntry>>? {
-        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,offset,length)
+        fun read(offset:Long,length:Int)=readInspectorRange(uri,sourceExtension,file.path,offset,length)
         fun be32(b:ByteArray,p:Int):Long {
             if(p<0 || p+4>b.size) return -1L
             return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
@@ -3508,7 +3508,7 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun readExecutableSummary(file:DumpForgeFile,uri:Uri,sourceExtension:String,sourceExecutables:List<DumpForgeFile>):String {
         val length=minOf(file.size,4L*1024L*1024L).toInt()
-        val bytes=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,0L,length) ?: return "Lecture de eboot.bin impossible."
+        val bytes=readInspectorRange(uri,sourceExtension,file.path,0L,length) ?: return "Lecture de eboot.bin impossible."
         if(bytes.size<4) return "eboot.bin est trop petit pour contenir un en-tête ELF."
         val buffer=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         fun u16(at:Int)=if(at>=0 && at.toLong()+2L<=bytes.size) buffer.getShort(at).toInt() and 0xffff else -1
@@ -3615,7 +3615,7 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun readUdsSummary(file:DumpForgeFile,uri:Uri,sourceExtension:String):String? {
-        fun read(offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,sourceExtension,file.path,offset,length)
+        fun read(offset:Long,length:Int)=readInspectorRange(uri,sourceExtension,file.path,offset,length)
         fun be32(b:ByteArray,p:Int):Long {
             if(p<0 || p+4>b.size) return -1L
             return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)
@@ -3927,7 +3927,7 @@ open class PkgInspectorHost : ConverterActivity() {
         val count=minOf(fileSize,limit.toLong()).toInt()
         val loading=styledLoading(path.substringAfterLast('/'),"Lecture du fichier interne…")
         worker.execute {
-            val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,0L,count) } catch (_:Exception) { null }
+            val bytes=try { readInspectorRange(uri,sourceExtension,path,0L,count) } catch (_:Exception) { null }
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
@@ -3988,7 +3988,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 status.text=localizedInspectorText("Lecture ")+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                 worker.execute {
                     val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
-                    val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount) } catch (_:Exception) { null }
+                    val bytes=try { readInspectorRange(uri,sourceExtension,path,requested,amount) } catch (_:Exception) { null }
                     val rendered=bytes?.toString(Charsets.UTF_8)?.replace("\u0000","")
                     runOnUiThread {
                         busy=false
@@ -4049,7 +4049,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 status.text=localizedInspectorText("Lecture ")+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                 worker.execute {
                     val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
-                    val bytes=try { DumpForgeInspector.readRange(this,uri,sourceExtension,path,requested,amount) } catch (_:Exception) { null }
+                    val bytes=try { readInspectorRange(uri,sourceExtension,path,requested,amount) } catch (_:Exception) { null }
                     val rendered=bytes?.let { data ->
                         buildString {
                             append(String.format(Locale.ROOT,"OFFSET     HEX BYTES                                           ASCII%n"))

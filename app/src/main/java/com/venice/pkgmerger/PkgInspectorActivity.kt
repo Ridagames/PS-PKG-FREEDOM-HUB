@@ -2792,8 +2792,17 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun readInspectorRange(source:Uri,extension:String,internalPath:String,offset:Long,length:Int):ByteArray? {
-        return if(inspection?.platform=="PS3") DumpForgeInspector.readPs3ItemRange(this,source,extension,internalPath,offset,length)
-        else DumpForgeInspector.readRange(this,source,extension,internalPath,offset,length)
+        if(inspection?.platform=="PS3") {
+            val info=inspection ?: return null
+            val exact=info.files.filter { it.path==internalPath }
+            val file=when {
+                exact.size==1 -> exact[0]
+                exact.isNotEmpty() -> return null
+                else -> info.files.filter { it.path.equals(internalPath,true) }.singleOrNull() ?: return null
+            }
+            return DumpForgeInspector.readPs3ItemRange(this,source,extension,file.offset,file.size,offset,length)
+        }
+        return DumpForgeInspector.readRange(this,source,extension,internalPath,offset,length)
     }
 
     private fun readTreeFileRange(source:Uri,extension:String,entry:TreeEntry,offset:Long,length:Int):ByteArray? {

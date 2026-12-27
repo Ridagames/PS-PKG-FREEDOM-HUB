@@ -745,18 +745,25 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionOffset=partition.first
             selectedExfatPartitionLength=partition.second
         }
+        val isPkgContainer = ext=="pkg" || ext=="fpkg"
+        val fakePkgWritable = isPkgContainer && inspection?.platform!="PS3" && isSelectedFakePackage(source,ext)
         val capabilities=if(inspection?.platform=="PS3") listOf(
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"PKG PS3 NPDRM : métadonnées, arborescence, aperçu et extraction."),
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Réécriture interne PS3 non implémentée."),
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,false,"Réécriture interne PS3 non implémentée."),
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,false,"Réécriture interne PS3 non implémentée.")
+        ) else if(isPkgContainer && !fakePkgWritable) listOf(
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"Lecture seule : package retail officiel, format inconnu ou classification non vérifiable."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Seuls les FPKG fake vérifiés peuvent être modifiés."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,false,"Seuls les FPKG fake vérifiés peuvent être modifiés."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,false,"Seuls les FPKG fake vérifiés peuvent être modifiés.")
         ) else EditorFormatSupport.forExtension(ext)
         val caps=capabilities.joinToString("\n") { c ->
             val label=when(c.operation) { EditorFormatSupport.Operation.INSPECT->"LECTURE"; EditorFormatSupport.Operation.ADD->"AJOUT"; EditorFormatSupport.Operation.DELETE->"SUPPRESSION"; EditorFormatSupport.Operation.REPLACE->"REMPLACEMENT" }
             label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit
         }
         val options=mutableListOf<String>()
-        if((ext=="pkg" || ext=="fpkg") && inspection?.platform!="PS3" && !isPs5LihUpdate()) {
+        if(fakePkgWritable && !isPs5LihUpdate()) {
             options.add("AJOUTER UNE ENTRÉE CNT EXTERNE")
             options.add("REMPLACER UNE ENTRÉE CNT EXTERNE")
             options.add("SUPPRIMER UNE ENTRÉE CNT EXTERNE")
@@ -2630,6 +2637,34 @@ open class PkgInspectorHost : ConverterActivity() {
         val header=runCatching { DumpForgeInspector.readSourceRange(this,source,ext,0L,8) }.getOrNull()
             ?: return false
         return header.size>=4 && header.copyOfRange(0,4).toString(Charsets.US_ASCII)=="\u007fLIH"
+    }
+
+    /** Fail-closed package classification for the direct editor menu. */
+    private fun isSelectedFakePackage(source:Uri,ext:String):Boolean {
+        return runCatching {
+            val header=DumpForgeInspector.readSourceRange(this,source,ext,0L,0x1000)
+            if(header.size<0x1000) return@runCatching false
+            val magic=header.copyOfRange(0,4).toString(Charsets.US_ASCII)
+            when(magic) {
+                "\u007fCNT" -> {
+                    val type=ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN).getInt(0x04)
+                    !EditorFormatSupport.isOfficialPs4Package(type)
+                }
+                "\u007fFIH" -> {
+                    if(EditorFormatSupport.isOfficialPs5Fih(header[5].toInt())) return@runCatching false
+                    val cntOffset=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getLong(0x58)
+                    val cntSize=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getLong(0xA0)
+                    val fileSize=DocumentFile.fromSingleUri(this,source)?.length() ?: -1L
+                    if(cntOffset<0x10000L || cntSize<0x1000L || fileSize<0L ||
+                        cntOffset>fileSize || cntSize>fileSize-cntOffset) return@runCatching false
+                    val cnt=DumpForgeInspector.readSourceRange(this,source,ext,cntOffset,0x1000)
+                    if(cnt.size<0x1000 || cnt.copyOfRange(0,4).toString(Charsets.US_ASCII)!="\u007fCNT") return@runCatching false
+                    val type=ByteBuffer.wrap(cnt).order(ByteOrder.BIG_ENDIAN).getInt(0x04)
+                    !EditorFormatSupport.isOfficialPs4Package(type)
+                }
+                else -> false
+            }
+        }.getOrDefault(false)
     }
 
     private fun isEncryptedPkgTree():Boolean {

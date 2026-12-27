@@ -3482,7 +3482,7 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun copyPackageInformation() {
-        val value=metadata.text?.toString().orEmpty().ifBlank { inspection?.display().orEmpty() }
+        val value=inspection?.display().orEmpty().ifBlank { metadata.text?.toString().orEmpty() }
         if(value.isBlank()) {
             Toast.makeText(this,localizedInspectorText("Aucune information à copier."),Toast.LENGTH_SHORT).show()
             return

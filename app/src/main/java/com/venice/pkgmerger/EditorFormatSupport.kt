@@ -27,21 +27,21 @@ internal object EditorFormatSupport {
                 Capability(Operation.DELETE, true, "Suppression d’une entrée ordinaire dans CNT PS4/PS5 FIH ; données conservées comme espace orphelin, signature et empreintes invalidées ; PFS interne et PS5 LIH non modifiables")
             )
             "exfat" -> listOf(
-                Capability(Operation.INSPECT, true, "Volume exFAT brut ou partition MBR/GPT détectée ; parcours des chemins et entry-sets à l'offset réel"),
-                Capability(Operation.REPLACE, true, "Fichier interne, taille identique, 32 Mio maximum ; chaîne FAT et bitmap d'allocation validés"),
-                Capability(Operation.ADD, true, "Ajout dans un répertoire existant ; run contigu NoFatChain, checksum/up-case/name hash validés, bitmap et PercentInUse actualisés ; aucun agrandissement du répertoire, 32 Mio maximum"),
-                Capability(Operation.DELETE, true, "Fichiers et dossiers vides : entry-set désactivé, clusters de données libérés dans la FAT et le bitmap, VolumeDirty et PercentInUse gérés ; références croisées protégées")
+                Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque exFAT ; format de compatibilité pour les jeux nécessitant un comportement de stockage externe ; volume brut ou partition MBR/GPT détectée"),
+                Capability(Operation.REPLACE, true, "ShadowMountPlus : remplacement d'un fichier interne à taille identique, 32 Mio maximum ; chaîne FAT et bitmap d'allocation validés"),
+                Capability(Operation.ADD, true, "Ajout ShadowMountPlus dans un répertoire existant ; run contigu NoFatChain, checksum/up-case/name hash validés, bitmap et PercentInUse actualisés ; aucun agrandissement du répertoire, 32 Mio maximum"),
+                Capability(Operation.DELETE, true, "Suppression dans l'image ShadowMountPlus : fichiers et dossiers vides ; entry-set désactivé, clusters libérés dans FAT/bitmap, VolumeDirty et PercentInUse gérés ; références croisées protégées")
             )
             "ffpkg" -> listOf(
-                Capability(Operation.INSPECT, true, "Image UFS2 brute ; superbloc recherché aux offsets standards"),
-                Capability(Operation.REPLACE, true, "Par inode connu, blocs directs et indirects simple/double/triple validés, taille identique, 4 Mio maximum ; blocs de pointeurs et données contrôlés contre les alias, superbloc et inode revérifiés dans la transaction"),
-                Capability(Operation.ADD, false, "Allocation UFS2 et groupes de cylindres non implémentés"),
+                Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque UFS2 (format recommandé pour la plupart des jeux) ; superbloc recherché aux offsets standards"),
+                Capability(Operation.REPLACE, true, "Image UFS2 ShadowMountPlus : par inode connu, blocs directs et indirects simple/double/triple validés, taille identique, 4 Mio maximum ; blocs de pointeurs et données contrôlés contre les alias, superbloc et inode revérifiés dans la transaction"),
+                Capability(Operation.ADD, false, "Allocation UFS2 et groupes de cylindres non implémentés ; l'image reste lisible et montable, mais cet éditeur ne sait pas encore allouer un nouvel inode/bloc"),
                 Capability(Operation.DELETE, true, "Fichiers réguliers et liens symboliques : entrée retirée du répertoire UFS2 et compteur de liens décrémenté ; inode et blocs non libérés, dossiers refusés")
             )
             "ffpfs" -> listOf(
-                Capability(Operation.INSPECT, true, "Image PFS brute à l'offset 0 ; superbloc, inodes 32 bits et entrées de répertoire"),
-                Capability(Operation.REPLACE, true, "PFS simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs et single-indirect validés, taille identique, 4 Mio maximum ; blocs de pointeurs revérifiés dans la transaction, alias refusés ; niveaux indirects multiples, compression et autres variantes refusés"),
-                Capability(Operation.ADD, false, "Allocation des inodes et blocs PFS non implémentée"),
+                Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque PFS (prise en charge expérimentale côté ShadowMountPlus) ; superbloc, inodes 32 bits et entrées de répertoire"),
+                Capability(Operation.REPLACE, true, "Image PFS ShadowMountPlus uniquement si profil simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs et single-indirect validés, taille identique, 4 Mio maximum ; blocs de pointeurs revérifiés, alias refusés ; variantes incompatibles refusées"),
+                Capability(Operation.ADD, false, "Allocation des inodes et blocs PFS non implémentée ; PFS est expérimental dans ShadowMountPlus"),
                 Capability(Operation.DELETE, true, "Fichiers réguliers : record de répertoire compacté et compteur de liens décrémenté ; inode/blocs non récupérés, dossiers refusés ; images signées/chiffrées/inode64 refusées ; CRC/manifestes non recalculés")
             )
             "ffpfsc" -> listOf(

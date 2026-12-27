@@ -249,6 +249,33 @@ jobs:
               decrypt_bounded(r, &h, relative, length, size).ok_or_else(|| "PS3 item decryption failed".into())
           }
 
+          pub fn read_ps3_indexed_file_range<R: Read + Seek>(
+              r: &mut R, size: u64, absolute_file_offset: u64, file_size: u64,
+              file_offset: u64, length: u64,
+          ) -> Result<Vec<u8>, String> {
+              if length == 0 || length > 16 << 20 || file_size == 0 {
+                  return Err("PS3 indexed file range outside supported bounds".into());
+              }
+              let mut raw = [0u8; 128];
+              r.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+              r.read_exact(&mut raw).map_err(|e| e.to_string())?;
+              let h = header(&raw)?;
+              let relative_file = absolute_file_offset.checked_sub(h.data_off)
+                  .ok_or("PS3 file starts before data area")?;
+              let relative_file_end = relative_file.checked_add(file_size)
+                  .ok_or("PS3 file extent overflow")?;
+              let absolute_file_end = absolute_file_offset.checked_add(file_size)
+                  .ok_or("PS3 absolute file extent overflow")?;
+              let requested_end = file_offset.checked_add(length)
+                  .ok_or("PS3 file range overflow")?;
+              if relative_file_end > h.data_size || absolute_file_end > size || requested_end > file_size {
+                  return Err("PS3 indexed file range exceeds declared file bounds".into());
+              }
+              let absolute = absolute_file_offset.checked_add(file_offset)
+                  .ok_or("PS3 absolute range overflow")?;
+              read_ps3_data_range(r, size, absolute, length)
+          }
+
           fn find_ps3_item<'a>(items: &'a [Ps3Item], wanted: &str) -> Result<&'a Ps3Item, String> {
               let exact: Vec<&Ps3Item> = items.iter().filter(|item| item.path == wanted).collect();
               if exact.len() == 1 { return Ok(exact[0]); }

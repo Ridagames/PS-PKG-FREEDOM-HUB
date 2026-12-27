@@ -68,6 +68,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private lateinit var coverImage: ImageView
     private var coverGlowAnimator: ValueAnimator? = null
     private lateinit var tree: LinearLayout
+    private var treeRootAddButton: View? = null
     private lateinit var inspectorScroll: ScrollView
     private var pendingTreeRows: List<Pair<TreeEntry,Int>> = emptyList()
     private var renderedTreeRows = 0
@@ -313,7 +314,8 @@ open class PkgInspectorHost : ConverterActivity() {
             })
         }
         treeCard.addView(searchField,LinearLayout.LayoutParams(-1,dp(42)))
-        treeCard.addView(hubButton("＋ AJOUTER UN FICHIER À LA RACINE","primary",true) { showAddFile("") },
+        treeRootAddButton = hubButton("＋ AJOUTER UN FICHIER À LA RACINE","primary",true) { showAddFile("") }
+        treeCard.addView(treeRootAddButton,
             LinearLayout.LayoutParams(-1,dp(40)).apply { topMargin=dp(6) })
         val treeControls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         treeControls.addView(hubButton("＋ OUVRIR TOUT","secondary",true) {
@@ -1752,6 +1754,10 @@ open class PkgInspectorHost : ConverterActivity() {
                     return@runOnUiThread
                 }
                 inspection=result
+                val selectedExt=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+                treeRootAddButton?.visibility=if(
+                    result.platform=="PS3" || isEncryptedPkgTree() || selectedExt !in setOf("pkg","fpkg","exfat")
+                ) View.GONE else View.VISIBLE
                 indexedTrophies=result.files.filter { isTrophyFile(it.path) }
                 indexedActivities=result.files.filter { isActivityFile(it.path) }
                 indexedExecutables=result.files.filter { isExecutableFile(it.path) }

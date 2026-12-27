@@ -249,10 +249,22 @@ jobs:
               decrypt_bounded(r, &h, relative, length, size).ok_or_else(|| "PS3 item decryption failed".into())
           }
 
+          fn find_ps3_item<'a>(items: &'a [Ps3Item], wanted: &str) -> Result<&'a Ps3Item, String> {
+              let exact: Vec<&Ps3Item> = items.iter().filter(|item| item.path == wanted).collect();
+              if exact.len() == 1 { return Ok(exact[0]); }
+              if exact.len() > 1 { return Err(format!("Duplicate PS3 path: {wanted}")); }
+              let folded: Vec<&Ps3Item> = items.iter()
+                  .filter(|item| item.path.eq_ignore_ascii_case(wanted)).collect();
+              match folded.as_slice() {
+                  [item] => Ok(*item),
+                  [] => Err(format!("PS3 file not found: {wanted}")),
+                  _ => Err(format!("Ambiguous PS3 path (case collision): {wanted}")),
+              }
+          }
+
           pub fn read_ps3_item_range<R: Read + Seek>(r: &mut R, size: u64, wanted: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
               let items = list_ps3_items(r, size)?;
-              let item = items.iter().find(|item| item.path.eq_ignore_ascii_case(wanted))
-                  .ok_or_else(|| format!("PS3 file not found: {wanted}"))?;
+              let item = find_ps3_item(&items, wanted)?;
               let absolute = item.offset.checked_add(offset).ok_or("PS3 file range overflow")?;
               let end = offset.checked_add(length).ok_or("PS3 file range overflow")?;
               if end > item.size { return Err("PS3 file range exceeds declared file size".into()); }

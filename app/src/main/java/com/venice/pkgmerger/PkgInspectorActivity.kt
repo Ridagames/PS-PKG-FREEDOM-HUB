@@ -2,6 +2,7 @@ package com.venice.pkgmerger
 
 import android.app.Activity
 import android.app.Dialog
+import android.app.ProgressDialog
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.graphics.Bitmap
@@ -16,6 +17,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.Gravity
@@ -891,10 +893,62 @@ open class PkgInspectorHost : ConverterActivity() {
         launchPicker()
     }
 
+    private inner class InspectorOperationProgress(private val title:String, private val totalBytes:Long, private val dialog:ProgressDialog) {
+        private val startedAt=SystemClock.elapsedRealtime()
+        private var lastUpdate=0L
+        @Volatile private var finished=false
+        fun update(doneBytes:Long,stage:String) {
+            val now=SystemClock.elapsedRealtime()
+            val done=doneBytes.coerceAtLeast(0L).coerceAtMost(totalBytes)
+            val elapsed=(now-startedAt).coerceAtLeast(1L)
+            val speed=done.toDouble()*1000.0/elapsed.toDouble()
+            val remaining=(totalBytes-done).coerceAtLeast(0L)
+            val eta=if(speed>0.0) (remaining/speed).toLong() else -1L
+            val percent=((done*100L)/totalBytes).toInt().coerceIn(0,100)
+            val details=if(speed>0.0) String.format(Locale.ROOT,"%.2f Mo/s • reste %s",speed/1048576.0,formatEta(eta)) else "Calcul du débit…"
+            if(now-lastUpdate>=450L || done==totalBytes) {
+                lastUpdate=now
+                runOnUiThread { if(!finished && !isFinishing && !isDestroyed) {
+                    dialog.progress=((done*1000L)/totalBytes).toInt().coerceIn(0,1000)
+                    dialog.setMessage(stage+"\n"+humanSize(done)+" / "+humanSize(totalBytes)+"\n"+details)
+                } }
+                ConverterForegroundService.updateOperation(this@PkgInspectorHost,title,stage,percent,details)
+            }
+        }
+        fun finish(success:Boolean,summary:String) {
+            finished=true
+            runOnUiThread { if(!isFinishing && !isDestroyed) dialog.dismiss() }
+            ConverterForegroundService.updateOperation(this@PkgInspectorHost,title,if(success) "Terminé" else "Interrompu",if(success) 100 else 0,summary)
+            ConverterForegroundService.finishOperation(this@PkgInspectorHost)
+        }
+    }
+
+    private fun formatEta(seconds:Long):String {
+        if(seconds<0L) return "—"
+        val hours=seconds/3600L
+        val minutes=(seconds%3600L)/60L
+        val secs=seconds%60L
+        return if(hours>0L) String.format(Locale.ROOT,"%dh %02dmin",hours,minutes)
+            else if(minutes>0L) String.format(Locale.ROOT,"%dmin %02ds",minutes,secs)
+            else "${secs}s"
+    }
+
+    private fun beginInspectorProgress(title:String,totalBytes:Long):InspectorOperationProgress {
+        val dialog=ProgressDialog(this).apply {
+            setTitle(title); setMessage("Préparation de l'opération…")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL); max=1000; progress=0
+            setCancelable(false); show()
+        }
+        ConverterForegroundService.startOperation(this,title,"Préparation de l'opération…")
+        return InspectorOperationProgress(title,totalBytes.coerceAtLeast(1L),dialog)
+    }
+
     private fun runDirectEditorTask(title:String,operation:()->String) {
-        val loading=styledLoading(title,"Écriture directe dans la source sélectionnée…")
+        val loading=styledLoading(title,"Opération en cours… Le traitement continue en arrière-plan.")
+        ConverterForegroundService.startOperation(this,title,"Opération en cours…")
         worker.execute {
-            val result=try { "OK\n"+operation() } catch(error:Exception) { "ÉCHEC\n"+(error.message ?: error.javaClass.simpleName) }
+            val result=try { "OK\\n"+operation() } catch(error:Exception) { "ÉCHEC\\n"+(error.message ?: error.javaClass.simpleName) }
+            ConverterForegroundService.finishOperation(this)
             runOnUiThread { if(!isFinishing && !isDestroyed) { loading.dismiss(); showStyledText(title,result,false) } }
         }
     }

@@ -15,8 +15,24 @@ internal data class SourceRangePatch(val offset: Long, val expected: ByteArray, 
 internal class SafWritableSourceAdapter(
     context: Context,
     sourceUri: Uri,
-    private val onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
+    private val onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> },
+    private val baseOffset: Long = 0L,
+    private val boundedLength: Long? = null
 ) {
+    init {
+        if (baseOffset < 0L || boundedLength?.let { it < 0L } == true) throw IOException("Fenêtre source invalide")
+    }
+
+    private fun absoluteOffset(offset: Long): Long = try { Math.addExact(baseOffset, offset) }
+        catch (_: ArithmeticException) { throw IOException("Offset absolu source débordant") }
+
+    private fun logicalSize(physicalSize: Long): Long {
+        if (baseOffset > physicalSize) throw IOException("Fenêtre source hors fichier")
+        val available = physicalSize - baseOffset
+        val length = boundedLength ?: available
+        if (length > available) throw IOException("Fenêtre source hors fichier")
+        return length
+    }
     private val app = context.applicationContext
     private val resolver = app.contentResolver
     private val source = DocumentFile.fromSingleUri(app, sourceUri)
@@ -25,7 +41,7 @@ internal class SafWritableSourceAdapter(
     fun sourceSize(): Long {
         val descriptor = resolver.openFileDescriptor(source.uri, "rw")
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en lecture/écriture")
-        descriptor.use { return Os.fstat(it.fileDescriptor).st_size }
+        descriptor.use { return logicalSize(Os.fstat(it.fileDescriptor).st_size) }
     }
 
     fun readSourceRange(offset: Long, length: Int): ByteArray {
@@ -36,11 +52,11 @@ internal class SafWritableSourceAdapter(
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en lecture/écriture")
         descriptor.use { pfd ->
             val fd = pfd.fileDescriptor
-            val size = Os.fstat(fd).st_size
+            val size = logicalSize(Os.fstat(fd).st_size)
             if (offset > size || length.toLong() > size - offset) {
                 throw IOException("Lecture refusée : la plage dépasse la taille de la source")
             }
-            return ByteArray(length).also { readFully(fd, it, offset) }
+            return ByteArray(length).also { readFully(fd, it, absoluteOffset(offset)) }
         }
     }
 
@@ -55,7 +71,7 @@ internal class SafWritableSourceAdapter(
      */
     fun writeSourceSegments(patches: List<SourceRangePatch>) {
         if (patches.isEmpty()) throw IOException("Aucune plage à écrire")
-        val ordered = patches.sortedBy { it.offset }
+        val ordered = patches.map { patch -> patch.copy(offset = absoluteOffset(patch.offset)) }.sortedBy { it.offset }
         var total = 0L
         var previousEnd = -1L
         for (patch in ordered) {
@@ -79,7 +95,8 @@ internal class SafWritableSourceAdapter(
             // Android Os does not expose flock on all supported API levels.
             // Expected-range preflight and post-write verification protect each transaction.
             synchronized(WRITE_LOCK) {
-            val size = Os.fstat(fd).st_size
+            val physicalSize = Os.fstat(fd).st_size
+            val size = logicalSize(physicalSize)
             val originals = ordered.map { patch ->
                 if (patch.offset > size || patch.expected.size.toLong() > size - patch.offset) {
                     throw IOException("Écriture refusée : une plage dépasse la taille actuelle de la source")

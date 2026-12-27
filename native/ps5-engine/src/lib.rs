@@ -469,12 +469,20 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_readPs3ItemRemote(
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_readPs3ItemRangeRemote(
     mut env: JNIEnv, _object: JObject, source: JString, adapter: JObject,
-    internal_path: JString, file_offset: jlong, length: jint,
+    absolute_file_offset: jlong, file_offset: jlong, file_size: jlong, length: jint,
 ) -> jbyteArray {
     let source: String = match env.get_string(&source) { Ok(v) => v.into(), Err(_) => return std::ptr::null_mut() };
-    let internal_path: String = match env.get_string(&internal_path) { Ok(v) => v.into(), Err(_) => return std::ptr::null_mut() };
-    if internal_path.is_empty() || file_offset < 0 || length <= 0 || length as usize > 4 * 1024 * 1024 { return std::ptr::null_mut(); }
+    if absolute_file_offset < 0 || file_offset < 0 || file_size < 0 || length <= 0 || length as usize > 4 * 1024 * 1024 {
+        return std::ptr::null_mut();
+    }
+    let range_end = match (file_offset as u64).checked_add(length as u64) {
+        Some(end) if end <= file_size as u64 => end,
+        _ => return std::ptr::null_mut(),
+    };
+    let _ = range_end;
     let result = catch_unwind(AssertUnwindSafe(|| {
+        let absolute = (absolute_file_offset as u64).checked_add(file_offset as u64)
+            .ok_or_else(|| "PS3 offset overflow".to_string())?;
         let vm = env.get_java_vm().map_err(|e| e.to_string())?;
         let global_adapter = env.new_global_ref(&adapter).map_err(|e| e.to_string())?;
         remote::set(Arc::new(AndroidSafRemote { vm, adapter: global_adapter }));
@@ -482,7 +490,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_readPs3ItemRangeRe
         let peer = remote::get_for(&path).map_err(|e| e.to_string())?;
         let mut reader = remote::RemoteReader::open(peer, &path).map_err(|e| e.to_string())?;
         let size = reader.len();
-        ps5upload_pkg::ps3::read_ps3_item_range(&mut reader, size, &internal_path, file_offset as u64, length as u64)
+        ps5upload_pkg::ps3::read_ps3_data_range(&mut reader, size, absolute, length as u64)
     }));
     match result {
         Ok(Ok(bytes)) => env.byte_array_from_slice(&bytes).map(|v| v.into_raw()).unwrap_or(std::ptr::null_mut()),

@@ -36,7 +36,16 @@ internal class PkgInPlaceEditor(
         if (fileSize < PKG_HEADER_SIZE) throw IOException("PKG incomplet")
         val firstHeader = source.readSourceRange(0L, PKG_HEADER_SIZE)
         val magic = ByteBuffer.wrap(firstHeader).order(ByteOrder.BIG_ENDIAN).getInt(0)
-        if (magic == PKG_MAGIC) return PkgContainerLayout(0L, fileSize, firstHeader)
+        if (magic == PKG_MAGIC) {
+            // PS4 CNT: bit 31 of the package type marks official/retail packages.
+            // Never allow the direct editor to write to retail content, regardless
+            // of the file extension or which UI entry point invoked this editor.
+            val packageType = ByteBuffer.wrap(firstHeader).order(ByteOrder.BIG_ENDIAN).getInt(0x04)
+            if ((packageType and Int.MIN_VALUE) != 0) {
+                throw IOException("PKG retail officiel détecté : modification directe interdite. Seuls les FPKG fake sont modifiables.")
+            }
+            return PkgContainerLayout(0L, fileSize, firstHeader)
+        }
         if (magic == LIH_MAGIC) throw IOException("Package PS5 LIH détecté : son conteneur doit être décodé par le moteur LIH dédié.")
         if (magic != FIH_MAGIC) throw IOException(invalidPkgHeaderMessage(magic))
 

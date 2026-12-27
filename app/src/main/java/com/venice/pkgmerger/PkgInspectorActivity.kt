@@ -746,12 +746,21 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionOffset=partition.first
             selectedExfatPartitionLength=partition.second
         }
-        val capabilities=if(inspection?.platform=="PS3") listOf(
-            EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"PKG PS3 NPDRM : métadonnées, arborescence, aperçu et extraction."),
-            EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Réécriture interne PS3 non implémentée."),
-            EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,false,"Réécriture interne PS3 non implémentée."),
-            EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,false,"Réécriture interne PS3 non implémentée.")
-        ) else EditorFormatSupport.forExtension(ext)
+        val capabilities=when {
+            inspection?.platform=="PS3" -> listOf(
+                EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"PKG PS3 NPDRM : métadonnées, arborescence, aperçu et extraction."),
+                EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Réécriture interne PS3 non implémentée."),
+                EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,false,"Réécriture interne PS3 non implémentée."),
+                EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,false,"Réécriture interne PS3 non implémentée.")
+            )
+            isEmbeddedFpkgPfs() -> listOf(
+                EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"PFS interne d'un FPKG PS5 debug reconnu."),
+                EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Allocation d'inode et de blocs PFS pas encore implémentée."),
+                EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,true,"Suppression directe du record de répertoire dans le FPKG source ; inode et blocs conservés."),
+                EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,true,"Remplacement direct à taille identique, limité à 4 Mio par fichier.")
+            )
+            else -> EditorFormatSupport.forExtension(ext)
+        }
         val caps=capabilities.joinToString("\n") { c ->
             val label=when(c.operation) { EditorFormatSupport.Operation.INSPECT->"LECTURE"; EditorFormatSupport.Operation.ADD->"AJOUT"; EditorFormatSupport.Operation.DELETE->"SUPPRESSION"; EditorFormatSupport.Operation.REPLACE->"REMPLACEMENT" }
             label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit

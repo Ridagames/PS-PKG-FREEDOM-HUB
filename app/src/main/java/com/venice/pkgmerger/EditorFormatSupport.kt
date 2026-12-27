@@ -6,9 +6,9 @@ internal object EditorFormatSupport {
     data class Capability(val operation: Operation, val enabled: Boolean, val limit: String)
 
     fun forDump(): List<Capability> = listOf(
-        Capability(Operation.INSPECT, true, "Dump PS4/PS5 identifié par sce_sys/param.sfo ou param.json ; eboot.bin n'est pas obligatoire"),
+        Capability(Operation.INSPECT, true, "Dump PS4/PS5 identifié par sce_sys ; les métadonnées param.sfo/param.json peuvent aussi être supprimées"),
         Capability(Operation.ADD, true, "Création directe dans le dump sélectionné"),
-        Capability(Operation.DELETE, true, "Suppression directe ; fichiers d'identité protégés"),
+        Capability(Operation.DELETE, true, "Suppression directe de fichiers, y compris les métadonnées d'identification ; dossiers non vides supprimés entrée par entrée"),
         Capability(Operation.REPLACE, true, "Remplacement direct à taille variable, sauvegarde mémoire et restauration vérifiée, 32 Mio maximum")
     )
 
@@ -36,7 +36,7 @@ internal object EditorFormatSupport {
                 Capability(Operation.INSPECT, true, "Image PFS brute à l'offset 0 ; superbloc, inodes 32 bits et entrées de répertoire"),
                 Capability(Operation.REPLACE, true, "PFS simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs et single-indirect validés, taille identique, 4 Mio maximum ; blocs de pointeurs revérifiés dans la transaction, alias refusés ; niveaux indirects multiples, compression et autres variantes refusés"),
                 Capability(Operation.ADD, false, "Allocation des inodes et blocs PFS non implémentée"),
-                Capability(Operation.DELETE, true, "Fichiers réguliers : record de répertoire compacté et compteur de liens décrémenté ; inode/blocs non récupérés, dossiers refusés ; images signées/chiffrées/inode64 et lecture seule refusées ; CRC/manifestes non recalculés")
+                Capability(Operation.DELETE, true, "Fichiers réguliers : record de répertoire compacté et compteur de liens décrémenté ; inode/blocs non récupérés, dossiers refusés ; images signées/chiffrées/inode64 ou système de fichiers marqué lecture seule refusés ; CRC/manifestes non recalculés")
             )
             "ffpfsc" -> listOf(
                 Capability(Operation.INSPECT, false, "Format volontairement exclu"),

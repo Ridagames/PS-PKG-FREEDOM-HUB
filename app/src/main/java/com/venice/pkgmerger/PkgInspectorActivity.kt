@@ -2391,12 +2391,13 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun showFileActions(entry:TreeEntry) {
         showStyledChoices(
             entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),
-            listOf("📤  EXTRAIRE","🗑  SUPPRIMER","♻  REMPLACER")
+            listOf("👁  APERÇU","📤  EXTRAIRE","🗑  SUPPRIMER","♻  REMPLACER")
         ) { choice ->
             when(choice) {
-                0 -> requestSingleFileExport(entry)
-                1 -> deleteSelectedTreeFile(entry)
-                2 -> replaceSelectedTreeFile(entry)
+                0 -> previewFile(entry.rawPath,entry.size)
+                1 -> requestSingleFileExport(entry)
+                2 -> deleteSelectedTreeFile(entry)
+                3 -> replaceSelectedTreeFile(entry)
             }
         }
     }

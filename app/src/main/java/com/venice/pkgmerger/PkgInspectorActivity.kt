@@ -352,7 +352,11 @@ open class PkgInspectorHost : ConverterActivity() {
                 setImageResource(busResource)
                 visibility=View.GONE
                 scaleType=ImageView.ScaleType.FIT_CENTER
-                elevation=dp(12).toFloat()
+                elevation=dp(1000).toFloat()
+                translationZ=dp(1000).toFloat()
+                isClickable=true
+                isFocusable=true
+                contentDescription="Bus Fortnite interactif"
             }
             rootFrame.addView(inspectorBusView,FrameLayout.LayoutParams(dp(180),dp(110),Gravity.TOP or Gravity.START))
         }
@@ -413,17 +417,29 @@ open class PkgInspectorHost : ConverterActivity() {
         bus.scaleX=if(goRight) 1.2f else -1.2f
         bus.scaleY=1.2f
         bus.visibility=View.VISIBLE
-        bus.elevation=dp(12).toFloat()
+        bus.elevation=dp(1000).toFloat()
+        bus.translationZ=dp(1000).toFloat()
+        bus.isClickable=true
+        bus.isFocusable=true
         bus.bringToFront()
         bus.setOnClickListener {
             runCatching {
                 val vibrator=getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
-                vibrator?.vibrate(android.os.VibrationEffect.createOneShot(100,android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                if(android.os.Build.VERSION.SDK_INT>=android.os.Build.VERSION_CODES.O) {
+                    vibrator?.vibrate(android.os.VibrationEffect.createOneShot(100,android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator?.vibrate(100L)
+                }
             }
             bus.animate().scaleX(if(goRight) 1.4f else -1.4f).scaleY(1.4f).setDuration(80L).withEndAction {
                 bus.animate().scaleX(if(goRight) 1.2f else -1.2f).scaleY(1.2f).setDuration(80L).start()
             }.start()
-            (this as? MainActivity)?.showInteractivePopup(localizedInspectorText("Tout le monde descend !"))
+            val message=localizedInspectorText("Tout le monde descend !")
+            val host=this as? MainActivity
+            if(host==null || runCatching { host.showInteractivePopup(message) }.isFailure) {
+                Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
+            }
         }
         bus.animate().translationX(endX).setDuration(9500L).withEndAction {
             bus.visibility=View.GONE

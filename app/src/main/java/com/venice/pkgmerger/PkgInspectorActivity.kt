@@ -2820,8 +2820,8 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun requestSingleFileExport(entry:TreeEntry) {
-        if(entry.size<=0L) {
-            Toast.makeText(this,localizedInspectorText("Ce fichier est vide."),Toast.LENGTH_SHORT).show()
+        if(entry.size<0L) {
+            Toast.makeText(this,localizedInspectorText("La taille du fichier est invalide."),Toast.LENGTH_SHORT).show()
             return
         }
         pendingExport=entry

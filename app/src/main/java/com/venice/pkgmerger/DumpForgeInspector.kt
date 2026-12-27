@@ -123,6 +123,14 @@ internal object DumpForgeInspector {
             val findings = json.optJSONArray("findings")?.let { a ->
                 (0 until a.length()).mapNotNull { i -> a.optString(i).takeIf { it.isNotBlank() } }
             }.orEmpty()
+            val files = json.optJSONArray("files")?.let { array ->
+                (0 until array.length()).mapNotNull { i ->
+                    array.optJSONObject(i)?.let { item ->
+                        val path = item.optString("path")
+                        if (path.isBlank()) null else DumpForgeFile(path, item.optLong("size", 0L))
+                    }
+                }
+            }.orEmpty()
             DumpForgeInfo(
                 kind = str("kind"),
                 title = str("title"),
@@ -138,7 +146,7 @@ internal object DumpForgeInspector {
                 coverDataUrl = "",
                 details = details,
                 findings = findings,
-                files = emptyList(),
+                files = files,
                 emptyDirs = emptyList()
             )
         } catch (_: Exception) { null }

@@ -72,7 +72,7 @@ class ConverterForegroundService : Service() {
             .setContentTitle(title)
             .setContentText(if (details.isBlank()) stage else "$stage • $details")
             .setSmallIcon(R.drawable.ic_app_logo)
-            .setProgress(100, percent.coerceIn(0, 100), false)
+            .setProgress(100, percent.coerceIn(0, 100), percent < 0)
             .setOngoing(true)
             .build()
     }
@@ -84,7 +84,7 @@ class ConverterForegroundService : Service() {
                 "Conversion PKG",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Progression de la conversion des dumps en PKG"
+                description = "Progression des opérations de fichiers et conversions"
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)

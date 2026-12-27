@@ -905,6 +905,7 @@ open class PkgInspectorHost : ConverterActivity() {
     ) {
         private val startedAt=SystemClock.elapsedRealtime()
         private var lastUpdate=0L
+        private var progressAnimator:ValueAnimator?=null
         @Volatile private var finished=false
 
         fun update(doneBytes:Long,stage:String,reportedTotal:Long?=null) {
@@ -923,7 +924,13 @@ open class PkgInspectorHost : ConverterActivity() {
                 runOnUiThread {
                     if(!finished && !isFinishing && !isDestroyed) {
                         bar.isIndeterminate=false
-                        bar.progress=((done*1000L)/totalBytes).toInt().coerceIn(0,1000)
+                        val targetProgress=((done*1000L)/totalBytes).toInt().coerceIn(0,1000)
+                        progressAnimator?.cancel()
+                        progressAnimator=ValueAnimator.ofInt(bar.progress,targetProgress).apply {
+                            duration=220L
+                            addUpdateListener { bar.progress=it.animatedValue as Int }
+                            start()
+                        }
                         stageLabel.text=stage
                         amountLabel.text=humanSize(done)+" / "+humanSize(totalBytes)
                         speedLabel.text=speedText
@@ -938,6 +945,7 @@ open class PkgInspectorHost : ConverterActivity() {
         fun finish(success:Boolean,summary:String) {
             finished=true
             runOnUiThread {
+                progressAnimator?.cancel()
                 if(!isFinishing && !isDestroyed) {
                     stageLabel.text=if(success) "Opération terminée" else "Opération interrompue"
                     speedLabel.text=if(success) "Terminé" else "Arrêt"
@@ -1064,6 +1072,9 @@ open class PkgInspectorHost : ConverterActivity() {
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(42)).coerceAtLeast(dp(280)),-2)
+        panel.alpha=0f
+        panel.translationY=dp(10).toFloat()
+        panel.animate().alpha(1f).translationY(0f).setDuration(220L).start()
         ConverterForegroundService.startOperation(this,title,"Préparation de l'opération…")
         return InspectorOperationProgress(title,totalBytes.coerceAtLeast(1L),dialog,bar,stage,amount,speed.second,eta.second,percent)
     }

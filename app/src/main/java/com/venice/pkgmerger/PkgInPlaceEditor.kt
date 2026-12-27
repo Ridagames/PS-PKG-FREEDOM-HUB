@@ -386,13 +386,13 @@ internal class PkgInPlaceEditor(
             }
         }
         if(matchingEntryId==null && normalizedPath.substringAfterLast('/').equals("eboot.bin",true)) {
-            throw IOException("eboot.bin se trouve dans le PFS interne du jeu, pas dans la table CNT externe modifiable ici. Aucune autre entrée de même taille ne sera supprimée à sa place.")
+            throw IOException("eboot.bin se trouve dans le système de fichiers interne du jeu, pas dans la table CNT externe modifiable ici. Aucune autre entrée de même taille ne sera supprimée à sa place.")
         }
         // Ne jamais supprimer une entrée externe sur la seule base de sa taille :
         // le fichier sélectionné peut appartenir au PFS interne du jeu.
         val entryId=matchingEntryId ?: throw IOException(
             if(!namesValid) "Table des noms CNT absente/invalide ; aucune entrée externe exacte n'a pu être identifiée pour « $normalizedPath »."
-            else "Chemin « $normalizedPath » absent de la table CNT externe. Il peut appartenir au PFS interne chiffré ; aucune entrée de même taille ne sera choisie."
+            else "Chemin « $normalizedPath » absent de la table CNT externe. Il peut appartenir au système de fichiers interne chiffré ; aucune entrée de même taille ne sera choisie."
         )
         val plan=NativeEngine.planPkgDelete(header,table,size,entryId)
         if(!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })

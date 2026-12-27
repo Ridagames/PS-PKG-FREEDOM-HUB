@@ -907,7 +907,8 @@ open class PkgInspectorHost : ConverterActivity() {
         private var lastUpdate=0L
         @Volatile private var finished=false
 
-        fun update(doneBytes:Long,stage:String,reportedTotal:Long?=null) {\n            reportedTotal?.takeIf { it>0L }?.let { totalBytes=it }
+        fun update(doneBytes:Long,stage:String,reportedTotal:Long?=null) {
+            reportedTotal?.takeIf { it>0L }?.let { totalBytes=it }
             val now=SystemClock.elapsedRealtime()
             val done=doneBytes.coerceAtLeast(0L).coerceAtMost(totalBytes)
             val elapsed=(now-startedAt).coerceAtLeast(1L)

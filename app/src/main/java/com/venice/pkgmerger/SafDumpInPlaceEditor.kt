@@ -80,6 +80,26 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         }
     }
 
+    fun createDirectory(relativePath: String) {
+        validateDump()
+        val createdParents = ArrayList<DocumentFile>()
+        try {
+            val (parent, name) = parentAndName(relativePath, createParents = true, createdParents = createdParents)
+            if (findUniqueChild(parent, name) != null) throw IOException("Une entrée existe déjà à cet emplacement")
+            val created = parent.createDirectory(name)
+                ?: throw IOException("Le fournisseur SAF refuse la création du dossier dans le dump")
+            val visible = findUniqueChild(parent, name)
+            if (visible == null || visible.uri != created.uri || !visible.isDirectory) {
+                throw IOException("Le dossier créé n'est pas visible à son emplacement final dans le dump")
+            }
+        } catch (failure: Exception) {
+            createdParents.asReversed().forEach { directory ->
+                try { if (directory.listFiles().isEmpty()) directory.delete() } catch (_: Exception) { }
+            }
+            throw failure
+        }
+    }
+
     fun replaceFile(relativePath: String, replacementUri: Uri) {
         validateDump()
         val (parent, name) = parentAndName(relativePath, createParents = false)

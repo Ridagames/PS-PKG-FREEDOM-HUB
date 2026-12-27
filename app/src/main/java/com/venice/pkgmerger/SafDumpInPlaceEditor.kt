@@ -220,9 +220,7 @@ internal class SafDumpInPlaceEditor(
             }
             stream.flush()
         }
-        val verify = readUriBounded(uri, MAX_REPLACE_BYTES)
-        if (!verify.contentEquals(bytes)) throw IOException("Vérification après écriture du dump échouée")
-        onProgress(bytes.size.toLong() * 2L, bytes.size.toLong() * 2L, "Vérification du dump")
+        onProgress(bytes.size.toLong(), bytes.size.toLong() * 2L, "Écriture du dump")
     }
 
     private fun readReplacementBounded(uri: Uri): ByteArray {
@@ -249,6 +247,9 @@ internal class SafDumpInPlaceEditor(
         val output = resolver.openOutputStream(target, "wt")
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'écriture directe dans cette entrée")
         val expectedDigest = java.security.MessageDigest.getInstance("SHA-256")
+        val expectedSize = DocumentFile.fromSingleUri(app, input)?.length()?.takeIf { it > 0L }
+            ?: MAX_REPLACE_BYTES.toLong()
+        val progressTotal = Math.multiplyExact(expectedSize, 2L)
         var expectedLength = 0L
         source.use { inputStream ->
             output.use { outputStream ->
@@ -262,7 +263,7 @@ internal class SafDumpInPlaceEditor(
                     }
                     expectedDigest.update(buffer, 0, count)
                     outputStream.write(buffer, 0, count)
-                    onProgress(expectedLength, MAX_REPLACE_BYTES.toLong() * 2L, "Ajout du fichier dans le dump")
+                    onProgress(expectedLength.coerceAtMost(expectedSize), progressTotal, "Ajout du fichier dans le dump")
                 }
                 if (expectedLength == 0L) throw IOException("Le fichier à ajouter est vide")
                 outputStream.flush()
@@ -283,12 +284,14 @@ internal class SafDumpInPlaceEditor(
                     throw IOException("Le fichier ajouté dépasse la limite autorisée lors de la vérification")
                 }
                 actualDigest.update(buffer, 0, count)
+                onProgress(expectedLength + actualLength, progressTotal, "Vérification du fichier ajouté")
             }
         }
         if (actualLength != expectedLength ||
             !java.security.MessageDigest.isEqual(expectedDigest.digest(), actualDigest.digest())) {
             throw IOException("Vérification SHA-256 du fichier ajouté échouée")
         }
+        onProgress(progressTotal, progressTotal, "Ajout vérifié")
     }
 
     private fun parentAndName(path: String, createParents: Boolean, createdParents: MutableList<DocumentFile>? = null): Pair<DocumentFile, String> {

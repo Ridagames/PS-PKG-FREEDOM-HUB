@@ -188,6 +188,62 @@ impl Remote for AndroidSafRemote {
 }
 
 
+fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Result<String, String> {
+    let vm = env.get_java_vm().map_err(|e| e.to_string())?;
+    let global_adapter = env.new_global_ref(adapter).map_err(|e| e.to_string())?;
+    remote::set(Arc::new(AndroidSafRemote { vm, adapter: global_adapter }));
+    let path = FlinkPath::parse(Path::new(&source)).map_err(|e| format!("Chemin SAF invalide : {e}"))?;
+    let remote = remote::get_for(&path).map_err(|e| format!("Source SAF inaccessible : {e}"))?;
+    let mut reader = remote::RemoteReader::open(remote, &path).map_err(|e| format!("PKG PS3 inaccessible : {e}"))?;
+    let size = reader.len();
+    let pkg = ps5upload_pkg::ps3::parse_ps3(&mut reader, size)
+        .map_err(|e| format!("Analyse du PKG PS3 impossible : {e}"))?;
+    let value = json!({
+        "kind": "PS3 NPDRM",
+        "title": pkg.title,
+        "title_id": pkg.title_id,
+        "content_id": pkg.content_id,
+        "version": pkg.version,
+        "category": pkg.category,
+        "region": pkg.region,
+        "retail": pkg.retail,
+        "complete": pkg.complete,
+        "kind_classification": format!("{:?}", pkg.kind),
+        "kind_confident": pkg.kind_confident,
+        "kind_reason": pkg.kind_reason,
+        "file_bytes": size,
+        "total_bytes": size,
+        "files": [],
+        "empty_dirs": [],
+        "details": [
+            format!("Type de package : {:?}", pkg.kind),
+            format!("Catégorie PS3 : {}", if pkg.category.is_empty() { "inconnue" } else { &pkg.category }),
+            if pkg.retail { "Package retail chiffré".to_string() } else { "Package debug / non-retail".to_string() },
+            if pkg.complete { "Taille déclarée cohérente".to_string() } else { "Package incomplet selon la taille déclarée".to_string() },
+            "Métadonnées extraites de PARAM.SFO et de l'en-tête PS3".to_string()
+        ],
+        "findings": if pkg.kind_confident { Vec::<String>::new() } else { vec![format!("Classification incertaine : {}", pkg.kind_reason)] }
+    });
+    serde_json::to_string(&value).map_err(|e| format!("Sérialisation PS3 impossible : {e}"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_inspectPs3Remote(
+    mut env: JNIEnv, _object: JObject, source: JString, adapter: JObject,
+) -> jstring {
+    let source: String = match env.get_string(&source) {
+        Ok(value) => value.into(),
+        Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| inspect_ps3_remote(source, &mut env, &adapter)));
+    let message = match result {
+        Ok(Ok(value)) => format!("OK: {value}"),
+        Ok(Err(error)) => format!("ERROR: {error}"),
+        Err(_) => "ERROR: Inspection PS3 native interrompue.".to_string(),
+    };
+    into_java_string(&mut env, message)
+}
+
 fn inspect_file(source: String) -> Result<String, String> {
     let inspection = ps5_dump_forge_core::inspect(Path::new(&source))
         .map_err(|error| format!("Inspection impossible : {error}"))?;

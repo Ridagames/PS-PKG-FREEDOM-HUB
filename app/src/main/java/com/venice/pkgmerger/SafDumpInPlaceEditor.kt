@@ -117,6 +117,8 @@ internal class SafDumpInPlaceEditor(
             writeUriDirect(target.uri, replacement)
             val verified = readUriBounded(target.uri, MAX_REPLACE_BYTES)
             if (!verified.contentEquals(replacement)) throw IOException("Vérification après écriture du dump échouée")
+            val total = replacement.size.toLong() * 2L
+            onProgress(total, total, "Remplacement vérifié")
         } catch (failure: Exception) {
             try {
                 writeUriDirect(target.uri, original)

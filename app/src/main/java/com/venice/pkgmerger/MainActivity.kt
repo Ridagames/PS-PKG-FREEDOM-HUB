@@ -2366,23 +2366,51 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     }
 
     private fun extractPkgIcon(u: Uri): Bitmap? {
-        // Même méthode que le convertisseur : lecture de l'entrée précise sce_sys/icon0.png
-        // via l'index PKG de Dump Forge, sans scanner ni copier le fichier complet.
+        // Première tentative : jaquette fournie directement par Dump Forge (PS4/PS5).
         val remotePath = "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.pkg"
         val adapter = try { SafSourceAdapter(this, u, "__source__/source.pkg") } catch (_: Exception) { return null }
         val result = try { NativeEngine.extractCover(remotePath, adapter) } catch (_: Exception) { "" } finally { adapter.close() }
-        if (!result.startsWith("OK:")) return null
-        val dataUrl = result.removePrefix("OK:")
-        val comma = dataUrl.indexOf(',')
-        if (!dataUrl.startsWith("data:image/png;base64,") || comma < 0) return null
+        val encoded = result.removePrefix("OK:").takeIf { result.startsWith("OK:") }
+        var imageBytes: ByteArray? = decodePngDataUrl(encoded)
+
+        // Certains PKG PS3 exposent ICON0.PNG comme entrée du package plutôt que
+        // comme champ "cover" de l'inspection. On réutilise alors le chemin réel
+        // remonté par l'index, sans lire/scanner le PKG entier.
+        if (imageBytes == null) {
+            val info = DumpForgeInspector.inspectFile(this, u, "pkg")
+            val icon = info?.files?.firstOrNull {
+                val name = it.path.substringAfterLast('/').substringAfterLast('\\')
+                name.equals("ICON0.PNG", true) || name.equals("PIC0.PNG", true)
+            }
+            if (icon != null && icon.size in 1..(8L * 1024L * 1024L)) {
+                imageBytes = DumpForgeInspector.readRange(this, u, "pkg", icon.path, 0L, icon.size.toInt())
+            }
+        }
+
+        // Compatibilité avec les chemins racine courants des PKG PS3.
+        if (imageBytes == null) {
+            for (candidate in listOf("ICON0.PNG", "icon0.png", "PS3_GAME/ICON0.PNG", "USRDIR/ICON0.PNG")) {
+                imageBytes = DumpForgeInspector.readRange(this, u, "pkg", candidate, 0L, 8 * 1024 * 1024)
+                if (imageBytes != null) break
+            }
+        }
+        val bytes = imageBytes ?: return null
         return try {
-            val bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth !in 48..8192 || bounds.outHeight !in 48..8192 || bounds.outWidth.toLong() * bounds.outHeight.toLong() > 16_000_000L) return null
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        } catch (_: Exception) { null }
+    }
+
+    private fun decodePngDataUrl(dataUrl: String?): ByteArray? {
+        if (dataUrl.isNullOrBlank()) return null
+        val comma = dataUrl.indexOf(',')
+        if (!dataUrl.startsWith("data:image/png;base64,") || comma < 0) return null
+        return try {
+            Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT).takeIf { it.isNotEmpty() && it.size <= 8 * 1024 * 1024 }
         } catch (_: Exception) { null }
     }
 

@@ -1092,13 +1092,15 @@ open class PkgInspectorHost : ConverterActivity() {
                 when(mode) {
                     "delete" -> showStyledChoices("SUPPRESSION DÉFINITIVE DANS LE DUMP\nLe dump peut devenir inutilisable ou corrompu. Continuer ?",listOf("ANNULER","JE CONFIRME LA SUPPRESSION")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION DIRECTE") { report ->
-                            SafDumpInPlaceEditor(this,treeUri).deleteEntry(path)
+                            SafDumpInPlaceEditor(this,treeUri) { done,total,stage -> report(done,total,stage) }.deleteEntry(path)
+                            report(1L,1L,"Suppression du dump terminée")
                             "Entrée supprimée dans le dump sélectionné : "+path
                         }
                     }
                     "mkdir" -> showStyledChoices("CRÉER LE DOSSIER « "+path+" » DANS LE DUMP ?",listOf("ANNULER","CONFIRMER LA CRÉATION")) { selected ->
                         if(selected==1) runDirectEditorTask("CRÉATION DE DOSSIER") { report ->
-                            SafDumpInPlaceEditor(this,treeUri).createDirectory(path)
+                            SafDumpInPlaceEditor(this,treeUri) { done,total,stage -> report(done,total,stage) }.createDirectory(path)
+                            report(1L,1L,"Création du dossier terminée")
                             "Dossier créé dans le dump sélectionné : "+path
                         }
                     }
@@ -1599,7 +1601,7 @@ open class PkgInspectorHost : ConverterActivity() {
             try { contentResolver.takePersistableUriPermission(replacement,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
             showStyledChoices(if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "REMPLACEMENT DÉFINITIF DANS LE DUMP\nLe dump peut devenir inutilisable ou corrompu. Continuer ?",listOf("ANNULER","JE CONFIRME L'ÉCRITURE")) { selected ->
                 if(selected==1) runDirectEditorTask("ÉDITION DIRECTE DU DUMP") { report ->
-                    val editor=SafDumpInPlaceEditor(this,treeUri)
+                    val editor=SafDumpInPlaceEditor(this,treeUri) { done,total,stage -> report(done,total,stage) }
                     if(mode=="add") editor.addFile(path,replacement) else editor.replaceFile(path,replacement)
                     (if(mode=="add") "Ajout" else "Remplacement")+" direct terminé : "+path
                 }

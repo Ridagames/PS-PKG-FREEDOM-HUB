@@ -1761,8 +1761,12 @@ open class PkgInspectorHost : ConverterActivity() {
                 val indexedDirs=treeEntries.count { it.directory }
                 val sourceFiles=result.files.size
                 val duplicateCount=(sourceFiles-indexedFiles).coerceAtLeast(0)
-                treeStatus.text=localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers uniques","unique files","archivos únicos","ficheiros únicos","eindeutige Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
-                    if(duplicateCount>0) "  •  $duplicateCount chemin(s) fusionné(s)" else ""
+                treeStatus.text=if(result.platform=="PS3" && result.files.isEmpty()) {
+                    "MÉTADONNÉES PS3 VALIDÉES  •  INDEX DES FICHIERS PS3 NON DISPONIBLE"
+                } else {
+                    localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers uniques","unique files","archivos únicos","ficheiros únicos","eindeutige Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
+                        if(duplicateCount>0) "  •  $duplicateCount chemin(s) fusionné(s)" else ""
+                }
                 expanded.clear()
                 metadata.text=styledInfo(buildString {
                     append("FICHIER : ").append(name)
@@ -2494,8 +2498,10 @@ open class PkgInspectorHost : ConverterActivity() {
                 setTextColor(themeColors().second)
                 typeface=Typeface.DEFAULT_BOLD
             },LinearLayout.LayoutParams(0,dp(36),1f))
-            rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddFile("") },
-                LinearLayout.LayoutParams(dp(100),dp(36)))
+            if(inspection?.platform != "PS3") {
+                rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddFile("") },
+                    LinearLayout.LayoutParams(dp(100),dp(36)))
+            }
             tree.addView(rootRow,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
         }
         if(rows.isEmpty()) {

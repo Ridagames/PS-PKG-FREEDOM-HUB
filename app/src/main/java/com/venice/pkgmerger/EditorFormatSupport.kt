@@ -30,13 +30,13 @@ internal object EditorFormatSupport {
                 Capability(Operation.INSPECT, true, "Image UFS2 brute ; superbloc recherché aux offsets standards"),
                 Capability(Operation.REPLACE, true, "Par inode connu, blocs directs et indirects simple/double/triple validés, taille identique, 4 Mio maximum ; blocs de pointeurs et données contrôlés contre les alias, superbloc et inode revérifiés dans la transaction"),
                 Capability(Operation.ADD, false, "Allocation UFS2 et groupes de cylindres non implémentés"),
-                Capability(Operation.DELETE, true, "Fichiers réguliers : entrée retirée du répertoire et compteur de liens décrémenté ; inode et blocs non libérés, dossiers refusés")
+                Capability(Operation.DELETE, true, "Fichiers réguliers et liens symboliques : entrée retirée du répertoire UFS2 et compteur de liens décrémenté ; inode et blocs non libérés, dossiers refusés")
             )
             "ffpfs" -> listOf(
                 Capability(Operation.INSPECT, true, "Image PFS brute à l'offset 0 ; superbloc, inodes 32 bits et entrées de répertoire"),
                 Capability(Operation.REPLACE, true, "PFS simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs et single-indirect validés, taille identique, 4 Mio maximum ; blocs de pointeurs revérifiés dans la transaction, alias refusés ; niveaux indirects multiples, compression et autres variantes refusés"),
                 Capability(Operation.ADD, false, "Allocation des inodes et blocs PFS non implémentée"),
-                Capability(Operation.DELETE, true, "Fichiers réguliers : record de répertoire compacté et compteur de liens décrémenté ; inode/blocs non récupérés, dossiers refusés ; images signées/chiffrées/inode64 ou système de fichiers marqué lecture seule refusés ; CRC/manifestes non recalculés")
+                Capability(Operation.DELETE, true, "Fichiers réguliers : record de répertoire compacté et compteur de liens décrémenté ; inode/blocs non récupérés, dossiers refusés ; images signées/chiffrées/inode64 refusées ; CRC/manifestes non recalculés")
             )
             "ffpfsc" -> listOf(
                 Capability(Operation.INSPECT, false, "Format volontairement exclu"),

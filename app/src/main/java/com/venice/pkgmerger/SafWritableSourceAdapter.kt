@@ -95,9 +95,10 @@ internal class SafWritableSourceAdapter(
                 var completedBytes = 0L
                 ordered.forEachIndexed { index, patch ->
                     written = index + 1
-                    writeFully(fd, patch.replacement, patch.offset)
-                    completedBytes = Math.addExact(completedBytes, patch.replacement.size.toLong())
-                    onProgress(completedBytes, total * 2L, "Écriture des données")
+                    writeFully(fd, patch.replacement, patch.offset) { chunk ->
+                        completedBytes = Math.addExact(completedBytes, chunk.toLong())
+                        onProgress(completedBytes, total * 2L, "Écriture des données")
+                    }
                 }
                 Os.fsync(fd)
                 val sizeAfterWrite = Os.fstat(fd).st_size
@@ -107,12 +108,13 @@ internal class SafWritableSourceAdapter(
                 var verifiedBytes = 0L
                 ordered.forEach { patch ->
                     val verify = ByteArray(patch.replacement.size)
-                    readFully(fd, verify, patch.offset)
+                    readFully(fd, verify, patch.offset) { chunk ->
+                        verifiedBytes = Math.addExact(verifiedBytes, chunk.toLong())
+                        onProgress(total + verifiedBytes, total * 2L, "Vérification des données")
+                    }
                     if (!verify.contentEquals(patch.replacement)) {
                         throw IOException("La vérification après écriture a échoué")
                     }
-                    verifiedBytes = Math.addExact(verifiedBytes, patch.replacement.size.toLong())
-                    onProgress(total + verifiedBytes, total * 2L, "Vérification des données")
                 }
             } catch (failure: Exception) {
                 try {
@@ -140,21 +142,33 @@ internal class SafWritableSourceAdapter(
         }
     }
 
-    private fun readFully(fd: java.io.FileDescriptor, buffer: ByteArray, offset: Long) {
+    private fun readFully(
+        fd: java.io.FileDescriptor,
+        buffer: ByteArray,
+        offset: Long,
+        onChunk: (Int) -> Unit = {}
+    ) {
         var done = 0
         while (done < buffer.size) {
             val count = Os.pread(fd, buffer, done, buffer.size - done, offset + done)
             if (count <= 0) throw IOException("Lecture incomplète de la source")
             done += count
+            onChunk(count)
         }
     }
 
-    private fun writeFully(fd: java.io.FileDescriptor, buffer: ByteArray, offset: Long) {
+    private fun writeFully(
+        fd: java.io.FileDescriptor,
+        buffer: ByteArray,
+        offset: Long,
+        onChunk: (Int) -> Unit = {}
+    ) {
         var done = 0
         while (done < buffer.size) {
             val count = Os.pwrite(fd, buffer, done, buffer.size - done, offset + done)
             if (count <= 0) throw IOException("Écriture incomplète de la source")
             done += count
+            onChunk(count)
         }
     }
 

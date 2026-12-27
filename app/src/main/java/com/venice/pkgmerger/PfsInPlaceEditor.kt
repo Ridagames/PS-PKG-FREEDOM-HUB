@@ -50,11 +50,7 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
             throw IOException("Chemin PFS invalide")
         }
-        val protected=normalized.lowercase(java.util.Locale.ROOT)
-        // eboot.bin est un fichier ordinaire : seule l'identification du dump reste protégée.
-        if(protected in setOf("sce_sys/param.sfo","sce_sys/param.json")) {
-            throw IOException("Suppression refusée pour une métadonnée d'identification")
-        }
+        // Suppression libre des fichiers PFS après confirmation dans l'interface.
         val geometry=loadGeometry()
         if(geometry.filesystemReadOnly) throw IOException("Le système de fichiers PFS est marqué en lecture seule")
         val superRoot=readInode(geometry,geometry.superRoot)
@@ -67,7 +63,6 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         }
         val parent=readInode(geometry,parentNumber)
         if(!parent.isDirectory()) throw IOException("Le parent PFS sélectionné n'est pas un dossier")
-        if((parent.flags and READ_ONLY_FLAG)!=0L) throw IOException("Le répertoire parent PFS est marqué en lecture seule")
         val directoryBytes=readInodeData(geometry,parent)
         val parsed=NativeEngine.parsePfsDirectory(directoryBytes,geometry.inodeCount)
         if(!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
@@ -93,7 +88,6 @@ internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
         val targetNumber=entry.getLong("inode")
         val target=readInode(geometry,targetNumber)
         if(!target.isFile() || target.isDirectory()) throw IOException("Suppression PFS limitée aux fichiers réguliers")
-        if((target.flags and READ_ONLY_FLAG)!=0L) throw IOException("Le fichier PFS est marqué en lecture seule")
         val linkCount=target.linkCount
         if(linkCount<=0) throw IOException("Nombre de liens PFS invalide")
         val recordSize=entry.getInt("recordSize")

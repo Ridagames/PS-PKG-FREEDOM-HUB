@@ -12,7 +12,11 @@ import java.io.IOException
  */
 internal data class SourceRangePatch(val offset: Long, val expected: ByteArray, val replacement: ByteArray)
 
-internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
+internal class SafWritableSourceAdapter(
+    context: Context,
+    sourceUri: Uri,
+    private val onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
+) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
     private val source = DocumentFile.fromSingleUri(app, sourceUri)
@@ -88,21 +92,27 @@ internal class SafWritableSourceAdapter(context: Context, sourceUri: Uri) {
 
             var written = 0
             try {
+                var completedBytes = 0L
                 ordered.forEachIndexed { index, patch ->
                     written = index + 1
                     writeFully(fd, patch.replacement, patch.offset)
+                    completedBytes = Math.addExact(completedBytes, patch.replacement.size.toLong())
+                    onProgress(completedBytes, total * 2L, "Écriture des données")
                 }
                 Os.fsync(fd)
                 val sizeAfterWrite = Os.fstat(fd).st_size
                 if (sizeAfterWrite != size) {
                     throw IOException("La taille de la source a changé pendant l'édition directe")
                 }
+                var verifiedBytes = 0L
                 ordered.forEach { patch ->
                     val verify = ByteArray(patch.replacement.size)
                     readFully(fd, verify, patch.offset)
                     if (!verify.contentEquals(patch.replacement)) {
                         throw IOException("La vérification après écriture a échoué")
                     }
+                    verifiedBytes = Math.addExact(verifiedBytes, patch.replacement.size.toLong())
+                    onProgress(total + verifiedBytes, total * 2L, "Vérification des données")
                 }
             } catch (failure: Exception) {
                 try {

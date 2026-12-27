@@ -1630,6 +1630,13 @@ open class PkgInspectorHost : ConverterActivity() {
                     "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
                 }
             }
+            else if(mode=="fpkg_pfs") showStyledChoices("REMPLACEMENT PFS DANS LE FPKG SOURCE\nTaille identique obligatoire. Les métadonnées d'intégrité externes ne seront pas recalculées.",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
+                if(selected==1) runDirectEditorTask("REMPLACEMENT PFS FPKG") { report ->
+                    val range=embeddedFpkgPfsRange() ?: throw IOException("PFS FPKG debug non reconnu ou non modifiable")
+                    val result=PfsInPlaceEditor(this,source,{ done,total,stage -> report(done,total,stage) },range.first,range.second).replaceFileByPath(path,replacement)
+                    "Fichier "+path+" remplacé directement dans le PFS du FPKG source. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments. Taille identique ; source non redimensionnée."
+                }
+            }
             else if(mode=="ffpfs") showStyledChoices("REMPLACEMENT PFS DÉFINITIF • CRC / MANIFESTES NON MIS À JOUR\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPFS") { report ->
                     val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceFileByPath(path,replacement)
@@ -2733,7 +2740,7 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         val source=selectedUri ?: return
-        val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
+        val mode=if(isEmbeddedFpkgPfs()) "fpkg_pfs" else when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
             "pkg","fpkg" -> "pkg"
             "ffpkg" -> "ffpkg"
             "exfat" -> "exfat"
@@ -2786,6 +2793,10 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun showAddFile(targetDirectory:String = "") {
         if(inspection?.platform=="PS3") {
             showStyledText("AJOUT PS3","Le PKG PS3 est actuellement pris en charge en lecture, aperçu et extraction uniquement.",false)
+            return
+        }
+        if(isEmbeddedFpkgPfs()) {
+            showStyledText("AJOUT PFS FPKG","L'ajout exige encore une allocation d'inode et de blocs PFS. Le remplacement et la suppression existants sont raccordés directement au PFS embarqué.",false)
             return
         }
         if(isEmbeddedFpkgPfs()) {

@@ -319,7 +319,7 @@ jobs:
                   }
                   let Some(offset) = h.data_off.checked_add(file_off) else { continue; };
                   let Some(end) = offset.checked_add(file_size) else { continue; };
-                  if end > size || file_size == 0 { continue; }
+                  if end > size { continue; }
                   items.push(Ps3Item { path, size: file_size, offset });
               }
               items.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()).then_with(|| a.path.cmp(&b.path)));

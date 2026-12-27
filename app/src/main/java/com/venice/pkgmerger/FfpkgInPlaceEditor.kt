@@ -296,11 +296,14 @@ internal class FfpkgInPlaceEditor(context: Context, sourceUri: Uri) {
             .filter { it.optString("name")==parts.last() }
         if(matches.size>1) throw IOException("Chemin UFS2 ambigu : plusieurs entrées portent le nom '"+parts.last()+"'")
         val entry=matches.singleOrNull() ?: throw IOException("Entrée UFS2 introuvable : "+parts.last())
-        if(entry.optInt("type")!=8) throw IOException("Seules les entrées UFS2 de type fichier régulier peuvent être supprimées")
         val targetInode=entry.getLong("inode")
         val targetBytes=readInode(sb,sbOffset,targetInode)
         val targetMode=ByteBuffer.wrap(targetBytes).order(ByteOrder.LITTLE_ENDIAN).getShort(0).toInt() and 0xF000
-        if(targetMode!=0x8000) throw IOException("Suppression directe limitée aux fichiers réguliers UFS2 ; dossiers et liens spéciaux refusés")
+        // Les fichiers réguliers et liens symboliques sont supprimables.
+        // Les répertoires restent traités séparément pour éviter de vider une arborescence sans action explicite.
+        if(targetMode!=0x8000 && targetMode!=0xA000) {
+            throw IOException("Cette entrée UFS2 n'est pas un fichier régulier ou un lien symbolique")
+        }
         val recordOffset=entry.getLong("recordOffset")
         val recordLength=entry.getInt("recordLength")
         if(recordOffset<0L || recordLength<8 || recordOffset>directoryBytes.size.toLong()-recordLength.toLong()) {

@@ -212,6 +212,24 @@ jobs:
               pub offset: u64,
           }
 
+          /// Déchiffre une plage après validation des blocs AES réellement lus.
+          /// La plage logique peut être valide alors que son dernier bloc AES est tronqué.
+          fn decrypt_bounded<R: Read + Seek>(r: &mut R, h: &Header, pos: u64, length: u64, source_size: u64) -> Option<Vec<u8>> {
+              if length == 0 || length > 16 << 20 { return None; }
+              let start = pos & !0xF;
+              let prefix = pos.checked_sub(start)? as usize;
+              let blocks = (prefix as u64).checked_add(length)?.div_ceil(16);
+              let padded_len = blocks.checked_mul(16)?;
+              let absolute_start = h.data_off.checked_add(start)?;
+              let absolute_end = absolute_start.checked_add(padded_len)?;
+              let logical_end = pos.checked_add(length)?;
+              if logical_end > h.data_size || absolute_end > source_size
+                  || (h.total_size != 0 && absolute_end > h.total_size) {
+                  return None;
+              }
+              decrypt(r, h, pos, length)
+          }
+
           /// Construit un index borné sans extraire les données du jeu.
           pub fn read_ps3_data_range<R: Read + Seek>(r: &mut R, size: u64, absolute_offset: u64, length: u64) -> Result<Vec<u8>, String> {
               if length == 0 || length > 16 << 20 {
@@ -227,7 +245,7 @@ jobs:
               if relative_end > h.data_size || absolute_end > size {
                   return Err("PS3 item range exceeds package bounds".into());
               }
-              decrypt(r, &h, relative, length).ok_or_else(|| "PS3 item decryption failed".into())
+              decrypt_bounded(r, &h, relative, length, size).ok_or_else(|| "PS3 item decryption failed".into())
           }
 
           pub fn read_ps3_item_range<R: Read + Seek>(r: &mut R, size: u64, wanted: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
@@ -266,7 +284,7 @@ jobs:
               if table_len > 16 << 20 {
                   return Err("PS3 item table exceeds memory limit".into());
               }
-              let table = decrypt(r, &h, 0, table_len)
+              let table = decrypt_bounded(r, &h, 0, table_len, size)
                   .ok_or("PS3 item table could not be decrypted")?;
               let mut items = Vec::new();
               for entry in table.chunks_exact(32) {
@@ -280,7 +298,7 @@ jobs:
                       || file_end.map_or(true, |v| v > h.data_size) {
                       continue;
                   }
-                  let Some(raw_name) = decrypt(r, &h, name_off, name_size) else { continue; };
+                  let Some(raw_name) = decrypt_bounded(r, &h, name_off, name_size, size) else { continue; };
                   let name = String::from_utf8_lossy(&raw_name).trim_end_matches('\0').replace('\\', "/");
                   let path = name.trim_matches('/').to_string();
                   if path.is_empty() || path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains(':') || p.chars().any(char::is_control)) {

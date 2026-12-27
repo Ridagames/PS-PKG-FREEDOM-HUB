@@ -2600,7 +2600,9 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun isEncryptedPkgTree():Boolean {
         val ext=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-        return ext in setOf("pkg","fpkg") && inspection?.platform in setOf("PS4","PS5")
+        // Tout arbre PKG non PS3 peut être le PFS interne chiffré : ne jamais
+        // confondre ses fichiers avec les entrées CNT externes modifiables.
+        return ext in setOf("pkg","fpkg") && inspection?.platform != "PS3"
     }
 
     private fun showFileActions(entry:TreeEntry) {

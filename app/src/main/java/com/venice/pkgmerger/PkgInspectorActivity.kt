@@ -874,9 +874,24 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun pickDirectReplacement(mode:String,path:String) {
-        directEditorMode=mode; directEditorPath=path
-        val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*"; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
-        startActivityForResult(intent,directEditorPick)
+        val launchPicker = {
+            directEditorMode=mode
+            directEditorPath=path
+            val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type="*/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(intent,directEditorPick)
+        }
+        if(mode in setOf("pkg","ffpkg","exfat","ffpfs")) {
+            showStyledChoices(
+                "ATTENTION — REMPLACEMENT DÉFINITIF",
+                listOf("ANNULER","CONFIRMER LE REMPLACEMENT")
+            ) { choice ->
+                if(choice==1) launchPicker()
+            }
+        } else launchPicker()
     }
 
     private fun runDirectEditorTask(title:String,operation:()->String) {
@@ -894,14 +909,14 @@ open class PkgInspectorHost : ConverterActivity() {
         showStyledChoices("DUMP "+platform,listOf("AJOUTER UN FICHIER","REMPLACER UN FICHIER","SUPPRIMER UNE ENTRÉE")) { index ->
             val mode=listOf("add","replace","delete")[index]
             promptDirectPath("CHEMIN RELATIF AU DUMP") { path ->
-                if(mode=="delete") showStyledChoices("SUPPRESSION DÉFINITIVE DANS LE DUMP",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { selected ->
+                if(mode=="delete") showStyledChoices("SUPPRESSION DÉFINITIVE DANS LE DUMP\nLe dump peut devenir inutilisable ou corrompu. Continuer ?",listOf("ANNULER","JE CONFIRME LA SUPPRESSION")) { selected ->
                     if(selected==1) runDirectEditorTask("SUPPRESSION DIRECTE") {
                         SafDumpInPlaceEditor(this,treeUri).deleteEntry(path)
                         "Entrée supprimée dans le dump sélectionné : "+path
                     }
                 } else {
-                    val actionLabel=if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "REMPLACEMENT DIRECT DANS LE DUMP"
-                    showStyledChoices(actionLabel+" — SOURCE MODIFIÉE SUR PLACE",listOf("ANNULER","CHOISIR LE FICHIER")) { selected ->
+                    val actionLabel=if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "REMPLACEMENT DIRECT DANS LE DUMP — RISQUE DE CORRUPTION"
+                    showStyledChoices(actionLabel+" — SOURCE MODIFIÉE SUR PLACE",listOf("ANNULER",if(mode=="add") "CHOISIR LE FICHIER" else "CONFIRMER ET CHOISIR")) { selected ->
                         if(selected==1) {
                             directDumpUri=treeUri; directDumpPath=path; directDumpMode=mode
                             val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*"; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
@@ -2427,7 +2442,7 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionOffset=partition.first
             selectedExfatPartitionLength=partition.second
         }
-        showStyledChoices("SUPPRIMER « "+entry.path+" » ?",listOf("ANNULER","CONFIRMER LA SUPPRESSION")) { choice ->
+        showStyledChoices("SUPPRESSION DÉFINITIVE : « "+entry.path+" »\nCette opération peut corrompre le package ou rendre le jeu inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LA SUPPRESSION")) { choice ->
             if(choice==1) runDirectEditorTask("SUPPRESSION") {
                 when(mode) {
                     "pkg" -> {

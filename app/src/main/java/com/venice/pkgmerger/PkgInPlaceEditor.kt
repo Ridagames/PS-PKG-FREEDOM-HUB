@@ -41,7 +41,7 @@ internal class PkgInPlaceEditor(
             // Never allow the direct editor to write to retail content, regardless
             // of the file extension or which UI entry point invoked this editor.
             val packageType = ByteBuffer.wrap(firstHeader).order(ByteOrder.BIG_ENDIAN).getInt(0x04)
-            if ((packageType and Int.MIN_VALUE) != 0) {
+            if (EditorFormatSupport.isOfficialPs4Package(packageType)) {
                 throw IOException("PKG retail officiel détecté : modification directe interdite. Seuls les FPKG fake sont modifiables.")
             }
             return PkgContainerLayout(0L, fileSize, firstHeader)
@@ -50,7 +50,7 @@ internal class PkgInPlaceEditor(
         if (magic != FIH_MAGIC) throw IOException(invalidPkgHeaderMessage(magic))
         // PS5 FIH classification is stored in the FIH header itself. The
         // official marker must be rejected before even locating its CNT region.
-        if (firstHeader.size > 5 && (firstHeader[5].toInt() and 0xFF) == 0x80) {
+        if (firstHeader.size > 5 && EditorFormatSupport.isOfficialPs5Fih(firstHeader[5].toInt())) {
             throw IOException("PKG PS5 retail officiel détecté : modification directe interdite. Seuls les FPKG fake sont modifiables.")
         }
 
@@ -68,7 +68,7 @@ internal class PkgInPlaceEditor(
                 String.format(Locale.ROOT,"%08X",cntMagic))
         }
         val cntType = ByteBuffer.wrap(cntHeader).order(ByteOrder.BIG_ENDIAN).getInt(0x04)
-        if ((cntType and Int.MIN_VALUE) != 0) {
+        if (EditorFormatSupport.isOfficialPs4Package(cntType)) {
             throw IOException("Conteneur CNT PS5 retail officiel détecté : modification directe interdite.")
         }
         return PkgContainerLayout(cntOffset, cntSize, cntHeader)

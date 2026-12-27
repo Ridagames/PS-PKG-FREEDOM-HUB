@@ -2593,7 +2593,9 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun showFileActions(entry:TreeEntry) {
         if(inspection?.platform=="PS3") {
-            showStyledText("FICHIER PS3",entry.path+"\n\n"+humanSize(entry.size)+"\n\nIndex PS3 déchiffré et validé. L'extraction individuelle et la modification ne sont pas encore disponibles pour ce format.",false)
+            showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),listOf("📤  EXTRAIRE")) { choice ->
+                if(choice==0) requestSingleFileExport(entry)
+            }
             return
         }
         showStyledChoices(
@@ -2741,6 +2743,11 @@ open class PkgInspectorHost : ConverterActivity() {
         showStyledText("Informations du fichier",details,true)
     }
 
+    private fun readTreeFileRange(source:Uri,extension:String,path:String,offset:Long,length:Int):ByteArray? {
+        return if(inspection?.platform=="PS3") DumpForgeInspector.readPs3ItemRange(this,source,extension,path,offset,length)
+        else DumpForgeInspector.readRange(this,source,extension,path,offset,length)
+    }
+
     private fun requestSingleFileExport(entry:TreeEntry) {
         if(entry.size<=0L) {
             Toast.makeText(this,localizedInspectorText("Ce fichier est vide."),Toast.LENGTH_SHORT).show()
@@ -2781,7 +2788,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     val chunkSize=1024*1024
                     while(written<entry.size) {
                         val count=minOf(chunkSize.toLong(),entry.size-written).toInt()
-                        val bytes=DumpForgeInspector.readRange(this,source,extension,entry.rawPath,written,count)
+                        val bytes=readTreeFileRange(source,extension,entry.rawPath,written,count)
                             ?: throw IllegalStateException("Lecture impossible à l'offset "+written)
                         if(bytes.isEmpty() || bytes.size>count || bytes.size.toLong()>entry.size-written) throw IllegalStateException("Bloc de données invalide")
                         output.write(bytes); sourceDigest.update(bytes)

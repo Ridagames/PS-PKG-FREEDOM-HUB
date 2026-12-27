@@ -120,7 +120,7 @@ class ConverterForegroundService : Service() {
         private const val EXTRA_STAGE = "stage"
         private const val EXTRA_DETAILS = "details"
         private const val EXTRA_PERCENT = "percent"
-        private const val CHANNEL_ID = "converter_foreground_channel"
+        private const val CHANNEL_ID = "file_operations_foreground_channel"
         private const val NOTIFICATION_ID = 103
 
         fun startOperation(context: Context, title: String, stage: String = "Préparation…") {

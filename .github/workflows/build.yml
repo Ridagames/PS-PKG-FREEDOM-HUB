@@ -276,8 +276,7 @@ jobs:
                   return Err("PS3 read limit outside supported bounds".into());
               }
               let items = list_ps3_items(r, size)?;
-              let item = items.iter().find(|item| item.path.eq_ignore_ascii_case(wanted))
-                  .ok_or_else(|| format!("PS3 file not found: {wanted}"))?;
+              let item = find_ps3_item(&items, wanted)?;
               if item.size > max_bytes {
                   return Err(format!("PS3 file exceeds read limit: {} bytes", item.size));
               }

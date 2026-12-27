@@ -903,21 +903,30 @@ open class PkgInspectorHost : ConverterActivity() {
         val platform=try { SafDumpInPlaceEditor(this,treeUri).validateDump().name } catch(error:Exception) {
             showStyledText("DUMP REFUSÉ",error.message ?: "Structure invalide",false); return
         }
-        showStyledChoices("DUMP "+platform,listOf("AJOUTER UN FICHIER","REMPLACER UN FICHIER","SUPPRIMER UNE ENTRÉE")) { index ->
-            val mode=listOf("add","replace","delete")[index]
-            promptDirectPath("CHEMIN RELATIF AU DUMP") { path ->
-                if(mode=="delete") showStyledChoices("SUPPRESSION DÉFINITIVE DANS LE DUMP\nLe dump peut devenir inutilisable ou corrompu. Continuer ?",listOf("ANNULER","JE CONFIRME LA SUPPRESSION")) { selected ->
-                    if(selected==1) runDirectEditorTask("SUPPRESSION DIRECTE") {
-                        SafDumpInPlaceEditor(this,treeUri).deleteEntry(path)
-                        "Entrée supprimée dans le dump sélectionné : "+path
+        showStyledChoices("DUMP "+platform,listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER","REMPLACER UN FICHIER","SUPPRIMER UNE ENTRÉE")) { index ->
+            val mode=listOf("add","mkdir","replace","delete")[index]
+            promptDirectPath(if(mode=="mkdir") "CHEMIN DU NOUVEAU DOSSIER" else "CHEMIN RELATIF AU DUMP") { path ->
+                when(mode) {
+                    "delete" -> showStyledChoices("SUPPRESSION DÉFINITIVE DANS LE DUMP\nLe dump peut devenir inutilisable ou corrompu. Continuer ?",listOf("ANNULER","JE CONFIRME LA SUPPRESSION")) { selected ->
+                        if(selected==1) runDirectEditorTask("SUPPRESSION DIRECTE") {
+                            SafDumpInPlaceEditor(this,treeUri).deleteEntry(path)
+                            "Entrée supprimée dans le dump sélectionné : "+path
+                        }
                     }
-                } else {
-                    val actionLabel=if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "CHOISIR LE FICHIER DE REMPLACEMENT"
-                    showStyledChoices(actionLabel+" — SOURCE MODIFIÉE SUR PLACE",listOf("ANNULER","CHOISIR LE FICHIER")) { selected ->
-                        if(selected==1) {
-                            directDumpUri=treeUri; directDumpPath=path; directDumpMode=mode
-                            val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*"; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
-                            startActivityForResult(intent,directDumpFilePick)
+                    "mkdir" -> showStyledChoices("CRÉER LE DOSSIER « "+path+" » DANS LE DUMP ?",listOf("ANNULER","CONFIRMER LA CRÉATION")) { selected ->
+                        if(selected==1) runDirectEditorTask("CRÉATION DE DOSSIER") {
+                            SafDumpInPlaceEditor(this,treeUri).createDirectory(path)
+                            "Dossier créé dans le dump sélectionné : "+path
+                        }
+                    }
+                    else -> {
+                        val actionLabel=if(mode=="add") "AJOUT DIRECT DANS LE DUMP" else "CHOISIR LE FICHIER DE REMPLACEMENT"
+                        showStyledChoices(actionLabel+" — SOURCE MODIFIÉE SUR PLACE",listOf("ANNULER","CHOISIR LE FICHIER")) { selected ->
+                            if(selected==1) {
+                                directDumpUri=treeUri; directDumpPath=path; directDumpMode=mode
+                                val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="*/*"; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
+                                startActivityForResult(intent,directDumpFilePick)
+                            }
                         }
                     }
                 }

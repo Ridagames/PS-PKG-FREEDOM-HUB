@@ -2374,23 +2374,32 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         var imageBytes: ByteArray? = decodePngDataUrl(encoded)
 
         // Certains PKG PS3 exposent ICON0.PNG comme entrée du package plutôt que
-        // comme champ "cover" de l'inspection. On réutilise alors le chemin réel
-        // remonté par l'index, sans lire/scanner le PKG entier.
+        // comme champ "cover". Leur contenu doit passer par le déchiffreur NPDRM PS3.
+        var isPs3Package = false
         if (imageBytes == null) {
             val info = DumpForgeInspector.inspectFile(this, u, "pkg")
+            isPs3Package = info?.platform == "PS3"
             val icon = info?.files?.firstOrNull {
                 val name = it.path.substringAfterLast('/').substringAfterLast('\\')
                 name.equals("ICON0.PNG", true) || name.equals("PIC0.PNG", true)
             }
-            if (icon != null && icon.size in 1..(4L * 1024L * 1024L)) {
-                imageBytes = DumpForgeInspector.readRange(this, u, "pkg", icon.path, 0L, icon.size.toInt())
+            if (icon != null && icon.size in 1..(8L * 1024L * 1024L)) {
+                imageBytes = if (isPs3Package) {
+                    DumpForgeInspector.readPs3Item(this, u, "pkg", icon.path)
+                } else {
+                    DumpForgeInspector.readRange(this, u, "pkg", icon.path, 0L, icon.size.toInt())
+                }
             }
         }
 
         // Compatibilité avec les chemins racine courants des PKG PS3.
         if (imageBytes == null) {
             for (candidate in listOf("ICON0.PNG", "icon0.png", "PS3_GAME/ICON0.PNG", "USRDIR/ICON0.PNG")) {
-                imageBytes = DumpForgeInspector.readRange(this, u, "pkg", candidate, 0L, 4 * 1024 * 1024)
+                imageBytes = if (isPs3Package) {
+                    DumpForgeInspector.readPs3Item(this, u, "pkg", candidate)
+                } else {
+                    DumpForgeInspector.readRange(this, u, "pkg", candidate, 0L, 4 * 1024 * 1024)
+                }
                 if (imageBytes != null) break
             }
         }

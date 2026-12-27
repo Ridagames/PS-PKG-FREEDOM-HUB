@@ -2382,7 +2382,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 val name = it.path.substringAfterLast('/').substringAfterLast('\\')
                 name.equals("ICON0.PNG", true) || name.equals("PIC0.PNG", true)
             }
-            if (icon != null && icon.size in 1..(8L * 1024L * 1024L)) {
+            if (icon != null && icon.size in 1..(4L * 1024L * 1024L)) {
                 imageBytes = DumpForgeInspector.readRange(this, u, "pkg", icon.path, 0L, icon.size.toInt())
             }
         }
@@ -2390,7 +2390,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         // Compatibilité avec les chemins racine courants des PKG PS3.
         if (imageBytes == null) {
             for (candidate in listOf("ICON0.PNG", "icon0.png", "PS3_GAME/ICON0.PNG", "USRDIR/ICON0.PNG")) {
-                imageBytes = DumpForgeInspector.readRange(this, u, "pkg", candidate, 0L, 8 * 1024 * 1024)
+                imageBytes = DumpForgeInspector.readRange(this, u, "pkg", candidate, 0L, 4 * 1024 * 1024)
                 if (imageBytes != null) break
             }
         }

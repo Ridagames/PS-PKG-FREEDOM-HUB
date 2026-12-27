@@ -31,6 +31,29 @@ class EditorFormatSupportTest {
     }
 
     @Test
+    fun officialRetailPackagesAreNeverWritable() {
+        assertTrue(EditorFormatSupport.isOfficialPs4Package(Int.MIN_VALUE))
+        assertFalse(EditorFormatSupport.isOfficialPs4Package(0))
+        assertTrue(EditorFormatSupport.isOfficialPs5Fih(0x80))
+        assertFalse(EditorFormatSupport.isOfficialPs5Fih(0x00))
+    }
+
+    @Test
+    fun ffpkgAndFfpfsExposeTheirImplementedOperations() {
+        val ufs2 = EditorFormatSupport.forExtension("ffpkg").associateBy { it.operation }
+        assertTrue(ufs2.getValue(EditorFormatSupport.Operation.INSPECT).enabled)
+        assertTrue(ufs2.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
+        assertTrue(ufs2.getValue(EditorFormatSupport.Operation.DELETE).enabled)
+        assertFalse(ufs2.getValue(EditorFormatSupport.Operation.ADD).enabled)
+
+        val pfs = EditorFormatSupport.forExtension("ffpfs").associateBy { it.operation }
+        assertTrue(pfs.getValue(EditorFormatSupport.Operation.INSPECT).enabled)
+        assertTrue(pfs.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
+        assertTrue(pfs.getValue(EditorFormatSupport.Operation.DELETE).enabled)
+        assertFalse(pfs.getValue(EditorFormatSupport.Operation.ADD).enabled)
+    }
+
+    @Test
     fun unknownFormatsAreRejected() {
         val capabilities = EditorFormatSupport.forExtension("unknown")
         assertTrue(capabilities.isNotEmpty())

@@ -1769,7 +1769,8 @@ open class PkgInspectorHost : ConverterActivity() {
                 val sourceFiles=result.files.size
                 val duplicateCount=(sourceFiles-indexedFiles).coerceAtLeast(0)
                 treeStatus.text=if(result.platform=="PS3") {
-                    "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  EXTRACTION DISPONIBLE  •  MODIFICATION DÉSACTIVÉE"
+                    if(sourceFiles>0) "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  APERÇU / EXTRACTION  •  MODIFICATION DÉSACTIVÉE"
+                    else "INDEX PS3 INDISPONIBLE  •  MÉTADONNÉES UNIQUEMENT  •  EXTRACTION INDISPONIBLE"
                 } else if(isEncryptedPkgTree()) {
                     "INDEX PFS INTERNE  •  "+sourceFiles+" FICHIERS  •  APERÇU / EXTRACTION  •  MODIFICATION INTERNE NON DISPONIBLE"
                 } else {

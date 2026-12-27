@@ -198,13 +198,15 @@ fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Re
     let size = reader.len();
     let pkg = ps5upload_pkg::ps3::parse_ps3(&mut reader, size)
         .map_err(|e| format!("Analyse du PKG PS3 impossible : {e}"))?;
-    let files = ps5upload_pkg::ps3::list_ps3_items(&mut reader, size)
-        .map_err(|e| format!("Index des fichiers PS3 impossible : {e}"))?;
-    let file_rows: Vec<serde_json::Value> = files.iter().map(|item| json!({
-        "path": item.path,
-        "size": item.size,
-        "offset": item.offset
-    })).collect();
+    let (file_rows, index_warning): (Vec<serde_json::Value>, Option<String>) =
+        match ps5upload_pkg::ps3::list_ps3_items(&mut reader, size) {
+            Ok(files) => (files.iter().map(|item| json!({
+                "path": item.path,
+                "size": item.size,
+                "offset": item.offset
+            })).collect(), None),
+            Err(error) => (Vec::new(), Some(format!("Index des fichiers PS3 indisponible : {error}"))),
+        };
     let value = json!({
         "kind": "PS3 NPDRM",
         "title": pkg.title,
@@ -227,9 +229,15 @@ fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Re
             format!("Catégorie PS3 : {}", if pkg.category.is_empty() { "inconnue" } else { &pkg.category }),
             if pkg.retail { "Package retail chiffré".to_string() } else { "Package debug / non-retail".to_string() },
             if pkg.complete { "Taille déclarée cohérente".to_string() } else { "Package incomplet selon la taille déclarée".to_string() },
-            "Métadonnées extraites de PARAM.SFO et de l'en-tête PS3".to_string()
+            "Métadonnées extraites de PARAM.SFO et de l'en-tête PS3".to_string(),
+            format!("Index PS3 : {} fichier(s) détecté(s)", file_rows.len())
         ],
-        "findings": if pkg.kind_confident { Vec::<String>::new() } else { vec![format!("Classification incertaine : {}", pkg.kind_reason)] }
+        "findings": {
+            let mut findings = Vec::<String>::new();
+            if !pkg.kind_confident { findings.push(format!("Classification incertaine : {}", pkg.kind_reason)); }
+            if let Some(warning) = index_warning { findings.push(warning); }
+            findings
+        }
     });
     serde_json::to_string(&value).map_err(|e| format!("Sérialisation PS3 impossible : {e}"))
 }

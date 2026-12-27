@@ -2609,8 +2609,11 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun showFileActions(entry:TreeEntry) {
         if(inspection?.platform=="PS3") {
-            showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),listOf("📤  EXTRAIRE")) { choice ->
-                if(choice==0) requestSingleFileExport(entry)
+            showStyledChoices(entry.path.substringAfterLast('/')+" • "+humanSize(entry.size),listOf("👁  APERÇU","📤  EXTRAIRE")) { choice ->
+                when(choice) {
+                    0 -> previewFile(entry.rawPath,entry.size)
+                    1 -> requestSingleFileExport(entry)
+                }
             }
             return
         }
@@ -2780,9 +2783,13 @@ open class PkgInspectorHost : ConverterActivity() {
         showStyledText("Informations du fichier",details,true)
     }
 
+    private fun readInspectorRange(source:Uri,extension:String,internalPath:String,offset:Long,length:Int):ByteArray? {
+        return if(inspection?.platform=="PS3") DumpForgeInspector.readPs3ItemRange(this,source,extension,internalPath,offset,length)
+        else DumpForgeInspector.readRange(this,source,extension,internalPath,offset,length)
+    }
+
     private fun readTreeFileRange(source:Uri,extension:String,entry:TreeEntry,offset:Long,length:Int):ByteArray? {
-        return if(inspection?.platform=="PS3") DumpForgeInspector.readPs3ItemRange(this,source,extension,entry.rawPath,offset,length)
-        else DumpForgeInspector.readRange(this,source,extension,entry.rawPath,offset,length)
+        return readInspectorRange(source,extension,entry.rawPath,offset,length)
     }
 
     private fun requestSingleFileExport(entry:TreeEntry) {
@@ -3012,7 +3019,7 @@ open class PkgInspectorHost : ConverterActivity() {
 
 
     private fun readTrpTrophies(file:DumpForgeFile,uri:Uri,sourceExtension:String,sourceFiles:List<DumpForgeFile>):Pair<String,List<TrophyEntry>>? {
-        fun read(path:String,offset:Long,length:Int)=DumpForgeInspector.readRange(this,uri,sourceExtension,path,offset,length)
+        fun read(path:String,offset:Long,length:Int)=readInspectorRange(uri,sourceExtension,path,offset,length)
         fun be32(b:ByteArray,p:Int):Long {
             if(p<0 || p+4>b.size) return -1L
             return ((b[p].toLong() and 255) shl 24) or ((b[p+1].toLong() and 255) shl 16) or ((b[p+2].toLong() and 255) shl 8) or (b[p+3].toLong() and 255)

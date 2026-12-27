@@ -14,10 +14,14 @@ import java.nio.ByteOrder
  * retrait de fichiers réguliers par compactage du répertoire, sans récupération de blocs.
  * Les niveaux indirects multiples, images signées/chiffrées et compression sont refusés.
  */
-internal class PfsInPlaceEditor(context: Context, sourceUri: Uri) {
+internal class PfsInPlaceEditor(
+    context: Context,
+    sourceUri: Uri,
+    onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
+) {
     private val app = context.applicationContext
     private val sourceUri = sourceUri
-    private val source = SafWritableSourceAdapter(app, sourceUri)
+    private val source = SafWritableSourceAdapter(app, sourceUri, onProgress)
 
     data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int, val filesystemReadOnly: Boolean, val fileReadOnly: Boolean)
 

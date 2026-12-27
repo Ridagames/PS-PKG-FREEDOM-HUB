@@ -754,9 +754,9 @@ open class PkgInspectorHost : ConverterActivity() {
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,false,"Réécriture interne PS3 non implémentée.")
         ) else if(isPkgContainer && !fakePkgWritable) listOf(
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"Lecture seule : package retail officiel, format inconnu ou classification non vérifiable."),
-            EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Seuls les FPKG fake vérifiés peuvent être modifiés."),
-            EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,false,"Seuls les FPKG fake vérifiés peuvent être modifiés."),
-            EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,false,"Seuls les FPKG fake vérifiés peuvent être modifiés.")
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Seuls les PKG fake (.pkg) vérifiés peuvent être modifiés."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,false,"Seuls les PKG fake (.pkg) vérifiés peuvent être modifiés."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,false,"Seuls les PKG fake (.pkg) vérifiés peuvent être modifiés.")
         ) else EditorFormatSupport.forExtension(ext)
         val caps=capabilities.joinToString("\n") { c ->
             val label=when(c.operation) { EditorFormatSupport.Operation.INSPECT->"LECTURE"; EditorFormatSupport.Operation.ADD->"AJOUT"; EditorFormatSupport.Operation.DELETE->"SUPPRESSION"; EditorFormatSupport.Operation.REPLACE->"REMPLACEMENT" }
@@ -2731,7 +2731,7 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         val source=selectedUri ?: return
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
-            "pkg","fpkg" -> "pkg"
+            "pkg" -> "pkg"
             "ffpkg" -> "ffpkg"
             "exfat" -> "exfat"
             "ffpfs" -> "ffpfs"

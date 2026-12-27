@@ -17,13 +17,11 @@ import java.nio.ByteOrder
 internal class PfsInPlaceEditor(
     context: Context,
     sourceUri: Uri,
-    onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> },
-    imageOffset: Long = 0L,
-    imageLength: Long? = null
+    onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
 ) {
     private val app = context.applicationContext
     private val sourceUri = sourceUri
-    private val source = SafWritableSourceAdapter(app, sourceUri, onProgress, imageOffset, imageLength)
+    private val source = SafWritableSourceAdapter(app, sourceUri, onProgress)
 
     data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int, val filesystemReadOnly: Boolean, val fileReadOnly: Boolean)
 

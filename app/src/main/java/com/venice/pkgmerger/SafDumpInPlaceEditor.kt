@@ -31,15 +31,14 @@ internal class SafDumpInPlaceEditor(context: Context, treeUri: Uri) {
         // Il peut donc être supprimé ou remplacé sans rendre les autres opérations impossibles.
         val ps5Param = findUniqueChild(sceSys, "param.json")
         val ps4Param = findUniqueChild(sceSys, "param.sfo")
-        if (ps4Param?.isFile == true) {
-            validateParamSfo(ps4Param.uri)
+        if (ps4Param?.isFile == true && runCatching { validateParamSfo(ps4Param.uri) }.isSuccess) {
             return Platform.PS4
         }
-        if (ps5Param?.isFile == true) {
-            val jsonBytes = readUriBounded(ps5Param.uri, 1024 * 1024)
-            val json = try { org.json.JSONObject(String(jsonBytes, Charsets.UTF_8)) }
-                catch (_: Exception) { throw IOException("Dump PS5 refusé : param.json invalide") }
-            if (json.length() == 0) throw IOException("Dump PS5 refusé : param.json vide")
+        if (ps5Param?.isFile == true && runCatching {
+                val jsonBytes = readUriBounded(ps5Param.uri, 1024 * 1024)
+                val json = org.json.JSONObject(String(jsonBytes, Charsets.UTF_8))
+                if (json.length() == 0) throw IOException("param.json vide")
+            }.isSuccess) {
             return Platform.PS5
         }
         // Les métadonnées d'identification peuvent avoir été supprimées volontairement.

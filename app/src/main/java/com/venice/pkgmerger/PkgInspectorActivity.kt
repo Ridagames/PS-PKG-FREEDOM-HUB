@@ -759,7 +759,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 "SUPPRIMER UNE ENTRÉE PKG" -> promptDirectPath("CHEMIN INTERNE PKG À SUPPRIMER") { path ->
                     showStyledChoices("PKG : SUPPRESSION DÉFINITIVE\nLa signature sera invalidée et le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION PKG") {
-                            val result=PkgInPlaceEditor(this,source).deleteEntryByName(path,true)
+                            val result=PkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteEntryByName(path,true)
                             "Entrée "+path+" retirée de la table du PKG d'origine. Nouvelle table : "+result.newEntryCount+" entrées. Les octets de données restent dans le conteneur ; signature et empreintes invalidées."
                         }
                     }
@@ -768,7 +768,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 "SUPPRIMER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG À SUPPRIMER") { path ->
                     showStyledChoices("FFPKG : SUPPRESSION DÉFINITIVE\nLe système de fichiers peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION UFS2") {
-                            val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(path)
+                            val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(path)
                             "Entrée "+path+" retirée du répertoire UFS2. Inode "+result.targetInode+" ; compteur de liens décrémenté. L'inode et ses blocs ne sont pas libérés."
                         }
                     }
@@ -777,7 +777,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 "SUPPRIMER UN FICHIER exFAT" -> promptDirectPath("CHEMIN INTERNE exFAT À SUPPRIMER") { path ->
                     showStyledChoices("exFAT : SUPPRESSION DÉFINITIVE\nLe volume peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION exFAT") {
-                            val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(path)
+                            val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength) { done,total,stage -> report(done,total,stage) }.deletePath(path)
                             val reclamationMessage = when (result.clustersReclaimed) {
                                 true -> "Clusters de données et entrées FAT/bitmap libérés dans la même transaction."
                                 false -> "Aucun cluster de données n'était alloué."
@@ -790,7 +790,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 "SUPPRIMER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS À SUPPRIMER") { path ->
                     showStyledChoices("PFS : SUPPRESSION DÉFINITIVE • INODE/BLOCS CONSERVÉS • CRC NON MIS À JOUR\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION PFS") {
-                            val result=PfsInPlaceEditor(this,source).deleteFileByPath(path)
+                            val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(path)
                             "Entrée "+path+" retirée du répertoire PFS. "+result.directoryRecordBytes+" octets de record compactés ; lien inode restant : "+result.linkCountAfter+". L'inode et ses blocs de données ne sont pas récupérés ; CRC et manifestes externes non recalculés."
                         }
                     }
@@ -894,7 +894,7 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private inner class InspectorOperationProgress(
         private val title:String,
-        private val totalBytes:Long,
+        @Volatile private var totalBytes:Long,
         private val dialog:Dialog,
         private val bar:ProgressBar,
         private val stageLabel:TextView,
@@ -907,7 +907,7 @@ open class PkgInspectorHost : ConverterActivity() {
         private var lastUpdate=0L
         @Volatile private var finished=false
 
-        fun update(doneBytes:Long,stage:String) {
+        fun update(doneBytes:Long,stage:String,reportedTotal:Long?=null) {\n            reportedTotal?.takeIf { it>0L }?.let { totalBytes=it }
             val now=SystemClock.elapsedRealtime()
             val done=doneBytes.coerceAtLeast(0L).coerceAtMost(totalBytes)
             val elapsed=(now-startedAt).coerceAtLeast(1L)
@@ -1067,21 +1067,18 @@ open class PkgInspectorHost : ConverterActivity() {
         return InspectorOperationProgress(title,totalBytes.coerceAtLeast(1L),dialog,bar,stage,amount,speed.second,eta.second,percent)
     }
 
-    private fun runDirectEditorTask(title:String,operation:()->String) {
-        val loading=ProgressDialog(this).apply {
-            setTitle(title)
-            setMessage("Opération en cours… Le traitement continue en arrière-plan.")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
-            isIndeterminate=true
-            setCancelable(false)
-            show()
-        }
-        ConverterForegroundService.startOperation(this,title,"Opération en cours…")
-        ConverterForegroundService.updateOperation(this,title,"Traitement du système de fichiers",-1,"Opération active en arrière-plan")
+    private fun runDirectEditorTask(title:String,operation:(report:(Long,Long,String)->Unit)->String) {
+        val progress=beginInspectorProgress(title,1L)
+        ConverterForegroundService.updateOperation(this,title,"Préparation du système de fichiers",-1,"Mesure du transfert en cours")
         worker.execute {
-            val result=try { "OK\\n"+operation() } catch(error:Exception) { "ÉCHEC\\n"+(error.message ?: error.javaClass.simpleName) }
-            ConverterForegroundService.finishOperation(this)
-            runOnUiThread { if(!isFinishing && !isDestroyed) { loading.dismiss(); showStyledText(title,result,false) } }
+            val result=try {
+                "OK\\n"+operation { done,total,stage -> progress.update(done,stage,total) }
+            } catch(error:Exception) {
+                "ÉCHEC\\n"+(error.message ?: error.javaClass.simpleName)
+            }
+            val success=result.startsWith("OK\\n")
+            progress.finish(success,result.substringAfter('\\n').take(180))
+            runOnUiThread { if(!isFinishing && !isDestroyed) showStyledText(title,result,false) }
         }
     }
 
@@ -1553,36 +1550,36 @@ open class PkgInspectorHost : ConverterActivity() {
             val source=selectedUri ?: return
             if(mode=="pkg_add") showStyledChoices("AJOUT PKG DIRECT — ESPACE PRÉALLOUÉ NUL OBLIGATOIRE — SOURCE NON REDIMENSIONNÉE — SIGNATURE INVALIDÉE",listOf("ANNULER","CONFIRMER L'AJOUT EXPERT")) { selected ->
                 if(selected==1) runDirectEditorTask("AJOUT PKG") {
-                    val result=PkgInPlaceEditor(this,source).addEntry(path,replacement,true)
+                    val result=PkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addEntry(path,replacement,true)
                     "Entrée "+path+" ajoutée directement au PKG source. ID "+result.entryId+" ; "+result.length+" octets ; "+result.newEntryCount+" entrées. Aucun fichier PKG secondaire créé ; signature et empreintes invalidées."
                 }
             }
             else if(mode=="pkg") showStyledChoices("REMPLACEMENT PKG DÉFINITIF • SIGNATURE INVALIDÉE\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT PKG") {
-                    val result=PkgInPlaceEditor(this,source).replaceEntryByName(path,replacement,true)
+                    val result=PkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceEntryByName(path,replacement,true)
                     "Entrée "+path+" modifiée directement dans le PKG d'origine (taille identique, réduite ou agrandie uniquement dans un espace adjacent vérifié nul). Signature et empreintes invalidées, non recalculées. "+result.length+" octets."
                 }
             } else if(mode=="ffpkg") showStyledChoices("REMPLACEMENT FFPKG DÉFINITIF\nLe système de fichiers ou le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPKG") {
-                    val result=FfpkgInPlaceEditor(this,source).replaceFileByPath(path,replacement)
+                    val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceFileByPath(path,replacement)
                     "Fichier "+path+" modifié directement dans la source. Inode "+result.inodeNumber+" ; "+result.segmentCount+" segments. Les éventuels hashes ou manifestes externes ne sont pas recalculés."
                 }
             }
             else if(mode=="exfat_add") showStyledChoices("AJOUT exFAT : ALLOCATION CONTIGUË NoFatChain — VOLUME MODIFIÉ SUR PLACE",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
                 if(selected==1) runDirectEditorTask("AJOUT exFAT") {
-                    val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).addPath(path,replacement)
+                    val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength) { done,total,stage -> report(done,total,stage) }.addPath(path,replacement)
                     "Fichier "+path+" ajouté directement dans le volume exFAT. "+result.bytes+" octets ; "+result.clusters+" clusters alloués. Bitmap, checksum de répertoire et PercentInUse actualisés."
                 }
             }
             else if(mode=="exfat") showStyledChoices("REMPLACEMENT exFAT DÉFINITIF\nLe volume ou les données peuvent être corrompus. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT exFAT") {
-                    val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).replacePath(path,replacement)
+                    val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength) { done,total,stage -> report(done,total,stage) }.replacePath(path,replacement)
                     "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
                 }
             }
             else if(mode=="ffpfs") showStyledChoices("REMPLACEMENT PFS DÉFINITIF • CRC / MANIFESTES NON MIS À JOUR\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPFS") {
-                    val result=PfsInPlaceEditor(this,source).replaceFileByPath(path,replacement)
+                    val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceFileByPath(path,replacement)
                     "Fichier "+path+" remplacé directement dans l'image PFS. Inode "+result.inodeNumber+" ; "+result.length+" octets ; "+result.segmentCount+" segments. Indicateur read-only de l'image : "+result.filesystemReadOnly+" ; inode marqué read-only : "+result.fileReadOnly+". L'écriture experte reste autorisée ; les CRC et manifestes externes ne sont pas recalculés."
                 }
             }
@@ -2639,19 +2636,19 @@ open class PkgInspectorHost : ConverterActivity() {
             if(choice==1) runDirectEditorTask("SUPPRESSION") {
                 when(mode) {
                     "pkg" -> {
-                        val result=PkgInPlaceEditor(this,source).deleteEntryByName(entry.rawPath,true,entry.size)
+                        val result=PkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteEntryByName(entry.rawPath,true,entry.size)
                         "Entrée "+entry.rawPath+" retirée de la table du PKG. "+result.newEntryCount+" entrées restantes."
                     }
                     "ffpkg" -> {
-                        val result=FfpkgInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
+                        val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(entry.rawPath)
                         "Entrée "+entry.rawPath+" retirée du répertoire UFS2. Inode "+result.targetInode+"."
                     }
                     "exfat" -> {
-                        val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength).deletePath(entry.rawPath)
+                        val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength) { done,total,stage -> report(done,total,stage) }.deletePath(entry.rawPath)
                         "Fichier supprimé : "+entry.rawPath+" ; clusters libérés : "+result.clustersReclaimed+"."
                     }
                     "ffpfs" -> {
-                        val result=PfsInPlaceEditor(this,source).deleteFileByPath(entry.rawPath)
+                        val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(entry.rawPath)
                         "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+"."
                     }
                     else -> throw IOException("Format non pris en charge")

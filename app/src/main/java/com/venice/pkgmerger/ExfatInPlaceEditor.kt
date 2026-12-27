@@ -12,10 +12,14 @@ import java.nio.ByteOrder
  * Remplacement exFAT direct, sans reconstruction de l'image.
  * La table de répertoire doit fournir l'entry-set exact du fichier sélectionné.
  */
-internal class ExfatInPlaceEditor(context: Context, sourceUri: Uri) {
+internal class ExfatInPlaceEditor(
+    context: Context,
+    sourceUri: Uri,
+    onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
+) {
     private val app = context.applicationContext
     private val sourceUri = sourceUri
-    private val source = SafWritableSourceAdapter(app, sourceUri)
+    private val source = SafWritableSourceAdapter(app, sourceUri, onProgress)
 
     data class ReplaceResult(val length: Int, val segmentCount: Int)
 

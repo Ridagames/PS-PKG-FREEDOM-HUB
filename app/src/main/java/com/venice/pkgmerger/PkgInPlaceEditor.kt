@@ -123,7 +123,7 @@ internal class PkgInPlaceEditor(
                 matchingEntryId = id
             }
         }
-        val entryId = matchingEntryId ?: throw IOException("Entrée PKG introuvable : $internalPath")
+        val entryId = matchingEntryId ?: throw IOException("Chemin « $internalPath » absent de la table CNT externe ; le PFS interne du PKG n’est pas modifié par cet éditeur.")
         return replaceExistingEntry(entryId, replacementUri, allowIntegrityInvalidation, layout)
     }
 
@@ -391,8 +391,8 @@ internal class PkgInPlaceEditor(
         // Ne jamais supprimer une entrée externe sur la seule base de sa taille :
         // le fichier sélectionné peut appartenir au PFS interne du jeu.
         val entryId=matchingEntryId ?: throw IOException(
-            if(!namesValid) "Table des noms absente/invalide et correspondance physique introuvable pour « $normalizedPath »."
-            else "Entrée PKG introuvable : $normalizedPath"
+            if(!namesValid) "Table des noms CNT absente/invalide ; aucune entrée externe exacte n'a pu être identifiée pour « $normalizedPath »."
+            else "Chemin « $normalizedPath » absent de la table CNT externe. Il peut appartenir au PFS interne chiffré ; aucune entrée de même taille ne sera choisie."
         )
         val plan=NativeEngine.planPkgDelete(header,table,size,entryId)
         if(!plan.startsWith("OK:")) throw IOException(plan.removePrefix("ERROR: ").ifBlank { plan })

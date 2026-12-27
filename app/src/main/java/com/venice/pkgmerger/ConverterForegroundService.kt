@@ -68,11 +68,15 @@ class ConverterForegroundService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val content = if (details.isBlank()) stage else "$stage • $details"
         return builder
             .setContentTitle(title)
-            .setContentText(if (details.isBlank()) stage else "$stage • $details")
+            .setContentText(content)
+            .setStyle(Notification.BigTextStyle().bigText(content))
             .setSmallIcon(R.drawable.ic_app_logo)
             .setProgress(100, percent.coerceIn(0, 100), percent < 0)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
     }
@@ -81,7 +85,7 @@ class ConverterForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Conversion PKG",
+                "Opérations et transferts",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Progression des opérations de fichiers et conversions"

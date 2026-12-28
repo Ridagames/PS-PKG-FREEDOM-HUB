@@ -244,8 +244,15 @@ internal class ExfatPathEditor(
      * n'est déplacé et aucune image temporaire n'est créée.
      */
     fun addPath(internalPath:String,replacementUri:Uri):AddResult {
-        if(partitionOffset<0L) throw IOException("Offset de partition exFAT invalide")
         if(replacementUri==sourceUri) throw IOException("La source exFAT ne peut pas être son propre fichier à ajouter")
+        return addEntry(internalPath,readAddSource(replacementUri),false)
+    }
+
+    /** Crée un dossier exFAT vide dans un répertoire existant avec un cluster initial alloué. */
+    fun createDirectory(internalPath:String):AddResult = addEntry(internalPath,ByteArray(0),true)
+
+    private fun addEntry(internalPath:String,replacement:ByteArray,isDirectory:Boolean):AddResult {
+        if(partitionOffset<0L) throw IOException("Offset de partition exFAT invalide")
         val normalized=internalPath.replace('\\','/')
         val parts=normalized.split('/')
         if(normalized.isBlank() || normalized.startsWith('/') ||
@@ -261,7 +268,6 @@ internal class ExfatPathEditor(
         }
         val nameUnits=name.toCharArray()
         if(nameUnits.isEmpty() || nameUnits.size>255) throw IOException("Nom exFAT trop long (255 unités UTF-16 maximum)")
-        val replacement=readAddSource(replacementUri)
         val boot=source.readSourceRange(partitionOffset,512)
         if(boot.size<512 || !boot.copyOfRange(3,11).contentEquals("EXFAT   ".toByteArray()) ||
             boot[510]!=0x55.toByte() || boot[511]!=0xAA.toByte()) {
@@ -376,8 +382,9 @@ internal class ExfatPathEditor(
         if(directoryFirst!=rootCluster && parentClusters.any { it in systemClusters }) {
             throw IOException("Le répertoire parent chevauche les métadonnées système exFAT")
         }
-        val neededClusters=try { Math.addExact(replacement.size.toLong(),clusterSize-1L)/clusterSize }
-            catch(_:ArithmeticException) { throw IOException("Nombre de clusters nécessaires débordant") }
+        val neededClusters=if(isDirectory) 1L else try {
+            Math.addExact(replacement.size.toLong(),clusterSize-1L)/clusterSize
+        } catch(_:ArithmeticException) { throw IOException("Nombre de clusters nécessaires débordant") }
         if(neededClusters<=0L || neededClusters>clusterCount || neededClusters>MAX_ADD_CLUSTERS) {
             throw IOException("Nombre de clusters requis non pris en charge")
         }
@@ -445,16 +452,16 @@ internal class ExfatPathEditor(
         val entrySet=ByteArray(entrySetLength)
         entrySet[0]=0x85.toByte()
         entrySet[1]=secondaryCount.toByte()
-        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(4,0x20.toShort())
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(4,(if(isDirectory) 0x10 else 0x20).toShort())
         val streamAt=ENTRY_SIZE
         entrySet[streamAt]=0xC0.toByte()
         entrySet[streamAt+1]=0x03
         entrySet[streamAt+3]=nameUnits.size.toByte()
         val nameHash=exfatNameHash(nameUnits,upcase)
         ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(streamAt+4,nameHash.toShort())
-        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putLong(streamAt+8,replacement.size.toLong())
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putLong(streamAt+8,if(isDirectory) allocatedBytes else replacement.size.toLong())
         ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putInt(streamAt+20,firstCluster.toInt())
-        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putLong(streamAt+24,replacement.size.toLong())
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putLong(streamAt+24,if(isDirectory) allocatedBytes else replacement.size.toLong())
         for(index in 0 until filenameEntries) {
             val at=(2+index)*ENTRY_SIZE
             entrySet[at]=0xC1.toByte()
@@ -547,7 +554,7 @@ internal class ExfatPathEditor(
         catch(failure:Exception) {
             throw IOException("Fichier ajouté, mais le volume exFAT reste marqué comme modifié ; une vérification est nécessaire.",failure)
         }
-        return AddResult(internalPath,replacement.size,allocatedClusters.size)
+        return AddResult(internalPath,if(isDirectory) 0 else replacement.size,allocatedClusters.size)
     }
 
     private fun readAddSource(uri:Uri):ByteArray {

@@ -2666,15 +2666,12 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-        val actions=when(extension) {
-            "ffpkg","exfat","ffpfs" -> listOf("✏  REMPLACER","🗑  SUPPRIMER")
-            else -> listOf("🗑  SUPPRIMER")
-        }
-        showStyledChoices(label,actions) { choice ->
-            when {
-                actions.size>1 && choice==0 -> replaceSelectedTreeFile(entry)
-                choice==actions.lastIndex -> deleteSelectedTreeFile(entry)
-            }
+        // Un appui sur un fichier ne propose que la suppression.
+        // Le remplacement reste disponible via l'outil d'édition dédié ;
+        // les actions d'ajout restent attachées aux dossiers dans l'arborescence.
+        val actions=listOf("🗑  SUPPRIMER")
+        showStyledChoices(label,actions) {
+            deleteSelectedTreeFile(entry)
         }
     }
 

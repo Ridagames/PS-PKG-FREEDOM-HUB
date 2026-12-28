@@ -22,9 +22,9 @@ internal object EditorFormatSupport {
         return when (extension.lowercase().removePrefix(".")) {
             "pkg" -> listOf(
                 Capability(Operation.INSPECT, true, "PKG fake PS4/PS5 : lecture, arborescence et extraction."),
-                Capability(Operation.REPLACE, false, "Édition interne prévue par reconstruction vers un nouveau fichier PKG ; le moteur de reconstruction depuis les modifications de l'Inspector n'est pas encore raccordé."),
-                Capability(Operation.ADD, false, "Ajout interne prévu par reconstruction vers un nouveau fichier PKG ; aucun ajout CNT direct dans le PKG d'origine."),
-                Capability(Operation.DELETE, false, "Suppression interne prévue par reconstruction vers un nouveau fichier PKG ; aucune modification directe du PKG d'origine. Les PKG retail restent exclus.")
+                Capability(Operation.REPLACE, false, "PKG fake PS4/PS5 : la modification doit passer par une reconstruction complète vers un nouveau fichier ; moteur Inspector à raccorder."),
+                Capability(Operation.ADD, false, "PKG fake PS4/PS5 : ajout par reconstruction vers un nouveau fichier ; aucune écriture directe de la table CNT."),
+                Capability(Operation.DELETE, false, "PKG fake PS4/PS5 : suppression par reconstruction vers un nouveau fichier ; aucun octet du PKG original n'est modifié. PKG retail exclus.")
             )
             "exfat" -> listOf(
                 Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque exFAT ; format de compatibilité pour les jeux nécessitant un comportement de stockage externe ; volume brut ou partition MBR/GPT détectée"),

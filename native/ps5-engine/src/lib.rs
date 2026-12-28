@@ -313,6 +313,8 @@ fn convert_file(
     target: String,
     inner: String,
     patch_base: String,
+    edits_json: String,
+    edit_rebuild: bool,
     env: &mut JNIEnv,
     callback: &JObject,
     adapter: &JObject,
@@ -330,6 +332,15 @@ fn convert_file(
     }
     if !patch_base.trim().is_empty() {
         request_json["patch_base"] = json!(patch_base);
+    }
+    if edit_rebuild {
+        let edits: serde_json::Value = serde_json::from_str(&edits_json)
+            .map_err(|error| format!("Liste des modifications invalide : {error}"))?;
+        if !edits.is_array() || edits.as_array().is_some_and(|items| items.is_empty()) {
+            return Err("Aucune modification à reconstruire".to_string());
+        }
+        request_json["edits"] = edits;
+        request_json["edit_rebuild"] = json!(true);
     }
     if !output.starts_with(&format!("flink://{SAF_KEY}/")) {
         return Err("Destination SAF invalide pour le moteur Android".to_string());
@@ -531,7 +542,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
         Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
     let result = catch_unwind(AssertUnwindSafe(|| {
-        convert_file(source, output, target, inner, patch_base, &mut env, &callback, &adapter)
+        convert_file(source, output, target, inner, patch_base, String::new(), false, &mut env, &callback, &adapter)
     }));
     let message = match result {
         Ok(Ok(report)) => format!("OK: {report}"),
@@ -541,6 +552,38 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
     into_java_string(&mut env, message)
 }
 
+
+/// Rebuilds a Fake PKG into a separate SAF output file; the selected original remains read-only.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_rebuildFakePkg(
+    mut env: JNIEnv, _object: JObject, source: JString, output: JString,
+    edits_json: JString, callback: JObject, adapter: JObject,
+) -> jstring {
+    let source: String = match env.get_string(&source) {
+        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+    };
+    let output: String = match env.get_string(&output) {
+        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+    };
+    let edits_json: String = match env.get_string(&edits_json) {
+        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
+    };
+    if source == output || !source.starts_with(&format!("flink://{SAF_KEY}/__source__/")) ||
+        !output.starts_with(&format!("flink://{SAF_KEY}/")) ||
+        output.contains("/__source__/") {
+        return into_java_string(&mut env, "ERROR: La reconstruction doit viser un nouveau fichier, différent de l'original.".to_string());
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        convert_file(source, output, "pkg".to_string(), String::new(), String::new(),
+            edits_json, true, &mut env, &callback, &adapter)
+    }));
+    let message = match result {
+        Ok(Ok(report)) => format!("OK: {report}"),
+        Ok(Err(error)) => format!("ERROR: {error}"),
+        Err(_) => "ERROR: Reconstruction du Fake PKG interrompue.".to_string(),
+    };
+    into_java_string(&mut env, message)
+}
 
 /// Writes an existing source range through the guarded SAF adapter.
 /// The adapter verifies the expected bytes and never changes the source length.

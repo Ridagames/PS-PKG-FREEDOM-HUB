@@ -76,6 +76,8 @@ open class PkgInspectorHost : ConverterActivity() {
     private lateinit var treeStatus: TextView
     private var inspection: DumpForgeInfo? = null
     private var selectedUri: Uri? = null
+    private var fakePkgClassificationUri:Uri?=null
+    private var fakePkgClassificationResult:Boolean=false
     private var selectedExtension: String = "pkg"
     private var selectedExfatPartitionOffset: Long = 0L
     private var selectedExfatPartitionLength: Long? = null
@@ -2680,7 +2682,9 @@ open class PkgInspectorHost : ConverterActivity() {
 
     /** Fail-closed package classification for the direct editor menu. */
     private fun isSelectedFakePackage(source:Uri,ext:String):Boolean {
-        return runCatching {
+        if(ext.lowercase(Locale.ROOT).removePrefix(".")!="pkg") return false
+        if(fakePkgClassificationUri==source) return fakePkgClassificationResult
+        val verified=runCatching {
             val header=DumpForgeInspector.readSourceRange(this,source,ext,0L,0x1000)
             if(header.size<0x1000) return@runCatching false
             val magic=header.copyOfRange(0,4).toString(Charsets.US_ASCII)
@@ -2704,6 +2708,9 @@ open class PkgInspectorHost : ConverterActivity() {
                 else -> false
             }
         }.getOrDefault(false)
+        fakePkgClassificationUri=source
+        fakePkgClassificationResult=verified
+        return verified
     }
 
     private fun isEncryptedPkgTree():Boolean {

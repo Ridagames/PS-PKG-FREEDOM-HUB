@@ -797,7 +797,7 @@ open class PkgInspectorHost : ConverterActivity() {
         options.add("CAPACITÉS ET LIMITES")
         showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
             when(options[choice]) {
-                "AJOUTER UN FICHIER DANS LE FAKE PKG" -> showAddFile("")
+                "AJOUTER UN FICHIER DANS LE FAKE PKG" -> showAddOptions("")
                 "CRÉER UN DOSSIER DANS LE FAKE PKG" -> promptDirectPath("CHEMIN DU NOUVEAU DOSSIER") { path ->
                     showStyledChoices("CRÉER LE DOSSIER « "+path+" » DANS UN NOUVEAU FAKE PKG ?",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
                         if(selected==1) beginFakePkgRebuild(

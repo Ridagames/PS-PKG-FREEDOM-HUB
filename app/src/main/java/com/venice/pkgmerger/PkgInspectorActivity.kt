@@ -774,6 +774,7 @@ open class PkgInspectorHost : ConverterActivity() {
         val options=mutableListOf<String>()
         if(fakePkgWritable) {
             options.add("AJOUTER UN FICHIER DANS LE FAKE PKG")
+            options.add("CRÉER UN DOSSIER DANS LE FAKE PKG")
             options.add("REMPLACER UN FICHIER DANS LE FAKE PKG")
             options.add("SUPPRIMER UN FICHIER DU FAKE PKG")
         }
@@ -795,6 +796,14 @@ open class PkgInspectorHost : ConverterActivity() {
         showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
             when(options[choice]) {
                 "AJOUTER UN FICHIER DANS LE FAKE PKG" -> showAddFile("")
+                "CRÉER UN DOSSIER DANS LE FAKE PKG" -> promptDirectPath("CHEMIN DU NOUVEAU DOSSIER") { path ->
+                    showStyledChoices("CRÉER LE DOSSIER « "+path+" » DANS UN NOUVEAU FAKE PKG ?",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
+                        if(selected==1) beginFakePkgRebuild(
+                            org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("path",path)).toString(),
+                            source
+                        )
+                    }
+                }
                 "REMPLACER UN FICHIER DANS LE FAKE PKG" -> promptDirectPath("CHEMIN INTERNE DU FICHIER À REMPLACER") { path -> pickDirectReplacement("pkg_rebuild_replace",path) }
                 "SUPPRIMER UN FICHIER DU FAKE PKG" -> promptDirectPath("CHEMIN INTERNE DU FICHIER À SUPPRIMER") { path ->
                     showStyledChoices("SUPPRESSION DU FAKE PKG : « "+path+" »\nUn nouveau package sera reconstruit ; l'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->

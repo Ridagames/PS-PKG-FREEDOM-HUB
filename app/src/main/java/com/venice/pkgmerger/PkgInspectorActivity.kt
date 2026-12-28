@@ -1575,6 +1575,22 @@ open class PkgInspectorHost : ConverterActivity() {
     @Deprecated("Compatibilité avec la structure actuelle du projet")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==fakePkgOutputTreePick) {
+            val edits=pendingFakePkgEditsJson
+            val outputName=pendingFakePkgOutputName
+            pendingFakePkgEditsJson=null
+            pendingFakePkgOutputName=null
+            if(resultCode!=RESULT_OK || edits==null || outputName==null) return
+            val treeUri=data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                rebuildFakePkgToTree(treeUri,edits,outputName)
+            } catch(error:Exception) {
+                showStyledText("RECONSTRUCTION FAKE PKG",error.message ?: "Dossier de sortie inaccessible.",false)
+            }
+            return
+        }
         if(requestCode==directEditorPick) {
             val mode=directEditorMode; val path=directEditorPath
             directEditorMode=null; directEditorPath=null

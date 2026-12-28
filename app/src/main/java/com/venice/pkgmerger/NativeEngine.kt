@@ -77,4 +77,13 @@ internal object NativeEngine {
         callback: NativeProgressCallback,
         adapter: SafOutputAdapter
     ): String
+
+    /** Reconstruit un Fake PKG vers un nouveau fichier ; le PKG source reste intact. */
+    external fun rebuildFakePkg(
+        sourcePath: String,
+        outputPath: String,
+        editsJson: String,
+        callback: NativeProgressCallback,
+        adapter: SafOutputAdapter
+    ): String
 }

@@ -553,16 +553,48 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
 }
 
 
-/// Disabled until the upstream rebuild path can target a distinct output without replacing req.source.
+/// Rebuilds a Fake PKG into a distinct SAF destination. The source is never used as output.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_rebuildFakePkg(
-    mut env: JNIEnv, _object: JObject, _source: JString, _output: JString,
-    _edits_json: JString, _callback: JObject, _adapter: JObject,
+    mut env: JNIEnv, _object: JObject, source: JString, output: JString,
+    edits_json: JString, callback: JObject, adapter: JObject,
 ) -> jstring {
-    into_java_string(
-        &mut env,
-        "ERROR: Reconstruction Fake PKG désactivée : le moteur actuel remplace la source au lieu d'écrire vers une destination séparée.".to_string(),
-    )
+    let source: String = match env.get_string(&source) {
+        Ok(value) => value.into(),
+        Err(error) => return into_java_string(&mut env, format!("ERROR: Source PKG illisible : {error}")),
+    };
+    let output: String = match env.get_string(&output) {
+        Ok(value) => value.into(),
+        Err(error) => return into_java_string(&mut env, format!("ERROR: Destination PKG illisible : {error}")),
+    };
+    let edits_json: String = match env.get_string(&edits_json) {
+        Ok(value) => value.into(),
+        Err(error) => return into_java_string(&mut env, format!("ERROR: Modifications illisibles : {error}")),
+    };
+    if source.trim().is_empty() || output.trim().is_empty() || source == output {
+        return into_java_string(&mut env,
+            "ERROR: La reconstruction exige une destination distincte du Fake PKG original.".to_string());
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        convert_file(
+            source,
+            output,
+            "pkg".to_string(),
+            String::new(),
+            String::new(),
+            edits_json,
+            true,
+            &mut env,
+            &callback,
+            &adapter,
+        )
+    }));
+    let message = match result {
+        Ok(Ok(report)) => format!("OK: {report}"),
+        Ok(Err(error)) => format!("ERROR: {error}"),
+        Err(_) => "ERROR: Le moteur de reconstruction Fake PKG s'est arrêté de façon inattendue.".to_string(),
+    };
+    into_java_string(&mut env, message)
 }
 
 /// Writes an existing source range through the guarded SAF adapter.

@@ -767,6 +767,11 @@ open class PkgInspectorHost : ConverterActivity() {
             label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit
         }
         val options=mutableListOf<String>()
+        if(fakePkgWritable) {
+            options.add("AJOUTER UN FICHIER DANS LE FAKE PKG")
+            options.add("REMPLACER UN FICHIER DANS LE FAKE PKG")
+            options.add("SUPPRIMER UN FICHIER DU FAKE PKG")
+        }
         if(ext=="ffpkg") {
             options.add("REMPLACER UN FICHIER UFS2")
             options.add("SUPPRIMER UN FICHIER UFS2")
@@ -784,6 +789,16 @@ open class PkgInspectorHost : ConverterActivity() {
         options.add("CAPACITÉS ET LIMITES")
         showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
             when(options[choice]) {
+                "AJOUTER UN FICHIER DANS LE FAKE PKG" -> showAddFile("")
+                "REMPLACER UN FICHIER DANS LE FAKE PKG" -> promptDirectPath("CHEMIN INTERNE DU FICHIER À REMPLACER") { path -> pickDirectReplacement("pkg_rebuild_replace",path) }
+                "SUPPRIMER UN FICHIER DU FAKE PKG" -> promptDirectPath("CHEMIN INTERNE DU FICHIER À SUPPRIMER") { path ->
+                    showStyledChoices("SUPPRESSION DU FAKE PKG : « "+path+" »\nUn nouveau package sera reconstruit ; l'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
+                        if(selected==1) beginFakePkgRebuild(
+                            org.json.JSONArray().put(org.json.JSONObject().put("op","delete").put("path",path)).toString(),
+                            source
+                        )
+                    }
+                }
                 "AJOUTER UN FICHIER exFAT" -> promptDirectPath("CHEMIN DE DESTINATION exFAT") { path -> pickDirectReplacement("exfat_add",path) }
                 "REMPLACER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG") { path -> pickDirectReplacement("ffpkg",path) }
                 "SUPPRIMER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG À SUPPRIMER") { path ->

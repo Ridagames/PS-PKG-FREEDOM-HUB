@@ -1641,18 +1641,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledChoices("REMPLACEMENT DANS LE FAKE PKG\nLe fichier sera remplacé dans un nouveau .pkg. L'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
                     if(selected==1) beginFakePkgRebuild(edits,source,replacement)
                 }
-            } else if(mode=="pkg_add") showStyledChoices("AJOUT PKG DIRECT — ESPACE PRÉALLOUÉ NUL OBLIGATOIRE — SOURCE NON REDIMENSIONNÉE — SIGNATURE INVALIDÉE",listOf("ANNULER","CONFIRMER L'AJOUT EXPERT")) { selected ->
-                if(selected==1) runDirectEditorTask("AJOUT PKG") { report ->
-                    val result=PkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addEntry(path,replacement,true)
-                    "Entrée "+path+" ajoutée directement au PKG source. ID "+result.entryId+" ; "+result.length+" octets ; "+result.newEntryCount+" entrées. Aucun fichier PKG secondaire créé ; signature et empreintes invalidées."
-                }
-            }
-            else if(mode=="pkg") showStyledChoices("REMPLACEMENT PKG DÉFINITIF • SIGNATURE INVALIDÉE\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
-                if(selected==1) runDirectEditorTask("REMPLACEMENT PKG") { report ->
-                    val result=PkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceEntryByName(path,replacement,true)
-                    "Entrée "+path+" modifiée directement dans le PKG d'origine (taille identique, réduite ou agrandie uniquement dans un espace adjacent vérifié nul). Signature et empreintes invalidées, non recalculées. "+result.length+" octets."
-                }
-            } else if(mode=="ffpkg") showStyledChoices("REMPLACEMENT FFPKG DÉFINITIF\nLe système de fichiers ou le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
+ else if(mode=="ffpkg") showStyledChoices("REMPLACEMENT FFPKG DÉFINITIF\nLe système de fichiers ou le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPKG") { report ->
                     val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceFileByPath(path,replacement)
                     "Fichier "+path+" modifié directement dans la source. Inode "+result.inodeNumber+" ; "+result.segmentCount+" segments. Les éventuels hashes ou manifestes externes ne sont pas recalculés."

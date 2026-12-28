@@ -763,11 +763,6 @@ open class PkgInspectorHost : ConverterActivity() {
             label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit
         }
         val options=mutableListOf<String>()
-        // Les PKG fake seront édités par reconstruction vers un nouveau fichier.
-        // Ne jamais proposer les anciennes écritures CNT directes sur le PKG source.
-        if(fakePkgWritable && !isPs5LihUpdate()) {
-            capabilities.firstOrNull { it.operation==EditorFormatSupport.Operation.INSPECT }?.let { }
-        }
         if(ext=="ffpkg") {
             options.add("REMPLACER UN FICHIER UFS2")
             options.add("SUPPRIMER UN FICHIER UFS2")

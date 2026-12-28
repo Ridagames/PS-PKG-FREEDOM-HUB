@@ -66,6 +66,16 @@ internal object NativeEngine {
 
     external fun parsePfsDirectory(bytes: ByteArray, inodeLimit: Long): String
 
+    /** Reconstruit un PKG fake modifié vers un nouveau fichier SAF, sans toucher à l'original. */
+    external fun editRebuild(
+        sourcePath: String,
+        outputPath: String,
+        sourceFormat: String,
+        editsJson: String,
+        callback: NativeProgressCallback,
+        adapter: SafOutputAdapter
+    ): String
+
     external fun cancel()
 
     external fun convert(

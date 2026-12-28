@@ -1650,7 +1650,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledChoices("REMPLACEMENT DANS LE FAKE PKG\nLe fichier sera remplacé dans un nouveau .pkg. L'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
                     if(selected==1) beginFakePkgRebuild(edits,source,replacement)
                 }
- else if(mode=="ffpkg") showStyledChoices("REMPLACEMENT FFPKG DÉFINITIF\nLe système de fichiers ou le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
+            } else if(mode=="ffpkg") showStyledChoices("REMPLACEMENT FFPKG DÉFINITIF\nLe système de fichiers ou le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPKG") { report ->
                     val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceFileByPath(path,replacement)
                     "Fichier "+path+" modifié directement dans la source. Inode "+result.inodeNumber+" ; "+result.segmentCount+" segments. Les éventuels hashes ou manifestes externes ne sont pas recalculés."

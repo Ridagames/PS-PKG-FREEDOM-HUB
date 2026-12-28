@@ -2958,6 +2958,12 @@ open class PkgInspectorHost : ConverterActivity() {
             showStyledText("AJOUTER UN FICHIER","Sélectionne d'abord un PKG ou un volume pris en charge.",false)
             return
         }
+        if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="pkg" &&
+            isSelectedFakePackage(source,"pkg")) {
+            showStyledText("FAKE PKG EN LECTURE SEULE",
+                "La reconstruction vers un fichier distinct n'est pas encore prise en charge par le moteur. Le package original est protégé ; aucune modification n'a été effectuée.",false)
+            return
+        }
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
             "pkg" -> null // Aucune reconstruction Fake PKG sûre vers un fichier distinct pour le moment.
             "exfat" -> "exfat_add"

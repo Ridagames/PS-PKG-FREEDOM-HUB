@@ -815,7 +815,7 @@ open class PkgInspectorHost : ConverterActivity() {
                         )
                     }
                 }
-                "AJOUTER UN FICHIER exFAT" -> promptDirectPath("CHEMIN DE DESTINATION exFAT") { path -> pickDirectReplacement("exfat_add",path) }
+                "AJOUTER UN FICHIER exFAT" -> showAddOptions("")
                 "REMPLACER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG") { path -> pickDirectReplacement("ffpkg",path) }
                 "SUPPRIMER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG À SUPPRIMER") { path ->
                     showStyledChoices("UFS2 : SUPPRESSION DÉFINITIVE\nLe système de fichiers peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->

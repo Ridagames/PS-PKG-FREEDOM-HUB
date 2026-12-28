@@ -2879,15 +2879,23 @@ open class PkgInspectorHost : ConverterActivity() {
         val source=selectedUri
         val isFakePkg=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="pkg" &&
             source!=null && isSelectedFakePackage(source,"pkg")
-        if(!isFakePkg) {
-            showAddFile(targetDirectory)
+        if(isFakePkg) {
+            showStyledChoices("AJOUTER DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
+                listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
+                if(choice==0) showAddFile(targetDirectory)
+                else createFakePkgDirectory(targetDirectory)
+            }
             return
         }
-        showStyledChoices("AJOUTER DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
-            listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
-            if(choice==0) showAddFile(targetDirectory)
-            else createFakePkgDirectory(targetDirectory)
+        if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="exfat") {
+            showStyledChoices("AJOUTER DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
+                listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
+                if(choice==0) showAddFile(targetDirectory)
+                else createExfatDirectory(targetDirectory)
+            }
+            return
         }
+        showAddFile(targetDirectory)
     }
 
     private fun createFakePkgDirectory(targetDirectory:String) {
@@ -2905,6 +2913,33 @@ open class PkgInspectorHost : ConverterActivity() {
                         org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("path",normalized)).toString(),
                         source
                     )
+                }
+            }
+        }
+    }
+
+    private fun createExfatDirectory(targetDirectory:String) {
+        val source=selectedUri ?: return
+        val partition=detectExfatPartition(source,selectedExtension)
+        if(partition==null) {
+            showStyledText("CRÉER UN DOSSIER exFAT","Aucun volume exFAT valide n'a été détecté.",false)
+            return
+        }
+        selectedExfatPartitionOffset=partition.first
+        selectedExfatPartitionLength=partition.second
+        val folder=targetDirectory.replace('\\','/').trim('/')
+        val initial=if(folder.isBlank()) "" else "$folder/"
+        val prompt=if(folder.isBlank()) "CHEMIN DU NOUVEAU DOSSIER exFAT" else "CHEMIN DU DOSSIER À CRÉER DANS $folder"
+        promptDirectPath(prompt,initial) { path ->
+            val normalized=path.replace('\\','/').trim('/')
+            if(normalized.isBlank() || normalized==folder) {
+                showStyledText("CRÉER UN DOSSIER exFAT","Indique le nom du dossier.",false)
+            } else {
+                showStyledChoices("CRÉER LE DOSSIER exFAT « "+normalized+" » SUR LE VOLUME SÉLECTIONNÉ ?",listOf("ANNULER","CONFIRMER LA CRÉATION")) { selected ->
+                    if(selected==1) runDirectEditorTask("CRÉATION DOSSIER exFAT") { report ->
+                        val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength) { done,total,stage -> report(done,total,stage) }.createDirectory(normalized)
+                        "Dossier "+normalized+" créé dans le volume exFAT. Un cluster initial a été alloué."
+                    }
                 }
             }
         }

@@ -126,6 +126,9 @@ open class PkgInspectorHost : ConverterActivity() {
     private val directEditorPick=7415
     private val directDumpTreePick=7416
     private val directDumpFilePick=7417
+    private val fakePkgOutputTreePick=7418
+    private var pendingFakePkgEditsJson:String?=null
+    private var pendingFakePkgOutputName:String?=null
     private var directEditorMode:String?=null
     private var directEditorPath:String?=null
     private var directDumpUri:Uri?=null
@@ -2654,9 +2657,11 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun isEncryptedPkgTree():Boolean {
         val ext=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-        // Tout arbre PKG non PS3 peut être le PFS interne chiffré : ne jamais
-        // confondre ses fichiers avec les entrées CNT externes modifiables.
-        return ext=="pkg" && inspection?.platform != "PS3"
+        if(ext!="pkg" || inspection?.platform=="PS3") return false
+        val source=selectedUri ?: return true
+        // Seuls les PKG fake dont l'en-tête CNT/FIH a été vérifié passent en reconstruction.
+        // Les retail, PKG inconnus et formats non classifiés restent strictement en lecture seule.
+        return !isSelectedFakePackage(source,ext)
     }
 
     private fun showFileActions(entry:TreeEntry) {

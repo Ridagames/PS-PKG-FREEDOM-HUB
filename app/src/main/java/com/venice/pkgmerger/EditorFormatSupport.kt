@@ -21,10 +21,10 @@ internal object EditorFormatSupport {
     fun forExtension(extension: String): List<Capability> {
         return when (extension.lowercase().removePrefix(".")) {
             "pkg" -> listOf(
-                Capability(Operation.INSPECT, true, "PKG fake PS4/PS5 : lecture, arborescence et extraction."),
-                Capability(Operation.REPLACE, false, "PKG fake PS4/PS5 : la modification doit passer par une reconstruction complète vers un nouveau fichier ; moteur Inspector à raccorder."),
-                Capability(Operation.ADD, false, "PKG fake PS4/PS5 : ajout par reconstruction vers un nouveau fichier ; aucune écriture directe de la table CNT."),
-                Capability(Operation.DELETE, false, "PKG fake PS4/PS5 : suppression par reconstruction vers un nouveau fichier ; aucun octet du PKG original n'est modifié. PKG retail exclus.")
+                Capability(Operation.INSPECT, true, "Fake PKG PS4/PS5 : lecture, arborescence et extraction ; PKG retail exclus."),
+                Capability(Operation.REPLACE, true, "Fake PKG : remplacement par reconstruction complète vers un nouveau fichier .pkg ; source originale conservée."),
+                Capability(Operation.ADD, true, "Fake PKG : ajout de fichiers et création de dossiers par reconstruction complète vers un nouveau fichier .pkg ; source originale conservée."),
+                Capability(Operation.DELETE, true, "Fake PKG : suppression de fichiers et dossiers par reconstruction complète vers un nouveau fichier .pkg ; source originale conservée.")
             )
             "exfat" -> listOf(
                 Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque exFAT ; format de compatibilité pour les jeux nécessitant un comportement de stockage externe ; volume brut ou partition MBR/GPT détectée"),

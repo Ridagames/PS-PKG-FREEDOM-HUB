@@ -21,10 +21,10 @@ internal object EditorFormatSupport {
     fun forExtension(extension: String): List<Capability> {
         return when (extension.lowercase().removePrefix(".")) {
             "pkg" -> listOf(
-                Capability(Operation.INSPECT, true, "PKG fake (.pkg) : table CNT externe PS4 et conteneur PS5 FIH ; PS5 LIH update non modifiable"),
-                Capability(Operation.REPLACE, true, "Table CNT externe des PKG fake PS4/PS5 FIH uniquement (pas le PFS interne chiffré ni PS5 LIH), remplacement de taille identique, réduction ou croissance uniquement dans l'espace adjacent vérifié entièrement nul, 32 Mio maximum ; empreintes et signature invalidées"),
-                Capability(Operation.ADD, true, "Ajout dans CNT PS4/PS5 FIH uniquement si la table possède un slot nul préalloué, la table des noms une zone nulle contiguë et le conteneur une zone de payload contiguë entièrement nulle ; aucune extension du fichier source, 32 Mio maximum par transaction ; signature et empreintes invalidées"),
-                Capability(Operation.DELETE, true, "Suppression d’une entrée ordinaire dans CNT PS4/PS5 FIH ; données conservées comme espace orphelin, signature et empreintes invalidées ; PFS interne et PS5 LIH non modifiables")
+                Capability(Operation.INSPECT, true, "PKG fake PS4/PS5 : lecture, arborescence et extraction."),
+                Capability(Operation.REPLACE, false, "Édition interne prévue par reconstruction vers un nouveau fichier PKG ; le moteur de reconstruction depuis les modifications de l'Inspector n'est pas encore raccordé."),
+                Capability(Operation.ADD, false, "Ajout interne prévu par reconstruction vers un nouveau fichier PKG ; aucun ajout CNT direct dans le PKG d'origine."),
+                Capability(Operation.DELETE, false, "Suppression interne prévue par reconstruction vers un nouveau fichier PKG ; aucune modification directe du PKG d'origine. Les PKG retail restent exclus.")
             )
             "exfat" -> listOf(
                 Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque exFAT ; format de compatibilité pour les jeux nécessitant un comportement de stockage externe ; volume brut ou partition MBR/GPT détectée"),

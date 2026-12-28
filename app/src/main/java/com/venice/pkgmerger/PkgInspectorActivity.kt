@@ -761,6 +761,11 @@ open class PkgInspectorHost : ConverterActivity() {
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Seuls les PKG fake (.pkg) vérifiés peuvent être modifiés."),
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,false,"Seuls les PKG fake (.pkg) vérifiés peuvent être modifiés."),
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,false,"Seuls les PKG fake (.pkg) vérifiés peuvent être modifiés.")
+        ) else if(fakePkgWritable) listOf(
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"Fake PKG PS4/PS5 vérifié : lecture, arborescence et extraction."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,true,"Ajout par reconstruction complète vers un nouveau .pkg ; original conservé."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,true,"Suppression par reconstruction complète vers un nouveau .pkg ; original conservé."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,true,"Remplacement par reconstruction complète vers un nouveau .pkg ; original conservé.")
         ) else EditorFormatSupport.forExtension(ext)
         val caps=capabilities.joinToString("\n") { c ->
             val label=when(c.operation) { EditorFormatSupport.Operation.INSPECT->"LECTURE"; EditorFormatSupport.Operation.ADD->"AJOUT"; EditorFormatSupport.Operation.DELETE->"SUPPRESSION"; EditorFormatSupport.Operation.REPLACE->"REMPLACEMENT" }

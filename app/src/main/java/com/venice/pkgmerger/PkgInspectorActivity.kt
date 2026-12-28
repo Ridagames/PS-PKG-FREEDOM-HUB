@@ -2883,8 +2883,11 @@ open class PkgInspectorHost : ConverterActivity() {
         val isFakePkg=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="pkg" &&
             source!=null && isSelectedFakePackage(source,"pkg")
         if(isFakePkg) {
-            showStyledText("RECONSTRUCTION FAKE PKG NON SÉCURISÉE",
-                "Le moteur actuel reconstruit le package en remplaçant le fichier source. Pour protéger ton PKG original, les modifications Fake PKG restent désactivées jusqu'à la prise en charge d'une vraie destination séparée.",false)
+            showStyledChoices("MODIFIER LE FAKE PKG — UN NOUVEAU FICHIER SERA CRÉÉ",
+                listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
+                if(choice==0) showAddFile(targetDirectory)
+                else createFakePkgDirectory(targetDirectory)
+            }
             return
         }
         if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="exfat") {
@@ -2958,14 +2961,8 @@ open class PkgInspectorHost : ConverterActivity() {
             showStyledText("AJOUTER UN FICHIER","Sélectionne d'abord un PKG ou un volume pris en charge.",false)
             return
         }
-        if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="pkg" &&
-            isSelectedFakePackage(source,"pkg")) {
-            showStyledText("FAKE PKG EN LECTURE SEULE",
-                "La reconstruction vers un fichier distinct n'est pas encore prise en charge par le moteur. Le package original est protégé ; aucune modification n'a été effectuée.",false)
-            return
-        }
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
-            "pkg" -> null // Aucune reconstruction Fake PKG sûre vers un fichier distinct pour le moment.
+            "pkg" -> if(isSelectedFakePackage(source,"pkg")) "pkg_rebuild_add" else null
             "exfat" -> "exfat_add"
             else -> null
         }

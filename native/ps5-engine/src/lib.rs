@@ -553,38 +553,16 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_convert(
 }
 
 
-/// Rebuilds a Fake PKG into a separate SAF output file; the selected original remains read-only.
+/// Disabled until the upstream rebuild path can target a distinct output without replacing req.source.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_rebuildFakePkg(
-    mut env: JNIEnv, _object: JObject, source: JString, output: JString,
-    edits_json: JString, callback: JObject, adapter: JObject,
+    mut env: JNIEnv, _object: JObject, _source: JString, _output: JString,
+    _edits_json: JString, _callback: JObject, _adapter: JObject,
 ) -> jstring {
-    let source: String = match env.get_string(&source) {
-        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
-    };
-    let output: String = match env.get_string(&output) {
-        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
-    };
-    let edits_json: String = match env.get_string(&edits_json) {
-        Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
-    };
-    let output_prefix=format!("flink://{SAF_KEY}/");
-    let output_relative=output.strip_prefix(&output_prefix).unwrap_or("");
-    if source == output || !source.starts_with(&format!("{output_prefix}__source__/")) ||
-        output_relative.is_empty() || output_relative.contains('/') ||
-        output_relative.starts_with("__source__") || output_relative.starts_with("__add__") {
-        return into_java_string(&mut env, "ERROR: La reconstruction doit viser un nouveau fichier à la racine du dossier SAF, différent de toutes les entrées.".to_string());
-    }
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        convert_file(source, output, "pkg".to_string(), String::new(), String::new(),
-            edits_json, true, &mut env, &callback, &adapter)
-    }));
-    let message = match result {
-        Ok(Ok(report)) => format!("OK: {report}"),
-        Ok(Err(error)) => format!("ERROR: {error}"),
-        Err(_) => "ERROR: Reconstruction du Fake PKG interrompue.".to_string(),
-    };
-    into_java_string(&mut env, message)
+    into_java_string(
+        &mut env,
+        "ERROR: Reconstruction Fake PKG désactivée : le moteur actuel remplace la source au lieu d'écrire vers une destination séparée.".to_string(),
+    )
 }
 
 /// Writes an existing source range through the guarded SAF adapter.

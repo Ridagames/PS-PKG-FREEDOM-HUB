@@ -763,10 +763,10 @@ open class PkgInspectorHost : ConverterActivity() {
             label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit
         }
         val options=mutableListOf<String>()
+        // Les PKG fake seront édités par reconstruction vers un nouveau fichier.
+        // Ne jamais proposer les anciennes écritures CNT directes sur le PKG source.
         if(fakePkgWritable && !isPs5LihUpdate()) {
-            options.add("AJOUTER UNE ENTRÉE CNT EXTERNE")
-            options.add("REMPLACER UNE ENTRÉE CNT EXTERNE")
-            options.add("SUPPRIMER UNE ENTRÉE CNT EXTERNE")
+            capabilities.firstOrNull { it.operation==EditorFormatSupport.Operation.INSPECT }?.let { }
         }
         if(ext=="ffpkg") {
             options.add("REMPLACER UN FICHIER UFS2")
@@ -785,17 +785,7 @@ open class PkgInspectorHost : ConverterActivity() {
         options.add("CAPACITÉS ET LIMITES")
         showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
             when(options[choice]) {
-                "AJOUTER UNE ENTRÉE CNT EXTERNE" -> promptDirectPath("NOUVEAU CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg_add",path) }
                 "AJOUTER UN FICHIER exFAT" -> promptDirectPath("CHEMIN DE DESTINATION exFAT") { path -> pickDirectReplacement("exfat_add",path) }
-                "REMPLACER UNE ENTRÉE CNT EXTERNE" -> promptDirectPath("CHEMIN INTERNE PKG") { path -> pickDirectReplacement("pkg",path) }
-                "SUPPRIMER UNE ENTRÉE CNT EXTERNE" -> promptDirectPath("CHEMIN INTERNE PKG À SUPPRIMER") { path ->
-                    showStyledChoices("CNT EXTERNE : SUPPRESSION DÉFINITIVE\nLa signature sera invalidée et le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
-                        if(selected==1) runDirectEditorTask("SUPPRESSION CNT") { report ->
-                            val result=PkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteEntryByName(path,true)
-                            "Entrée "+path+" retirée de la table du PKG d'origine. Nouvelle table : "+result.newEntryCount+" entrées. Les octets de données restent dans le conteneur ; signature et empreintes invalidées."
-                        }
-                    }
-                }
                 "REMPLACER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG") { path -> pickDirectReplacement("ffpkg",path) }
                 "SUPPRIMER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG À SUPPRIMER") { path ->
                     showStyledChoices("UFS2 : SUPPRESSION DÉFINITIVE\nLe système de fichiers peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->

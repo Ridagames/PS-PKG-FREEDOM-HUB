@@ -568,10 +568,12 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_rebuildFakePkg(
     let edits_json: String = match env.get_string(&edits_json) {
         Ok(value) => value.into(), Err(error) => return into_java_string(&mut env, format!("ERROR: {error}")),
     };
-    if source == output || !source.starts_with(&format!("flink://{SAF_KEY}/__source__/")) ||
-        !output.starts_with(&format!("flink://{SAF_KEY}/")) ||
-        output.contains("/__source__/") {
-        return into_java_string(&mut env, "ERROR: La reconstruction doit viser un nouveau fichier, différent de l'original.".to_string());
+    let output_prefix=format!("flink://{SAF_KEY}/");
+    let output_relative=output.strip_prefix(&output_prefix).unwrap_or("");
+    if source == output || !source.starts_with(&format!("{output_prefix}__source__/")) ||
+        output_relative.is_empty() || output_relative.contains('/') ||
+        output_relative.starts_with("__source__") || output_relative.starts_with("__add__") {
+        return into_java_string(&mut env, "ERROR: La reconstruction doit viser un nouveau fichier à la racine du dossier SAF, différent de toutes les entrées.".to_string());
     }
     let result = catch_unwind(AssertUnwindSafe(|| {
         convert_file(source, output, "pkg".to_string(), String::new(), String::new(),

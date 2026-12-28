@@ -1631,9 +1631,6 @@ open class PkgInspectorHost : ConverterActivity() {
             try { contentResolver.takePersistableUriPermission(replacement,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
             val source=selectedUri ?: return
             if(mode=="pkg_rebuild_add") {
-                val addedName=DocumentFile.fromSingleUri(this,replacement)?.name
-                    ?: replacement.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
-                    ?: "added.bin"
                 val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload.bin"
                 val edits=org.json.JSONArray().put(org.json.JSONObject()
                     .put("op","add").put("from",addPath).put("to",path)).toString()
@@ -1641,9 +1638,6 @@ open class PkgInspectorHost : ConverterActivity() {
                     if(selected==1) beginFakePkgRebuild(edits,source,replacement)
                 }
             } else if(mode=="pkg_rebuild_replace") {
-                val addedName=DocumentFile.fromSingleUri(this,replacement)?.name
-                    ?: replacement.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
-                    ?: "replacement.bin"
                 val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload.bin"
                 val edits=org.json.JSONArray().put(org.json.JSONObject()
                     .put("op","add").put("from",addPath).put("to",path)).toString()
@@ -2727,7 +2721,6 @@ open class PkgInspectorHost : ConverterActivity() {
             showStyledText("FICHIER EN LECTURE SEULE",label+"\nCoche ce fichier dans l'arborescence puis utilise EXTRAIRE SÉLECTION.",false)
             return
         }
-        val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
         // Un appui sur un fichier ne propose que la suppression.
         // Le remplacement reste disponible via l'outil d'édition dédié ;
         // les actions d'ajout restent attachées aux dossiers dans l'arborescence.
@@ -2856,9 +2849,6 @@ open class PkgInspectorHost : ConverterActivity() {
             suffix++
         }
         runDirectEditorTask("RECONSTRUCTION FAKE PKG") { report ->
-            val sourceName=DocumentFile.fromSingleUri(this,source)?.name
-                ?: source.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
-                ?: "source.pkg"
             val sourcePath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.pkg"
             val outputPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/"+finalOutputName
             val adapter=SafOutputAdapter(this,treeUri,source,false,addUri)

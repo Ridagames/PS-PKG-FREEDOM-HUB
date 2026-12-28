@@ -1611,6 +1611,16 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledChoices("AJOUT DANS LE FAKE PKG\nLe package original restera intact. Un nouveau .pkg sera créé dans le dossier choisi.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
                     if(selected==1) beginFakePkgRebuild(edits,source,replacement)
                 }
+            } else if(mode=="pkg_rebuild_replace") {
+                val addedName=DocumentFile.fromSingleUri(this,replacement)?.name
+                    ?: replacement.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                    ?: "replacement.bin"
+                val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/"+addedName
+                val edits=org.json.JSONArray().put(org.json.JSONObject()
+                    .put("op","add").put("from",addPath).put("to",path)).toString()
+                showStyledChoices("REMPLACEMENT DANS LE FAKE PKG\nLe fichier sera remplacé dans un nouveau .pkg. L'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
+                    if(selected==1) beginFakePkgRebuild(edits,source,replacement)
+                }
             } else if(mode=="pkg_rebuild_add") {
                 val addedName=DocumentFile.fromSingleUri(this,replacement)?.name
                     ?: replacement.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
@@ -2729,13 +2739,14 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
+            "pkg" -> if(selectedUri?.let { isSelectedFakePackage(it,"pkg") }==true) "pkg_rebuild_replace" else null
             "ffpkg" -> "ffpkg"
             "exfat" -> "exfat"
             "ffpfs" -> "ffpfs"
             else -> null
         }
         if(mode==null) {
-            showStyledText("REMPLACEMENT","Ce format ne permet pas le remplacement direct depuis l'arborescence.",false)
+            showStyledText("REMPLACEMENT","Ce format ne permet pas le remplacement depuis l'arborescence.",false)
             return
         }
         val source=selectedUri ?: return

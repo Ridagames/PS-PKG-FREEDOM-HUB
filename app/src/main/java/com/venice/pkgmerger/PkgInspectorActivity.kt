@@ -2688,7 +2688,6 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
-            "pkg" -> "pkg"
             "ffpkg" -> "ffpkg"
             "exfat" -> "exfat"
             "ffpfs" -> "ffpfs"
@@ -2780,12 +2779,11 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
-            "pkg" -> "pkg_add"
             "exfat" -> "exfat_add"
             else -> null
         }
         if(mode==null) {
-            showStyledText("AJOUTER UN FICHIER","L'ajout depuis l'arborescence est actuellement disponible pour PKG et exFAT. Le format sélectionné ne dispose pas encore d'un moteur d'ajout compatible.",false)
+            showStyledText("AJOUTER UN FICHIER","L'ajout direct est disponible pour exFAT. Les PKG fake nécessitent une reconstruction vers un nouveau fichier ; les allocations UFS2/PFS ne sont pas encore prises en charge.",false)
             return
         }
         if(mode=="exfat_add") {

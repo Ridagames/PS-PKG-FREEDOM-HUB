@@ -318,7 +318,7 @@ open class PkgInspectorHost : ConverterActivity() {
             })
         }
         treeCard.addView(searchField,LinearLayout.LayoutParams(-1,dp(42)))
-        val rootAddButton = hubButton("＋ AJOUTER UN FICHIER À LA RACINE","primary",true) { showAddFile("") }
+        val rootAddButton = hubButton("＋ AJOUTER","primary",true) { showAddOptions("") }
         treeRootAddButton = rootAddButton
         treeCard.addView(rootAddButton,
             LinearLayout.LayoutParams(-1,dp(40)).apply { topMargin=dp(6) })
@@ -2647,7 +2647,7 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(icon)
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
             if(isDir && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
-                row.addView(hubButton("＋ FICHIER","primary",true) { showAddFile(entry.path) },
+                row.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions(entry.path) },
                     LinearLayout.LayoutParams(dp(94),dp(36)).apply { leftMargin=dp(6) })
             }
             row.setOnClickListener {
@@ -2864,6 +2864,41 @@ open class PkgInspectorHost : ConverterActivity() {
                 "Nouveau package créé : "+finalOutputName+"\nOriginal conservé sans modification.\n"+result.removePrefix("OK:").trim()
             } finally {
                 runCatching { adapter.closeSources() }
+            }
+        }
+    }
+
+    private fun showAddOptions(targetDirectory:String = "") {
+        val source=selectedUri
+        val isFakePkg=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="pkg" &&
+            source!=null && isSelectedFakePackage(source,"pkg")
+        if(!isFakePkg) {
+            showAddFile(targetDirectory)
+            return
+        }
+        showStyledChoices("AJOUTER DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
+            listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
+            if(choice==0) showAddFile(targetDirectory)
+            else createFakePkgDirectory(targetDirectory)
+        }
+    }
+
+    private fun createFakePkgDirectory(targetDirectory:String) {
+        val folder=targetDirectory.replace('\\','/').trim('/')
+        val initial=if(folder.isBlank()) "" else "$folder/"
+        val prompt=if(folder.isBlank()) "CHEMIN DU NOUVEAU DOSSIER" else "CHEMIN DU DOSSIER À CRÉER DANS $folder"
+        promptDirectPath(prompt,initial) { path ->
+            val normalized=path.replace('\\','/').trim('/')
+            if(normalized.isBlank() || normalized==folder) {
+                showStyledText("CRÉER UN DOSSIER","Indique le nom du dossier.",false)
+            } else {
+                val source=selectedUri ?: return@promptDirectPath
+                showStyledChoices("CRÉER LE DOSSIER « "+normalized+" » DANS UN NOUVEAU FAKE PKG ?",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
+                    if(selected==1) beginFakePkgRebuild(
+                        org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("path",normalized)).toString(),
+                        source
+                    )
+                }
             }
         }
     }

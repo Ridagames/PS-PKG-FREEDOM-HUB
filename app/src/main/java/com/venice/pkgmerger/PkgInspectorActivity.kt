@@ -129,6 +129,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private val fakePkgOutputTreePick=7418
     private var pendingFakePkgEditsJson:String?=null
     private var pendingFakePkgOutputName:String?=null
+    private var pendingFakePkgAddUri:Uri?=null
     private var directEditorMode:String?=null
     private var directEditorPath:String?=null
     private var directDumpUri:Uri?=null
@@ -1578,14 +1579,16 @@ open class PkgInspectorHost : ConverterActivity() {
         if(requestCode==fakePkgOutputTreePick) {
             val edits=pendingFakePkgEditsJson
             val outputName=pendingFakePkgOutputName
+            val addUri=pendingFakePkgAddUri
             pendingFakePkgEditsJson=null
             pendingFakePkgOutputName=null
+            pendingFakePkgAddUri=null
             if(resultCode!=RESULT_OK || edits==null || outputName==null) return
             val treeUri=data?.data ?: return
             try {
                 contentResolver.takePersistableUriPermission(treeUri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                rebuildFakePkgToTree(treeUri,edits,outputName)
+                rebuildFakePkgToTree(treeUri,edits,outputName,addUri)
             } catch(error:Exception) {
                 showStyledText("RECONSTRUCTION FAKE PKG",error.message ?: "Dossier de sortie inaccessible.",false)
             }
@@ -1598,7 +1601,17 @@ open class PkgInspectorHost : ConverterActivity() {
             if(resultCode!=RESULT_OK || mode==null || path==null || replacement==null) return
             try { contentResolver.takePersistableUriPermission(replacement,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
             val source=selectedUri ?: return
-            if(mode=="pkg_add") showStyledChoices("AJOUT PKG DIRECT — ESPACE PRÉALLOUÉ NUL OBLIGATOIRE — SOURCE NON REDIMENSIONNÉE — SIGNATURE INVALIDÉE",listOf("ANNULER","CONFIRMER L'AJOUT EXPERT")) { selected ->
+            if(mode=="pkg_rebuild_add") {
+                val addedName=DocumentFile.fromSingleUri(this,replacement)?.name
+                    ?: replacement.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                    ?: "added.bin"
+                val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/"+addedName
+                val edits=org.json.JSONArray().put(org.json.JSONObject()
+                    .put("op","add").put("from",addPath).put("to",path)).toString()
+                showStyledChoices("AJOUT DANS LE FAKE PKG\nLe package original restera intact. Un nouveau .pkg sera créé dans le dossier choisi.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
+                    if(selected==1) beginFakePkgRebuild(edits,source,replacement)
+                }
+            } else if(mode=="pkg_add") showStyledChoices("AJOUT PKG DIRECT — ESPACE PRÉALLOUÉ NUL OBLIGATOIRE — SOURCE NON REDIMENSIONNÉE — SIGNATURE INVALIDÉE",listOf("ANNULER","CONFIRMER L'AJOUT EXPERT")) { selected ->
                 if(selected==1) runDirectEditorTask("AJOUT PKG") { report ->
                     val result=PkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addEntry(path,replacement,true)
                     "Entrée "+path+" ajoutée directement au PKG source. ID "+result.entryId+" ; "+result.length+" octets ; "+result.newEntryCount+" entrées. Aucun fichier PKG secondaire créé ; signature et empreintes invalidées."
@@ -2786,7 +2799,7 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
-    private fun beginFakePkgRebuild(editsJson:String,source:Uri) {
+    private fun beginFakePkgRebuild(editsJson:String,source:Uri,addUri:Uri?=null) {
         val sourceName=DocumentFile.fromSingleUri(this,source)?.name
             ?: source.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
             ?: "package.pkg"
@@ -2794,6 +2807,7 @@ open class PkgInspectorHost : ConverterActivity() {
             .replace(Regex("[^A-Za-z0-9._-]"),"_").take(80).ifBlank { "package" }
         pendingFakePkgEditsJson=editsJson
         pendingFakePkgOutputName=stem+"_edited.pkg"
+        pendingFakePkgAddUri=addUri
         val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -2801,7 +2815,7 @@ open class PkgInspectorHost : ConverterActivity() {
         startActivityForResult(intent,fakePkgOutputTreePick)
     }
 
-    private fun rebuildFakePkgToTree(treeUri:Uri,editsJson:String,outputName:String) {
+    private fun rebuildFakePkgToTree(treeUri:Uri,editsJson:String,outputName:String,addUri:Uri?) {
         val source=selectedUri ?: throw IOException("PKG source missing")
         if(!isSelectedFakePackage(source,"pkg")) throw IOException("Le package n'est pas un Fake PKG vérifié ; retail et formats inconnus refusés.")
         runDirectEditorTask("RECONSTRUCTION FAKE PKG") { report ->
@@ -2810,7 +2824,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 ?: "source.pkg"
             val sourcePath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/"+sourceName
             val outputPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/"+outputName
-            val adapter=SafOutputAdapter(this,treeUri,source,false)
+            val adapter=SafOutputAdapter(this,treeUri,source,false,addUri)
             try {
                 val result=NativeEngine.rebuildFakePkg(sourcePath,outputPath,editsJson,
                     object:NativeProgressCallback {

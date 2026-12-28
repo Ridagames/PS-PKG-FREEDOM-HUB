@@ -1625,7 +1625,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 val addedName=DocumentFile.fromSingleUri(this,replacement)?.name
                     ?: replacement.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
                     ?: "added.bin"
-                val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/"+addedName
+                val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload.bin"
                 val edits=org.json.JSONArray().put(org.json.JSONObject()
                     .put("op","add").put("from",addPath).put("to",path)).toString()
                 showStyledChoices("AJOUT DANS LE FAKE PKG\nLe package original restera intact. Un nouveau .pkg sera créé dans le dossier choisi.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
@@ -2842,7 +2842,7 @@ open class PkgInspectorHost : ConverterActivity() {
             val sourceName=DocumentFile.fromSingleUri(this,source)?.name
                 ?: source.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
                 ?: "source.pkg"
-            val sourcePath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/"+sourceName
+            val sourcePath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.pkg"
             val outputPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/"+outputName
             val adapter=SafOutputAdapter(this,treeUri,source,false,addUri)
             try {

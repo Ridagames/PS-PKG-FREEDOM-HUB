@@ -2648,7 +2648,8 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(selection,LinearLayout.LayoutParams(dp(34),dp(40)))
             row.addView(icon)
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
-            if(isDir && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
+            val supportsAdd=selectedExtension.lowercase(Locale.ROOT).removePrefix(".") in setOf("pkg","exfat")
+            if(isDir && supportsAdd && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
                 row.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions(entry.path) },
                     LinearLayout.LayoutParams(dp(94),dp(36)).apply { leftMargin=dp(6) })
             }

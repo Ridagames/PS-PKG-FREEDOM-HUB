@@ -25,7 +25,8 @@ internal class SafOutputAdapter(
     context: Context,
     treeUri: Uri,
     sourceUri: Uri,
-    sourceIsDirectory: Boolean
+    sourceIsDirectory: Boolean,
+    addUri: Uri? = null
 ) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
@@ -37,6 +38,9 @@ internal class SafOutputAdapter(
     } else {
         DocumentFile.fromSingleUri(app, sourceUri)
     } ?: throw IOException("Source SAF inaccessible")
+    private val addition = addUri?.let {
+        DocumentFile.fromSingleUri(app, it) ?: throw IOException("Fichier à ajouter inaccessible")
+    }
     private data class Handle(val uri: Uri, var pfd: ParcelFileDescriptor?)
     private val handles = ConcurrentHashMap<Long, Handle>()
     private val nextHandle = AtomicLong(1)
@@ -71,16 +75,31 @@ internal class SafOutputAdapter(
     private fun isSourcePath(path: String): Boolean =
         path == "__source__" || path.startsWith("__source__/")
 
+    private fun isAddPath(path: String): Boolean =
+        path == "__add__" || path.startsWith("__add__/")
+
+    private fun isInputPath(path: String): Boolean = isSourcePath(path) || isAddPath(path)
+
     private fun outputPath(path: String) {
-        if (isSourcePath(path)) throw IOException("Écriture interdite dans la source SAF")
+        if (isInputPath(path)) throw IOException("Écriture interdite dans les fichiers d'entrée SAF")
     }
 
     private fun document(path: String): DocumentFile {
         val sourcePath = isSourcePath(path)
-        val relative = if (path == "__source__") "" else if (sourcePath) path.removePrefix("__source__/") else path
-        var current = if (sourcePath) sourceRoot else root
+        val addPath = isAddPath(path)
+        val relative = when {
+            path == "__source__" || path == "__add__" -> ""
+            sourcePath -> path.removePrefix("__source__/")
+            addPath -> path.removePrefix("__add__/")
+            else -> path
+        }
+        var current = when {
+            sourcePath -> sourceRoot
+            addPath -> addition ?: throw java.io.FileNotFoundException(path)
+            else -> root
+        }
         if (relative.isEmpty()) return current
-        if (sourcePath && !current.isDirectory && !relative.contains('/')) return current
+        if ((sourcePath || addPath) && !current.isDirectory && !relative.contains('/')) return current
         if (!current.isDirectory) throw IOException("La source SAF n'est pas un dossier")
         for (part in relative.split('/')) {
             if (part.isEmpty() || part == "." || part == ".." || part.contains('/'))
@@ -93,7 +112,7 @@ internal class SafOutputAdapter(
     private fun documentSize(file: DocumentFile, path: String): Long {
         if (file.isDirectory) return 0L
         val providerSize = file.length().coerceAtLeast(0L)
-        if (!isSourcePath(path)) return providerSize
+        if (!isInputPath(path)) return providerSize
         return try {
             synchronized(sourceReadLock) {
                 val pfd = cachedSourceDescriptor(path, file.uri)
@@ -156,7 +175,7 @@ internal class SafOutputAdapter(
     fun readAt(path: String, offset: Long, length: Int): ByteArray {
         if (offset < 0 || length < 0) throw IOException("Lecture SAF invalide")
         val d = document(path)
-        if (isSourcePath(path)) {
+        if (isInputPath(path)) {
             return synchronized(sourceReadLock) {
                 readFromDescriptor(cachedSourceDescriptor(path, d.uri), offset, length)
             }

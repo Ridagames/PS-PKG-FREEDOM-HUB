@@ -752,7 +752,9 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionLength=partition.second
         }
         val isPkgContainer = ext=="pkg"
-        val fakePkgWritable = isPkgContainer && inspection?.platform!="PS3" && isSelectedFakePackage(source,ext)
+        // SAF rebuild upstream currently renames the rebuilt image over req.source.
+        // Never expose Fake PKG write actions until the engine supports a distinct output path.
+        val fakePkgWritable = false
         val capabilities=if(inspection?.platform=="PS3") listOf(
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"PKG PS3 NPDRM : métadonnées, arborescence, aperçu et extraction."),
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Réécriture interne PS3 non implémentée."),
@@ -2579,7 +2581,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 typeface=Typeface.DEFAULT_BOLD
             },LinearLayout.LayoutParams(0,dp(36),1f))
             if(inspection?.platform != "PS3" && !isEncryptedPkgTree()) {
-                rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddFile("") },
+                rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions("") },
                     LinearLayout.LayoutParams(dp(100),dp(36)))
             }
             tree.addView(rootRow,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
@@ -2881,6 +2883,11 @@ open class PkgInspectorHost : ConverterActivity() {
         val isFakePkg=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="pkg" &&
             source!=null && isSelectedFakePackage(source,"pkg")
         if(isFakePkg) {
+            showStyledText("RECONSTRUCTION FAKE PKG NON SÉCURISÉE",
+                "Le moteur actuel reconstruit le package en remplaçant le fichier source. Pour protéger ton PKG original, les modifications Fake PKG restent désactivées jusqu'à la prise en charge d'une vraie destination séparée.",false)
+            return
+        }
+        if(isFakePkg) {
             showStyledChoices("AJOUTER DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
                 listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
                 if(choice==0) showAddFile(targetDirectory)
@@ -2960,7 +2967,7 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
-            "pkg" -> if(isSelectedFakePackage(source,"pkg")) "pkg_rebuild_add" else null
+            "pkg" -> null // Aucune reconstruction Fake PKG sûre vers un fichier distinct pour le moment.
             "exfat" -> "exfat_add"
             else -> null
         }

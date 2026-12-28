@@ -1611,6 +1611,16 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledChoices("AJOUT DANS LE FAKE PKG\nLe package original restera intact. Un nouveau .pkg sera créé dans le dossier choisi.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
                     if(selected==1) beginFakePkgRebuild(edits,source,replacement)
                 }
+            } else if(mode=="pkg_rebuild_add") {
+                val addedName=DocumentFile.fromSingleUri(this,replacement)?.name
+                    ?: replacement.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                    ?: "added.bin"
+                val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/"+addedName
+                val edits=org.json.JSONArray().put(org.json.JSONObject()
+                    .put("op","add").put("from",addPath).put("to",path)).toString()
+                showStyledChoices("AJOUT DANS LE FAKE PKG\nLe package original restera intact. Un nouveau .pkg sera créé dans le dossier choisi.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
+                    if(selected==1) beginFakePkgRebuild(edits,source,replacement)
+                }
             } else if(mode=="pkg_add") showStyledChoices("AJOUT PKG DIRECT — ESPACE PRÉALLOUÉ NUL OBLIGATOIRE — SOURCE NON REDIMENSIONNÉE — SIGNATURE INVALIDÉE",listOf("ANNULER","CONFIRMER L'AJOUT EXPERT")) { selected ->
                 if(selected==1) runDirectEditorTask("AJOUT PKG") { report ->
                     val result=PkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addEntry(path,replacement,true)
@@ -2855,11 +2865,12 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
+            "pkg" -> if(isSelectedFakePackage(source,"pkg")) "pkg_rebuild_add" else null
             "exfat" -> "exfat_add"
             else -> null
         }
         if(mode==null) {
-            showStyledText("AJOUTER UN FICHIER","L'ajout direct est disponible pour exFAT. Les PKG fake nécessitent une reconstruction vers un nouveau fichier ; les allocations UFS2/PFS ne sont pas encore prises en charge.",false)
+            showStyledText("AJOUTER UN FICHIER","L'ajout est indisponible pour ce format. Les PKG retail et les formats non reconnus restent en lecture seule.",false)
             return
         }
         if(mode=="exfat_add") {

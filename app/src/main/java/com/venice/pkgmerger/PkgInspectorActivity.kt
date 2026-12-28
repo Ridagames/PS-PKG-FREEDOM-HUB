@@ -2847,12 +2847,20 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun rebuildFakePkgToTree(treeUri:Uri,editsJson:String,outputName:String,addUri:Uri?) {
         val source=selectedUri ?: throw IOException("PKG source missing")
         if(!isSelectedFakePackage(source,"pkg")) throw IOException("Le package n'est pas un Fake PKG vérifié ; retail et formats inconnus refusés.")
+        val outputRoot=DocumentFile.fromTreeUri(this,treeUri) ?: throw IOException("Dossier de sortie inaccessible.")
+        val stem=outputName.removeSuffix(".pkg")
+        var finalOutputName=outputName
+        var suffix=2
+        while(outputRoot.findFile(finalOutputName)!=null) {
+            finalOutputName=stem+"_"+suffix+".pkg"
+            suffix++
+        }
         runDirectEditorTask("RECONSTRUCTION FAKE PKG") { report ->
             val sourceName=DocumentFile.fromSingleUri(this,source)?.name
                 ?: source.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
                 ?: "source.pkg"
             val sourcePath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.pkg"
-            val outputPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/"+outputName
+            val outputPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/"+finalOutputName
             val adapter=SafOutputAdapter(this,treeUri,source,false,addUri)
             try {
                 val result=NativeEngine.rebuildFakePkg(sourcePath,outputPath,editsJson,
@@ -2863,7 +2871,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     },adapter)
                 if(!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
                 adapter.closeSources()
-                "Nouveau package créé : "+outputName+"\nOriginal conservé sans modification.\n"+result.removePrefix("OK:").trim()
+                "Nouveau package créé : "+finalOutputName+"\nOriginal conservé sans modification.\n"+result.removePrefix("OK:").trim()
             } finally {
                 runCatching { adapter.closeSources() }
             }

@@ -2723,6 +2723,7 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         val source=selectedUri ?: return
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
+            "pkg" -> if(isSelectedFakePackage(source,"pkg")) "pkg_rebuild" else null
             "ffpkg" -> "ffpkg"
             "exfat" -> "exfat"
             "ffpfs" -> "ffpfs"
@@ -2742,12 +2743,14 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionLength=partition.second
         }
         showStyledChoices("SUPPRESSION DÉFINITIVE : « "+entry.path+" »\nCette opération peut corrompre le package ou rendre le jeu inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LA SUPPRESSION")) { choice ->
-            if(choice==1) runDirectEditorTask("SUPPRESSION") { report ->
-                when(mode) {
-                    "pkg" -> {
-                        val result=PkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteEntryByName(entry.rawPath,true,entry.size)
-                        "Entrée "+entry.rawPath+" retirée de la table du PKG. "+result.newEntryCount+" entrées restantes."
-                    }
+            if(choice==1) {
+                if(mode=="pkg_rebuild") {
+                    beginFakePkgRebuild(
+                        org.json.JSONArray().put(org.json.JSONObject().put("op","delete").put("path",entry.rawPath)).toString(),
+                        source
+                    )
+                } else runDirectEditorTask("SUPPRESSION") { report ->
+                    when(mode) {
                     "ffpkg" -> {
                         val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(entry.rawPath)
                         "Entrée "+entry.rawPath+" retirée du répertoire UFS2. Inode "+result.targetInode+"."
@@ -2761,7 +2764,49 @@ open class PkgInspectorHost : ConverterActivity() {
                         "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+"."
                     }
                     else -> throw IOException("Format non pris en charge")
+                    }
                 }
+            }
+        }
+    }
+
+    private fun beginFakePkgRebuild(editsJson:String,source:Uri) {
+        val sourceName=DocumentFile.fromSingleUri(this,source)?.name
+            ?: source.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+            ?: "package.pkg"
+        val stem=sourceName.substringBeforeLast('.',sourceName)
+            .replace(Regex("[^A-Za-z0-9._-]"),"_").take(80).ifBlank { "package" }
+        pendingFakePkgEditsJson=editsJson
+        pendingFakePkgOutputName=stem+"_edited.pkg"
+        val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent,fakePkgOutputTreePick)
+    }
+
+    private fun rebuildFakePkgToTree(treeUri:Uri,editsJson:String,outputName:String) {
+        val source=selectedUri ?: throw IOException("PKG source missing")
+        if(!isSelectedFakePackage(source,"pkg")) throw IOException("Le package n'est pas un Fake PKG vérifié ; retail et formats inconnus refusés.")
+        runDirectEditorTask("RECONSTRUCTION FAKE PKG") { report ->
+            val sourceName=DocumentFile.fromSingleUri(this,source)?.name
+                ?: source.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                ?: "source.pkg"
+            val sourcePath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/"+sourceName
+            val outputPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/"+outputName
+            val adapter=SafOutputAdapter(this,treeUri,source,false)
+            try {
+                val result=NativeEngine.rebuildFakePkg(sourcePath,outputPath,editsJson,
+                    object:NativeProgressCallback {
+                        override fun onProgress(stage:String,done:Long,total:Long) {
+                            report(done,total,stage)
+                        }
+                    },adapter)
+                if(!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
+                adapter.closeSources()
+                "Nouveau package créé : "+outputName+"\nOriginal conservé sans modification.\n"+result.removePrefix("OK:").trim()
+            } finally {
+                runCatching { adapter.closeSources() }
             }
         }
     }

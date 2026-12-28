@@ -2887,14 +2887,6 @@ open class PkgInspectorHost : ConverterActivity() {
                 "Le moteur actuel reconstruit le package en remplaçant le fichier source. Pour protéger ton PKG original, les modifications Fake PKG restent désactivées jusqu'à la prise en charge d'une vraie destination séparée.",false)
             return
         }
-        if(isFakePkg) {
-            showStyledChoices("AJOUTER DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
-                listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
-                if(choice==0) showAddFile(targetDirectory)
-                else createFakePkgDirectory(targetDirectory)
-            }
-            return
-        }
         if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="exfat") {
             showStyledChoices("AJOUTER DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
                 listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->

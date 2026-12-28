@@ -1635,7 +1635,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 val addedName=DocumentFile.fromSingleUri(this,replacement)?.name
                     ?: replacement.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
                     ?: "replacement.bin"
-                val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/"+addedName
+                val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload.bin"
                 val edits=org.json.JSONArray().put(org.json.JSONObject()
                     .put("op","add").put("from",addPath).put("to",path)).toString()
                 showStyledChoices("REMPLACEMENT DANS LE FAKE PKG\nLe fichier sera remplacé dans un nouveau .pkg. L'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->

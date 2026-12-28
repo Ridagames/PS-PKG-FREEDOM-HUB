@@ -2721,7 +2721,6 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         val source=selectedUri ?: return
         val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
-            "pkg" -> "pkg"
             "ffpkg" -> "ffpkg"
             "exfat" -> "exfat"
             "ffpfs" -> "ffpfs"

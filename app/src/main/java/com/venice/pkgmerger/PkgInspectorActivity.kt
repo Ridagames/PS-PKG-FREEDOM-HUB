@@ -128,7 +128,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private val directEditorPick=7415
     private val directDumpTreePick=7416
     private val directDumpFilePick=7417
-    private val fakePkgOutputTreePick=7418
+    private val fakePkgOutputTreePick=7419
     private var pendingFakePkgEditsJson:String?=null
     private var pendingFakePkgOutputName:String?=null
     private var pendingFakePkgAddUri:Uri?=null

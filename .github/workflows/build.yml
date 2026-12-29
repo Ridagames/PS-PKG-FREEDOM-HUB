@@ -253,8 +253,8 @@ jobs:
               raise SystemExit("PFS Changes structure changed")
           source = source.replace(old_changes, new_changes, 1)
 
-          old_delete = "            if let Some(slot) = self.inodes.get_mut(ino as usize) {\\n                *slot = None;\\n            }"
-          new_delete = "            if let Some(inode) = self.inodes.get(ino as usize).and_then(Option::as_ref) {\\n                budget.grow(&mut c.unavailable)?;\\n                c.unavailable.push((inode.block, inode.blocks));\\n            }\\n            if let Some(slot) = self.inodes.get_mut(ino as usize) {\\n                *slot = None;\\n            }"
+          old_delete = "            if let Some(slot) = self.inodes.get_mut(ino as usize) {\n                *slot = None;\n            }"
+          new_delete = "            if let Some(inode) = self.inodes.get(ino as usize).and_then(Option::as_ref) {\n                budget.grow(&mut c.unavailable)?;\n                c.unavailable.push((inode.block, inode.blocks));\n            }\n            if let Some(slot) = self.inodes.get_mut(ino as usize) {\n                *slot = None;\n            }"
           if source.count(old_delete) != 1:
               raise SystemExit("PFS delete extent-retirement point changed")
           source = source.replace(old_delete, new_delete, 1)

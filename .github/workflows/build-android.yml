@@ -49,19 +49,17 @@ jobs:
           set -e
           mkdir -p native
           git clone https://github.com/quer3q/ps5-dump-forge.git native/ps5-dump-forge
-          git -C native/ps5-dump-forge checkout 5fd2ce865fcf6d51f1f29f46b57d57fd22a94c70
+          git -C native/ps5-dump-forge checkout 66e78f697279b619742f3314925b26a74b586480
 
-          # edit_rebuild conserve le comportement historique si output == source.
-          # Un output distinct publie le package reconstruit comme nouveau fichier et préserve l'original.
+          # v0.7.3 gère nativement les reconstructions non destructives :
+          # un output distinct est détecté par edit_job::elsewhere(req), sans patch du core.
           python3 - <<'PY'
           from pathlib import Path
           path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/convert.rs")
           source = path.read_text()
-          old = "    let in_place = rebuild;"
-          new = "    let in_place = rebuild && req.output == req.source;"
-          if source.count(old) != 1:
-              raise SystemExit("Point d'insertion de la reconstruction non destructive introuvable")
-          path.write_text(source.replace(old, new, 1))
+          expected = "    let in_place = rebuild && !crate::edit_job::elsewhere(req);"
+          if source.count(expected) != 1:
+              raise SystemExit("Dump Forge v0.7.3 : gestion native de la reconstruction non destructive absente")
           PY
 
           # Android SAF works with bounded buffers: avoid the desktop 64 MiB staging windows.
@@ -697,8 +695,17 @@ jobs:
               "fn read_at(out: &mut dyn crate::PkgOut, at: u64, buf: &mut [u8]) -> Result<()> {", "read_at")
           rep("    out: &mut File,\n    options: &Options,",
               "    out: &mut dyn crate::PkgOut,\n    options: &Options,", "writer signature")
-          rep("    out.set_len(header.package_size)?;",
-              "    if header.package_size == 0 { return format_err(\"empty PS4 package size\"); }\n    out.seek(SeekFrom::Start(header.package_size - 1))?;\n    out.write_all(&[0])?;", "remote length")
+          import re
+          def extend_package(match):
+              indent = match.group(1)
+              return (
+                  indent + 'if header.package_size == 0 { return format_err("empty PS4 package size"); }\\n'
+                  + indent + 'out.seek(SeekFrom::Start(header.package_size - 1))?;\\n'
+                  + indent + 'out.write_all(&[0])?;'
+              )
+          s, resized = re.subn(r"(?m)^(\\s*)out\\.set_len\\(header\\.package_size\\)\\?;$", extend_package, s)
+          if resized != 3:
+              raise SystemExit(f"PS4 writer v0.7.3 : 3 redimensionnements attendus, {resized} trouvés")
           rep("    out.sync_all()?;", "    out.sync_out()?;", "remote sync")
           rep("    out: &mut File,\n    offset: u64,",
               "    out: &mut dyn crate::PkgOut,\n    offset: u64,", "outer writer")

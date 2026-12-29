@@ -990,10 +990,10 @@ jobs:
                "pub fn read_file_range(source: &Path, internal_path: &str, offset: u64, len: usize)",
                label="Lecture interne bornée")
           for needle in [
-              '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]',
-              '#[cfg(any(target_os = "macos", target_os = "linux"))]',
-              '#[cfg(target_os = "linux")]\nmod imp {',
-              '    target_os = "linux",\n    windows,',
+              '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "freebsd"))]',
+              '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]',
+              '#[cfg(any(target_os = "linux", target_os = "android"))]\nmod imp {',
+              '    target_os = "android",\n    windows,',
           ]:
               need("crates/ps5-dump-forge-core/src/finalize.rs", needle,
                    label="Adaptation Android finalize")

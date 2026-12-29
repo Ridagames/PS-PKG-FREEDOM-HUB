@@ -76,9 +76,9 @@ jobs:
           source = path.read_text()
           needle = "    fn put(\n        &mut self,\n        c: &mut Changes,"
           allocator = """    /// Finds a contiguous run not referenced by any live inode.
-          fn find_free_run(&self, blocks: u64, budget: &mut Budget) -> Result<Option<u64>, Vec<String>> {
+          fn find_free_run(&self, blocks: u64, budget: &mut Budget, unavailable: &[(u64, u64)]) -> Result<Option<u64>, Vec<String>> {
               if blocks == 0 { return Ok(None); }
-              let count = self.inodes.iter().filter(|inode| inode.is_some()).count();
+              let count = self.inodes.iter().filter(|inode| inode.is_some()).count() + unavailable.len();
               let held = (count as u64).saturating_mul(std::mem::size_of::<(u64, u64)>() as u64);
               budget.charge(held)?;
               let mut occupied = Vec::with_capacity(count);
@@ -87,6 +87,11 @@ jobs:
                   let end = inode.block.checked_add(inode.blocks).ok_or_else(lost)?;
                   if end > self.ndblock { return Err(damaged("inode extent exceeds PFS image")); }
                   occupied.push((inode.block, end));
+              }
+              for &(start, length) in unavailable {
+                  let end = start.checked_add(length).ok_or_else(lost)?;
+                  if end > self.ndblock { return Err(damaged("retired PFS extent exceeds image")); }
+                  occupied.push((start, end));
               }
               occupied.sort_unstable_by_key(|range| range.0);
               let mut cursor = 1 + self.inode_blocks;
@@ -165,7 +170,7 @@ jobs:
               };
               let stored_len = if kind == Kind::Dir { BLOCK } else { len };
               let blocks = stored_len.div_ceil(BLOCK).max(1);
-              let block = match self.find_free_run(blocks, budget)? {
+              let block = match self.find_free_run(blocks, budget, &c.unavailable)? {
                   Some(block) => block,
                   None => return Ok(Err(NO_ROOM.to_string())),
               };
@@ -224,6 +229,43 @@ jobs:
           if source.count(needle) != 1:
               raise SystemExit("PFS add-node insertion point changed")
           source = source.replace(needle, add_helper + needle, 1)
+          old_changes = """struct Changes {
+              data: Vec<Write>,
+              /// Rewritten (cleared when gone).
+              inodes: BTreeSet<u32>,
+              dirs: BTreeSet<u32>,
+              /// Their `..` entry is rewritten.
+              moved: BTreeSet<u32>,
+              tables: bool,
+          }"""
+          new_changes = """struct Changes {
+              data: Vec<Write>,
+              /// Rewritten (cleared when gone).
+              inodes: BTreeSet<u32>,
+              dirs: BTreeSet<u32>,
+              /// Their `..` entry is rewritten.
+              moved: BTreeSet<u32>,
+              tables: bool,
+              /// Runs retired by this plan are not reusable until its journal commits.
+              unavailable: Vec<(u64, u64)>,
+          }"""
+          if source.count(old_changes) != 1:
+              raise SystemExit("PFS Changes structure changed")
+          source = source.replace(old_changes, new_changes, 1)
+
+          old_delete = """            if let Some(slot) = self.inodes.get_mut(ino as usize) {
+                  *slot = None;
+              }"""
+          new_delete = """            if let Some(inode) = self.inodes.get(ino as usize).and_then(Option::as_ref) {
+                  budget.grow(&mut c.unavailable)?;
+                  c.unavailable.push((inode.block, inode.blocks));
+              }
+              if let Some(slot) = self.inodes.get_mut(ino as usize) {
+                  *slot = None;
+              }"""
+          if source.count(old_delete) != 1:
+              raise SystemExit("PFS delete extent-retirement point changed")
+          source = source.replace(old_delete, new_delete, 1)
           old_missing = "            Ok(None) => return Ok(Err(NO_ROOM.to_string())),"
           new_missing = "            Ok(None) => return self.add_node(c, budget, path, len, Some(data), Kind::File),"
           if source.count(old_missing) != 1:
@@ -278,6 +320,13 @@ jobs:
           } else {
               old.block
           };
+          if relocated {
+              budget.grow(&mut c.unavailable)?;
+              c.unavailable.push((old.block, old.blocks));
+          } else if blocks < old.blocks {
+              budget.grow(&mut c.unavailable)?;
+              c.unavailable.push((old.block + blocks, old.blocks - blocks));
+          }
           budget.reserve(&mut c.data, 2)?;
           if let Data::Bytes(b) = data {
               budget.charge(b.len() as u64)?;

@@ -74,7 +74,7 @@ jobs:
           from pathlib import Path
           path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-pfs/src/edit.rs")
           source = path.read_text()
-          needle = "    fn put(\\n        &mut self,\\n        c: &mut Changes,"
+          needle = "    fn put(\n        &mut self,\n        c: &mut Changes,"
           allocator = """    /// Finds a contiguous run not referenced by any live inode.
           fn find_free_run(&self, blocks: u64, budget: &mut Budget) -> Result<Option<u64>, Vec<String>> {
               if blocks == 0 { return Ok(None); }

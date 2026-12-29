@@ -1,0 +1,1055 @@
+name: Build Android APK (Lite & Full) - Manual
+
+on:
+  workflow_dispatch:
+    inputs:
+      regenerate:
+        description: "Régénérer les fichiers de configuration et ressources"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurer le SDK Android
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Préparer Rust et Android NDK pour Dump Forge
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup update stable
+          rustup default stable
+          # Dump Forge impose Rust 1.100.0 via son rust-toolchain.toml.
+          # Installer la cible pour CE toolchain, pas seulement pour stable.
+          rustup toolchain install 1.100.0 --profile minimal --target aarch64-linux-android
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+
+      - name: Récupérer Dump Forge (version épinglée)
+        run: |
+          set -e
+          mkdir -p native
+          git clone https://github.com/quer3q/ps5-dump-forge.git native/ps5-dump-forge
+          git -C native/ps5-dump-forge checkout 5fd2ce865fcf6d51f1f29f46b57d57fd22a94c70
+
+          # edit_rebuild conserve le comportement historique si output == source.
+          # Un output distinct publie le package reconstruit comme nouveau fichier et préserve l'original.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/convert.rs")
+          source = path.read_text()
+          old = "    let in_place = rebuild;"
+          new = "    let in_place = rebuild && req.output == req.source;"
+          if source.count(old) != 1:
+              raise SystemExit("Point d'insertion de la reconstruction non destructive introuvable")
+          path.write_text(source.replace(old, new, 1))
+          PY
+
+          # Android SAF works with bounded buffers: avoid the desktop 64 MiB staging windows.
+          REMOTE_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-core/src/remote.rs
+          sed -i 's/const WINDOW_MAX: usize = 64 << 20;/const WINDOW_MAX: usize = 4 << 20;/' "$REMOTE_FILE"
+          sed -i 's/const WRITE_CHUNK: usize = 64 << 20;/const WRITE_CHUNK: usize = 4 << 20;/' "$REMOTE_FILE"
+
+          # PFS has no on-disk free-block bitmap: derive free contiguous runs from live inode extents.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-pfs/src/edit.rs")
+          source = path.read_text()
+          needle = "    fn put(\n        &mut self,\n        c: &mut Changes,"
+          allocator = """    /// Finds a contiguous run not referenced by any live inode.
+          fn find_free_run(&self, blocks: u64, budget: &mut Budget, unavailable: &[(u64, u64)]) -> Result<Option<u64>, Vec<String>> {
+              if blocks == 0 { return Ok(None); }
+              let count = self.inodes.iter().filter(|inode| inode.is_some()).count() + unavailable.len();
+              let held = (count as u64).saturating_mul(std::mem::size_of::<(u64, u64)>() as u64);
+              budget.charge(held)?;
+              let mut occupied = Vec::with_capacity(count);
+              for inode in self.inodes.iter().flatten() {
+                  if inode.blocks == 0 { continue; }
+                  let end = inode.block.checked_add(inode.blocks).ok_or_else(lost)?;
+                  if end > self.ndblock { return Err(damaged("inode extent exceeds PFS image")); }
+                  occupied.push((inode.block, end));
+              }
+              for &(start, length) in unavailable {
+                  let end = start.checked_add(length).ok_or_else(lost)?;
+                  if end > self.ndblock { return Err(damaged("retired PFS extent exceeds image")); }
+                  occupied.push((start, end));
+              }
+              occupied.sort_unstable_by_key(|range| range.0);
+              let mut cursor = 1 + self.inode_blocks;
+              for (start, end) in occupied {
+                  if end <= cursor { continue; }
+                  if start > cursor && start - cursor >= blocks {
+                      budget.release(held);
+                      return Ok(Some(cursor));
+                  }
+                  cursor = cursor.max(end);
+              }
+              let found = (self.ndblock.saturating_sub(cursor) >= blocks).then_some(cursor);
+              budget.release(held);
+              Ok(found)
+          }
+
+"""
+          if source.count(needle) != 1:
+              raise SystemExit("PFS Put allocator insertion point changed")
+          source = source.replace(needle, allocator + needle, 1)
+
+          # Reuse deleted inode slots and their released extents for new PFS files and folders.
+          image_path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-pfs/src/image.rs")
+          image_source = image_path.read_text()
+          if image_source.count("fn inode(\n") != 1:
+              raise SystemExit("PFS inode serializer insertion point changed")
+          image_path.write_text(image_source.replace("fn inode(\n", "pub(crate) fn inode(\n", 1))
+          imports = "    DIRENT_DIR, DIRENT_DOT, DIRENT_DOTDOT, DIRENT_FILE, FLAG_INTERNAL,"
+          if source.count(imports) != 1:
+              raise SystemExit("PFS edit imports changed")
+          source = source.replace(imports, "    DIRENT_DIR, DIRENT_DOT, DIRENT_DOTDOT, DIRENT_FILE, inode, FLAG_INTERNAL,", 1)
+
+          add_helper = """    fn add_node(
+              &mut self, c: &mut Changes, budget: &mut Budget, path: &str,
+              len: u64, data: Option<&Data>, kind: Kind,
+          ) -> Step {
+              if path.is_empty() || path.starts_with('/') || path.ends_with('/')
+                  || path.split('/').any(str::is_empty) {
+                  return Ok(Err(format!("{path:?}: bad path")));
+              }
+              if path.split('/').any(|part| name_problem(part).is_some()) {
+                  return Ok(Err(format!("{path:?}: invalid PFS path component")));
+              }
+              if path.split('/').count() as u32 > MAX_DEPTH {
+                  return Ok(Err(format!("{path:?}: PFS path is too deep")));
+              }
+              if self.find(path).map_err(|e| vec![e])?.is_some() {
+                  return Ok(Err(format!("{path}: already exists")));
+              }
+              let (parent_path, name) = path.rsplit_once('/').unwrap_or(("", path));
+              let (parent_ino, parent_range, canonical_parent) = if parent_path.is_empty() {
+                  (self.uroot, self.root.clone(), String::new())
+              } else {
+                  let parent_index = match self.find(parent_path).map_err(|e| vec![e])? {
+                      Some(index) => index,
+                      None => return Ok(Err(format!("{parent_path}: parent folder not found"))),
+                  };
+                  let parent = self.nodes.get(parent_index).ok_or_else(lost)?;
+                  if !parent.is_dir() {
+                      return Ok(Err(format!("{parent_path}: parent is not a folder")));
+                  }
+                  (parent.ino, parent.children.clone(), parent.path.clone())
+              };
+              let parent_inode = self.inode(parent_ino).cloned().ok_or_else(lost)?;
+              let dots = dirent_len(1) + dirent_len(2);
+              let used: u64 = self.kids(parent_ino, parent_range)
+                  .filter_map(|index| self.nodes.get(index))
+                  .map(|node| dirent_len(node.name.len()))
+                  .sum();
+              if dots + used + dirent_len(name.len()) > parent_inode.size {
+                  return Ok(Err(format!("{parent_path}: directory has no free entry space")));
+              }
+              let ino = match self.inodes.iter().position(|slot| slot.is_none()) {
+                  Some(index) => match u32::try_from(index) {
+                      Ok(ino) => ino,
+                      Err(_) => return Ok(Err("PFS inode index exceeds 32 bits".into())),
+                  },
+                  None => return Ok(Err("PFS has no free inode slot; delete an entry first".into())),
+              };
+              let stored_len = if kind == Kind::Dir { BLOCK } else { len };
+              let blocks = stored_len.div_ceil(BLOCK).max(1);
+              let block = match self.find_free_run(blocks, budget, &c.unavailable)? {
+                  Some(block) => block,
+                  None => return Ok(Err(NO_ROOM.to_string())),
+              };
+              if block > i32::MAX as u64 || blocks > u32::MAX as u64 {
+                  return Ok(Err("PFS contiguous extent exceeds the 32-bit inode address space".into()));
+              }
+              let full_path = if canonical_parent.is_empty() {
+                  name.to_string()
+              } else {
+                  format!("{canonical_parent}/{name}")
+              };
+              let (mode, nlink, flags, size, payload) = if kind == Kind::Dir {
+                  let mut bytes = Vec::with_capacity(BLOCK as usize);
+                  bytes.extend_from_slice(&dirent(ino, DIRENT_DOT, "."));
+                  bytes.extend_from_slice(&dirent(parent_ino, DIRENT_DOTDOT, ".."));
+                  bytes.resize(BLOCK as usize, 0);
+                  (MODE_DIR | MODE_RX, 2u16, FLAG_READONLY, BLOCK, Data::Bytes(bytes))
+              } else {
+                  let payload = match data {
+                      Some(data) if len > 0 => data.clone(),
+                      Some(_) => Data::Zero(BLOCK),
+                      None => return Ok(Err("PFS file data is missing".into())),
+                  };
+                  (MODE_FILE | MODE_RX, 1u16, FLAG_READONLY, len, payload)
+              };
+              budget.grow(&mut c.data)?;
+              if let Data::Bytes(bytes) = &payload { budget.charge(bytes.len() as u64)?; }
+              budget.charge((full_path.len() + name.len() + 1) as u64 + SET_ENTRY)?;
+              mark(&mut c.inodes, ino, budget)?;
+              mark(&mut c.dirs, parent_ino, budget)?;
+              if kind == Kind::Dir {
+                  let parent = self.inode_mut(parent_ino)?;
+                  parent.nlink = parent.nlink.checked_add(1).ok_or_else(lost)?;
+                  mark(&mut c.inodes, parent_ino, budget)?;
+              }
+              self.inodes[ino as usize] = Some(Inode {
+                  mode, nlink, flags, size, block, blocks,
+              });
+              let index = self.nodes.len();
+              budget.grow(&mut self.nodes)?;
+              self.nodes.push(Node {
+                  name: name.to_string(), path: full_path, ino, kind, size,
+                  parent: parent_ino, offset: 0, reclen: dirent_len(name.len()) as u32,
+                  children: 0..0,
+              });
+              let adopted = self.adopted.entry(parent_ino).or_default();
+              budget.grow(adopted)?;
+              adopted.push(index);
+              c.tables = true;
+              c.data.push(Write { offset: block * BLOCK, data: payload, live: false });
+              Ok(Ok(()))
+          }
+
+"""
+          needle = "    fn put(\n        &mut self,\n        c: &mut Changes,"
+          if source.count(needle) != 1:
+              raise SystemExit("PFS add-node insertion point changed")
+          source = source.replace(needle, add_helper + needle, 1)
+          old_changes = """struct Changes {
+              data: Vec<Write>,
+              /// Rewritten (cleared when gone).
+              inodes: BTreeSet<u32>,
+              dirs: BTreeSet<u32>,
+              /// Their `..` entry is rewritten.
+              moved: BTreeSet<u32>,
+              tables: bool,
+          }"""
+          new_changes = """struct Changes {
+              data: Vec<Write>,
+              /// Rewritten (cleared when gone).
+              inodes: BTreeSet<u32>,
+              dirs: BTreeSet<u32>,
+              /// Their `..` entry is rewritten.
+              moved: BTreeSet<u32>,
+              tables: bool,
+              /// Runs retired by this plan are not reusable until its journal commits.
+              unavailable: Vec<(u64, u64)>,
+          }"""
+          if source.count(old_changes) != 1:
+              raise SystemExit("PFS Changes structure changed")
+          source = source.replace(old_changes, new_changes, 1)
+
+          old_delete = "            if let Some(slot) = self.inodes.get_mut(ino as usize) {\n                *slot = None;\n            }"
+          new_delete = "            if let Some(inode) = self.inodes.get(ino as usize).and_then(Option::as_ref) {\n                budget.grow(&mut c.unavailable)?;\n                c.unavailable.push((inode.block, inode.blocks));\n            }\n            if let Some(slot) = self.inodes.get_mut(ino as usize) {\n                *slot = None;\n            }"
+          if source.count(old_delete) != 1:
+              raise SystemExit("PFS delete extent-retirement point changed")
+          source = source.replace(old_delete, new_delete, 1)
+          old_missing = "            Ok(None) => return Ok(Err(NO_ROOM.to_string())),"
+          new_missing = "            Ok(None) => return self.add_node(c, budget, path, len, Some(data), Kind::File),"
+          if source.count(old_missing) != 1:
+              raise SystemExit("PFS Put missing-path branch changed")
+          source = source.replace(old_missing, new_missing, 1)
+          old_mkdir = "                Op::Mkdir { .. } => Err(NO_ROOM.to_string()),"
+          new_mkdir = "                Op::Mkdir { path } => self.add_node(&mut c, budget, path, BLOCK, None, Kind::Dir)?,"
+          if source.count(old_mkdir) != 1:
+              raise SystemExit("PFS mkdir dispatch changed")
+          source = source.replace(old_mkdir, new_mkdir, 1)
+          inode_write = "                    let block = u32::try_from(i.block).map_err(|_| lost())?;\n"
+          inode_full = "                    let full = inode(i.mode, i.nlink, i.flags, i.size, i.size, i.blocks, i.block, -1, self.time);\n                    out.push(live(at, Data::Bytes(full.to_vec())));\n"
+          if source.count(inode_write) != 1:
+              raise SystemExit("PFS inode full-write point changed")
+          source = source.replace(inode_write, inode_full + inode_write, 1)
+          old_no_room = """pub const NO_ROOM: &str =
+              "a .ffpfs keeps every file in one run: convert it to .exfat or .ffpkg to add files";"""
+          new_no_room = """pub const NO_ROOM: &str =
+              "the existing PFS image has no free contiguous run or directory entry space";"""
+          if source.count(old_no_room) != 1:
+              raise SystemExit("PFS allocation refusal message changed")
+          source = source.replace(old_no_room, new_no_room, 1)
+          old = """        let ino = node.ino;
+          if len > self.inode_mut(ino)?.blocks.saturating_mul(BLOCK) {
+              return Ok(Err(NO_ROOM.to_string()));
+          }
+          budget.reserve(&mut c.data, 2)?;
+          if let Data::Bytes(b) = data {
+              budget.charge(b.len() as u64)?;
+          }
+          mark(&mut c.inodes, ino, budget)?;
+          let i = self.inode_mut(ino)?;
+          let (start, blocks) = (i.block * BLOCK, len.div_ceil(BLOCK).max(1));
+          (i.size, i.blocks) = (len, blocks);
+          if len > 0 {
+              c.data.push(live(start, data.clone()));
+          }
+          if blocks * BLOCK > len {
+              c.data
+                  .push(live(start + len, Data::Zero(blocks * BLOCK - len)));
+          }
+"""
+          new = """        let ino = node.ino;
+          let old = self.inode_mut(ino)?.clone();
+          let blocks = len.div_ceil(BLOCK).max(1);
+          let relocated = blocks > old.blocks;
+          let block = if relocated {
+              match self.find_free_run(blocks, budget, &c.unavailable)? {
+                  Some(block) => block,
+                  None => return Ok(Err(NO_ROOM.to_string())),
+              }
+          } else {
+              old.block
+          };
+          if relocated {
+              budget.grow(&mut c.unavailable)?;
+              c.unavailable.push((old.block, old.blocks));
+          } else if blocks < old.blocks {
+              budget.grow(&mut c.unavailable)?;
+              c.unavailable.push((old.block + blocks, old.blocks - blocks));
+          }
+          budget.reserve(&mut c.data, 2)?;
+          if let Data::Bytes(b) = data {
+              budget.charge(b.len() as u64)?;
+          }
+          mark(&mut c.inodes, ino, budget)?;
+          let i = self.inode_mut(ino)?;
+          (i.block, i.size, i.blocks) = (block, len, blocks);
+          let start = block * BLOCK;
+          if len > 0 {
+              c.data.push(Write { offset: start, data: data.clone(), live: !relocated });
+          }
+          if blocks * BLOCK > len {
+              c.data.push(Write {
+                  offset: start + len,
+                  data: Data::Zero(blocks * BLOCK - len),
+                  live: !relocated,
+              });
+          }
+"""
+          if source.count(old) != 1:
+              raise SystemExit("PFS Put allocation body changed")
+          source = source.replace(old, new, 1)
+          needle = "                    out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));\n"
+          addition = needle + "                    let block = u32::try_from(i.block).map_err(|_| lost())?;\n                    out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));\n"
+          if source.count(needle) != 1:
+              raise SystemExit("PFS inode block-pointer write point changed")
+          source = source.replace(needle, addition, 1)
+          source = source.replace(
+              "/// Plans the writes that apply ops in order, reading only; every write is live. A Put\n/// overwrites a file's run, a Delete rewrites its folder and clears inodes (blocks just become\n/// unreferenced), a Rename rewrites folders within their runs.",
+              "/// Plans writes in order. Put reuses its run or allocates a contiguous extent released by a prior delete;\n/// Delete clears inodes, making their data extents available to the derived allocator."
+          )
+          path.write_text(source)
+
+          # Allow crash-journal recovery through an already-open SAF descriptor.
+          patch_path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-patch/src/lib.rs")
+          patch_source = patch_path.read_text()
+          recover_anchor = "/// Refuses writes past the image's end and a free write overlapping any other."
+          recover_impl = """/// Recover a transaction through a caller-owned seekable descriptor.
+          pub fn recover_image(image: &mut File, image_path: &Path, sync: Syncs) -> io::Result<Recovery> {
+              let journal = journal_path(image_path);
+              match std::fs::symlink_metadata(&journal) {
+                  Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Recovery::Clean),
+                  Err(e) => return Err(ctx(e, &format!("read {}", journal.display()))),
+                  Ok(_) => {}
+              }
+              restore(Some(image), None, &journal, sync)
+          }
+
+"""
+          if patch_source.count(recover_anchor) != 1:
+              raise SystemExit("Dump Forge journal recovery insertion point changed")
+          patch_path.write_text(patch_source.replace(recover_anchor, recover_impl + recover_anchor, 1))
+          PY
+
+          # Le pont Android est ajouté au workspace amont pour réutiliser son Cargo.lock.
+          cp -R native/ps5-engine native/ps5-dump-forge/android-bridge
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("native/ps5-dump-forge")
+          workspace = root / "Cargo.toml"
+          manifest = workspace.read_text()
+          needle = '  "app/src-tauri",'
+          if needle not in manifest:
+              raise SystemExit("Membre workspace Dump Forge introuvable")
+          manifest = manifest.replace(needle, needle + '\n  "android-bridge",', 1)
+          workspace.write_text(manifest)
+
+          bridge = root / "android-bridge/Cargo.toml"
+          content = bridge.read_text()
+          content = content.replace("../ps5-dump-forge/crates/", "../crates/")
+          content = content.replace("../ps5-dump-forge/vendor/", "../vendor/")
+          bridge.write_text(content)
+
+          # Android utilise l'implémentation Linux de renameat2.
+          path = root / "crates/ps5-dump-forge-core/src/finalize.rs"
+          source = path.read_text()
+          replacements = [
+              ('#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]',
+               '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "freebsd"))]'),
+              ('#[cfg(any(target_os = "macos", target_os = "linux"))]',
+               '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]'),
+              ('#[cfg(target_os = "linux")]\nmod imp {',
+               '#[cfg(any(target_os = "linux", target_os = "android"))]\nmod imp {'),
+              ('    target_os = "linux",\n    windows,',
+               '    target_os = "linux",\n    target_os = "android",\n    windows,'),
+          ]
+          for old, new in replacements:
+              if old not in source:
+                  raise SystemExit(f"Adaptation Android introuvable dans finalize.rs : {old!r}")
+              source = source.replace(old, new, 1)
+          path.write_text(source)
+          PY
+
+          # Ajoute au core un accès borné à un fichier interne, sans extraction.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/lib.rs")
+          source = path.read_text()
+          needle = 'pub fn inspect(path: &Path) -> anyhow::Result<Inspection> {'
+          addition = '''/// Reads a bounded range from one indexed file without extracting the package.
+          pub fn read_file_range(source: &Path, internal_path: &str, offset: u64, len: usize) -> anyhow::Result<Vec<u8>> {
+              use ps5upload_fpkg::source::SourceTree;
+              use std::sync::atomic::AtomicBool;
+              use anyhow::{bail, Context};
+              const MAX_READ: usize = 4 * 1024 * 1024;
+              if len > MAX_READ { bail!("internal read exceeds 4 MiB"); }
+              let kind = convert::Kind::of(source)?;
+              if matches!(kind, convert::Kind::Archive(_)) { bail!("archive preview is not supported"); }
+              let mut tree = convert::open_source(source, kind, &AtomicBool::new(false))?;
+              let file = tree.files().iter().find(|f| f.path == internal_path)
+                  .with_context(|| format!("internal file not found: {internal_path}"))?;
+              if offset > file.size { bail!("offset is beyond end of file"); }
+              let wanted = len.min(usize::try_from(file.size - offset).unwrap_or(usize::MAX));
+              tree.read_range(internal_path, offset, wanted).map_err(Into::into)
+          }
+          '''
+          if needle not in source:
+              raise SystemExit("Point d'insertion read_file_range introuvable")
+          source = source.replace(needle, addition + "\n" + needle, 1)
+          path.write_text(source)
+          PY
+
+          TREE_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-fpkg/src/tree.rs
+          sed -i 's/const MAX_INODES: u64 = 4_000_000;/const MAX_INODES: u64 = 500_000;/' "$TREE_FILE"
+          sed -i 's/const MAX_ENTRIES: usize = 1_000_000;/const MAX_ENTRIES: usize = 250_000;/' "$TREE_FILE"
+          sed -i 's/const MAX_PATH_BYTES: usize = 256 << 20;/const MAX_PATH_BYTES: usize = 32 << 20;/' "$TREE_FILE"
+          sed -i 's/const MAX_DIR_BYTES: u64 = 64 << 20;/const MAX_DIR_BYTES: u64 = 16 << 20;/' "$TREE_FILE"
+
+          # Autorise la lecture distante des PKG PS4/PS5 par fenêtres SAF, sans copie locale.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/remote.rs")
+          source = path.read_text()
+          old = '''        // ponytail: a `.pkg` or an archive isn't read (their readers take a local path).
+                  Kind::Pkg | Kind::Archive(_) => bail!(
+                      "{shown}: a .pkg or archive on another device can't be read yet: copy it to this \\
+                       device first"
+                  ),'''
+          new = '''        Kind::Pkg => {
+                      // Le PKG est lu à la demande via RemoteReader : jamais de copie locale géante.
+                      let mut r = reader()?;
+                      let len = r.len();
+                      let mut magic = [0u8; 4];
+                      r.read_exact(&mut magic)?;
+                      r.seek(SeekFrom::Start(0))?;
+                      if ps5upload_fpkg::ps4_pkg::is_ps4_magic(&magic) {
+                          Box::new(
+                              ps5upload_fpkg::ps4_pkg::Ps4Package::open(
+                                  Box::new(r),
+                                  len,
+                                  ps5upload_fpkg::crypto::DEFAULT_PASSCODE,
+                                  format!("pkg {shown}"),
+                              )?
+                          )
+                      } else {
+                          Box::new(
+                              ps5_dump_forge_fpkg::FpkgSource::from_reader(
+                                  Box::new(r),
+                                  len,
+                                  shown.clone(),
+                                  None,
+                              ).map_err(with_path)?
+                          )
+                      }
+                  }
+                  Kind::Archive(_) => bail!(
+                      "{shown}: an archive on another device can't be read yet"
+                  ),'''
+          if old not in source:
+              raise SystemExit("Bloc PKG distant Dump Forge introuvable")
+          source = source.replace(old, new, 1)
+          path.write_text(source)
+          PY
+
+          # Durcit les bornes des noms de fichiers des PKG PS3 avant tout déchiffrement.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/vendor/ps5upload-pkg/src/ps3.rs")
+          source = path.read_text()
+          old = """                    || name_off + name_size > ds
+                    || file_off.saturating_add(file_size) > ds
+          """
+          new = """                    || name_off.checked_add(name_size).map_or(true, |end| end > ds)
+                    || file_off.checked_add(file_size).map_or(true, |end| end > ds)
+          """
+          if old not in source:
+              raise SystemExit("Bornes de la table PS3 introuvables : patch de sécurité non appliqué")
+          source = source.replace(old, new, 1)
+          path.write_text(source)
+          PY
+
+          # Expose un index PS3 borné et validé pour Pkg Inspector (lecture seule).
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/vendor/ps5upload-pkg/src/ps3.rs")
+          source = path.read_text()
+          marker = "/// Reads a PS3 package. `size` is the file's length (for \"complete\")."
+          if marker not in source:
+              raise SystemExit("Insertion de l'index PS3 impossible")
+          addition = r'''
+          /// Une entrée de fichier PS3 déchiffrée, avec offset absolu dans le PKG.
+          #[derive(Debug, Clone, PartialEq, Eq)]
+          pub struct Ps3Item {
+              pub path: String,
+              pub size: u64,
+              pub offset: u64,
+          }
+
+          /// Déchiffre une plage après validation des blocs AES réellement lus.
+          /// La plage logique peut être valide alors que son dernier bloc AES est tronqué.
+          fn decrypt_bounded<R: Read + Seek>(r: &mut R, h: &Header, pos: u64, length: u64, source_size: u64) -> Option<Vec<u8>> {
+              if length == 0 || length > 16 << 20 { return None; }
+              let start = pos & !0xF;
+              let prefix = pos.checked_sub(start)? as usize;
+              let covered = (prefix as u64).checked_add(length)?;
+              let blocks = covered.checked_add(15)? / 16;
+              let padded_len = blocks.checked_mul(16)?;
+              let absolute_start = h.data_off.checked_add(start)?;
+              let absolute_end = absolute_start.checked_add(padded_len)?;
+              let logical_end = pos.checked_add(length)?;
+              if logical_end > h.data_size || absolute_end > source_size
+                  || (h.total_size != 0 && absolute_end > h.total_size) {
+                  return None;
+              }
+              decrypt(r, h, pos, length)
+          }
+
+          /// Construit un index borné sans extraire les données du jeu.
+          pub fn read_ps3_data_range<R: Read + Seek>(r: &mut R, size: u64, absolute_offset: u64, length: u64) -> Result<Vec<u8>, String> {
+              if length == 0 || length > 16 << 20 {
+                  return Err("PS3 read range outside supported bounds".into());
+              }
+              let mut raw = [0u8; 128];
+              r.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+              r.read_exact(&mut raw).map_err(|e| e.to_string())?;
+              let h = header(&raw)?;
+              let relative = absolute_offset.checked_sub(h.data_off).ok_or("PS3 item starts before data area")?;
+              let relative_end = relative.checked_add(length).ok_or("PS3 item range overflow")?;
+              let absolute_end = absolute_offset.checked_add(length).ok_or("PS3 absolute range overflow")?;
+              if relative_end > h.data_size || absolute_end > size {
+                  return Err("PS3 item range exceeds package bounds".into());
+              }
+              decrypt_bounded(r, &h, relative, length, size).ok_or_else(|| "PS3 item decryption failed".into())
+          }
+
+          pub fn read_ps3_indexed_file_range<R: Read + Seek>(
+              r: &mut R, size: u64, absolute_file_offset: u64, file_size: u64,
+              file_offset: u64, length: u64,
+          ) -> Result<Vec<u8>, String> {
+              if length == 0 || length > 16 << 20 || file_size == 0 {
+                  return Err("PS3 indexed file range outside supported bounds".into());
+              }
+              let mut raw = [0u8; 128];
+              r.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+              r.read_exact(&mut raw).map_err(|e| e.to_string())?;
+              let h = header(&raw)?;
+              let relative_file = absolute_file_offset.checked_sub(h.data_off)
+                  .ok_or("PS3 file starts before data area")?;
+              let relative_file_end = relative_file.checked_add(file_size)
+                  .ok_or("PS3 file extent overflow")?;
+              let absolute_file_end = absolute_file_offset.checked_add(file_size)
+                  .ok_or("PS3 absolute file extent overflow")?;
+              let requested_end = file_offset.checked_add(length)
+                  .ok_or("PS3 file range overflow")?;
+              if relative_file_end > h.data_size || absolute_file_end > size || requested_end > file_size {
+                  return Err("PS3 indexed file range exceeds declared file bounds".into());
+              }
+              let absolute = absolute_file_offset.checked_add(file_offset)
+                  .ok_or("PS3 absolute range overflow")?;
+              read_ps3_data_range(r, size, absolute, length)
+          }
+
+          fn find_ps3_item<'a>(items: &'a [Ps3Item], wanted: &str) -> Result<&'a Ps3Item, String> {
+              let exact: Vec<&Ps3Item> = items.iter().filter(|item| item.path == wanted).collect();
+              if exact.len() == 1 { return Ok(exact[0]); }
+              if exact.len() > 1 { return Err(format!("Duplicate PS3 path: {wanted}")); }
+              let folded: Vec<&Ps3Item> = items.iter()
+                  .filter(|item| item.path.eq_ignore_ascii_case(wanted)).collect();
+              match folded.as_slice() {
+                  [item] => Ok(*item),
+                  [] => Err(format!("PS3 file not found: {wanted}")),
+                  _ => Err(format!("Ambiguous PS3 path (case collision): {wanted}")),
+              }
+          }
+
+          pub fn read_ps3_item_range<R: Read + Seek>(r: &mut R, size: u64, wanted: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
+              let items = list_ps3_items(r, size)?;
+              let item = find_ps3_item(&items, wanted)?;
+              let absolute = item.offset.checked_add(offset).ok_or("PS3 file range overflow")?;
+              let end = offset.checked_add(length).ok_or("PS3 file range overflow")?;
+              if end > item.size { return Err("PS3 file range exceeds declared file size".into()); }
+              read_ps3_data_range(r, size, absolute, length)
+          }
+
+          pub fn read_ps3_item<R: Read + Seek>(r: &mut R, size: u64, wanted: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+              if max_bytes == 0 || max_bytes > 16 << 20 {
+                  return Err("PS3 read limit outside supported bounds".into());
+              }
+              let items = list_ps3_items(r, size)?;
+              let item = find_ps3_item(&items, wanted)?;
+              if item.size > max_bytes {
+                  return Err(format!("PS3 file exceeds read limit: {} bytes", item.size));
+              }
+              read_ps3_data_range(r, size, item.offset, item.size)
+          }
+
+          pub fn list_ps3_items<R: Read + Seek>(r: &mut R, size: u64) -> Result<Vec<Ps3Item>, String> {
+              let mut raw = [0u8; 128];
+              r.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+              r.read_exact(&mut raw).map_err(|_| "too small for a PS3 package".to_string())?;
+              let h = header(&raw)?;
+              let count = u64::from(h.item_count);
+              if count == 0 || count > 200_000 || h.data_off < 128 || h.data_size == 0 {
+                  return Err("PS3 item table outside supported bounds".into());
+              }
+              let table_len = count.checked_mul(32).ok_or("PS3 item table overflow")?;
+              if table_len > 16 << 20 {
+                  return Err("PS3 item table exceeds memory limit".into());
+              }
+              let table = decrypt_bounded(r, &h, 0, table_len, size)
+                  .ok_or("PS3 item table could not be decrypted")?;
+              let mut items = Vec::new();
+              for entry in table.chunks_exact(32) {
+                  let name_off = u64::from(be32(entry, 0));
+                  let name_size = u64::from(be32(entry, 4));
+                  let file_off = be64(entry, 8);
+                  let file_size = be64(entry, 16);
+                  let name_end = name_off.checked_add(name_size);
+                  let file_end = file_off.checked_add(file_size);
+                  if name_size == 0 || name_size > MAX_ITEM_NAME || name_end.map_or(true, |v| v > h.data_size)
+                      || file_end.map_or(true, |v| v > h.data_size) {
+                      continue;
+                  }
+                  let Some(raw_name) = decrypt_bounded(r, &h, name_off, name_size, size) else { continue; };
+                  let Ok(decoded_name) = String::from_utf8(raw_name) else { continue; };
+                  let name = decoded_name.trim_end_matches('\0').replace('\\', "/");
+                  let path = name.trim_matches('/').to_string();
+                  if path.is_empty() || path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains(':') || p.chars().any(char::is_control)) {
+                      continue;
+                  }
+                  let Some(offset) = h.data_off.checked_add(file_off) else { continue; };
+                  let Some(end) = offset.checked_add(file_size) else { continue; };
+                  if end > size { continue; }
+                  items.push(Ps3Item { path, size: file_size, offset });
+              }
+              items.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()).then_with(|| a.path.cmp(&b.path)));
+              if items.windows(2).any(|pair| pair[0].path == pair[1].path) {
+                  return Err("Duplicate PS3 internal path in package index".into());
+              }
+              Ok(items)
+          }
+
+          '''
+          source = source.replace(marker, addition + marker, 1)
+
+          # Le parseur de métadonnées utilise lui aussi le déchiffrement borné.
+          replacements = [
+              ("if let Some(table) = decrypt(r, &h, 0, n * 32)",
+               "if let Some(table) = decrypt_bounded(r, &h, 0, n * 32, size)"),
+              ("let Some(name) = decrypt(r, &h, name_off, name_size) else",
+               "let Some(name) = decrypt_bounded(r, &h, name_off, name_size, size) else"),
+              ("if let Some(sfo) = decrypt(r, &h, file_off, file_size)",
+               "if let Some(sfo) = decrypt_bounded(r, &h, file_off, file_size, size)"),
+          ]
+          for old, new in replacements:
+              if old not in source:
+                  raise SystemExit("Déchiffrement PS3 non borné introuvable : " + old)
+              source = source.replace(old, new, 1)
+
+          path.write_text(source)
+          PY
+
+          # PS4 writer: sortie SAF distante et vérification sans copie locale.
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("native/ps5-dump-forge")
+
+          writer = root / "vendor/ps5upload-fpkg/src/ps4_pkg_write.rs"
+          s = writer.read_text()
+          def rep(old, new, label):
+              global s
+              if old not in s:
+                  raise SystemExit("Patch PS4 writer introuvable : " + label)
+              s = s.replace(old, new, 1)
+          rep("fn write_at(out: &mut File, at: u64, data: &[u8]) -> Result<()> {",
+              "fn write_at(out: &mut dyn crate::PkgOut, at: u64, data: &[u8]) -> Result<()> {", "write_at")
+          rep("fn read_at(out: &mut File, at: u64, buf: &mut [u8]) -> Result<()> {",
+              "fn read_at(out: &mut dyn crate::PkgOut, at: u64, buf: &mut [u8]) -> Result<()> {", "read_at")
+          rep("    out: &mut File,\n    options: &Options,",
+              "    out: &mut dyn crate::PkgOut,\n    options: &Options,", "writer signature")
+          rep("    out.set_len(header.package_size)?;",
+              "    if header.package_size == 0 { return format_err(\"empty PS4 package size\"); }\n    out.seek(SeekFrom::Start(header.package_size - 1))?;\n    out.write_all(&[0])?;", "remote length")
+          rep("    out.sync_all()?;", "    out.sync_out()?;", "remote sync")
+          rep("    out: &mut File,\n    offset: u64,",
+              "    out: &mut dyn crate::PkgOut,\n    offset: u64,", "outer writer")
+
+          old = '''pub fn read_back(
+              path: &std::path::Path,
+              written: &Written,
+              progress: &mut dyn FnMut(u64, u64),
+              cancel: &AtomicBool,
+          ) -> Result<()> {
+              let file = File::open(path)?;
+              let len = file.metadata()?.len();
+              let mut p = crate::ps4_pkg::Ps4Package::open(
+                  Box::new(file),
+                  len,
+                  DEFAULT_PASSCODE,
+                  path.display().to_string(),
+              )
+              .map_err(|e| Error::Format(format!("the package could not be read back: {e}")))?;'''
+          new = '''pub fn read_back(
+              path: &std::path::Path,
+              written: &Written,
+              progress: &mut dyn FnMut(u64, u64),
+              cancel: &AtomicBool,
+          ) -> Result<()> {
+              let file = File::open(path)?;
+              let len = file.metadata()?.len();
+              read_back_reader(Box::new(file), len, path.display().to_string(), written, progress, cancel)
+          }
+
+          pub fn read_back_reader(
+              reader: Box<dyn crate::ReadSeek>,
+              len: u64,
+              label: String,
+              written: &Written,
+              progress: &mut dyn FnMut(u64, u64),
+              cancel: &AtomicBool,
+          ) -> Result<()> {
+              let mut p = crate::ps4_pkg::Ps4Package::open(
+                  reader, len, DEFAULT_PASSCODE, label,
+              )
+              .map_err(|e| Error::Format(format!("the package could not be read back: {e}")))?;'''
+          rep(old, new, "reader-based readback")
+          writer.write_text(s)
+
+          ps4 = root / "crates/ps5-dump-forge-core/src/ps4.rs"
+          s = ps4.read_text()
+          marker = 'pub(crate) const OPTIONS: &str = "a PS4 game takes no LZ4 or zstd pack, backport, AMPR runtime, metadata, DLC package or DLC strip option";'
+          if marker not in s:
+              raise SystemExit("PS4 adapter insertion point not found")
+          adapters = r'''
+
+          enum Ps4Part {
+              Local(crate::finalize::Part),
+              Peer(crate::remote::RemotePart),
+          }
+          impl Ps4Part {
+              fn path(&self) -> &Path {
+                  match self { Self::Local(p) => p.path(), Self::Peer(p) => p.path() }
+              }
+              fn publish(self, output: &Path) -> anyhow::Result<()> {
+                  match self { Self::Local(p) => p.publish(output), Self::Peer(p) => p.publish(output) }
+              }
+          }
+          enum Ps4Handle {
+              Local(std::fs::File),
+              Peer(crate::remote::RemotePkgOut),
+          }
+          impl Ps4Handle {
+              fn pkg(&mut self) -> &mut dyn ps5upload_fpkg::PkgOut {
+                  match self { Self::Local(f) => f, Self::Peer(p) => p }
+              }
+              fn len(&self) -> anyhow::Result<u64> {
+                  use ps5upload_fpkg::PkgOut;
+                  Ok(match self { Self::Local(f) => f.metadata()?.len(), Self::Peer(p) => p.out_len()? })
+              }
+              fn reader(&self) -> anyhow::Result<Box<dyn ps5upload_fpkg::ReadSeek>> {
+                  use ps5upload_fpkg::PkgOut;
+                  Ok(match self { Self::Local(f) => Box::new(f.try_clone()?), Self::Peer(p) => Box::new(p.try_clone_out()?) })
+              }
+              fn finish(self) -> anyhow::Result<()> {
+                  if let Self::Peer(p) = self { p.finish().context("syncing remote PS4 package")?; }
+                  Ok(())
+              }
+          }
+          '''
+          s = s.replace(marker, marker + adapters, 1)
+
+          old = '''    if crate::remote::is_remote(out) {
+                  return Err(preflight_failed(vec![
+                      "a PS4 package is written on this device".into(),
+                  ]));
+              }
+              ctx.progress("preflight", 1, 1);'''
+          new = '''    let remote_out = crate::remote::is_remote(out);
+              ctx.progress("preflight", 1, 1);'''
+          if old not in s: raise SystemExit("PS4 local-only refusal not found")
+          s = s.replace(old, new, 1)
+
+          old = "    let checked = preflight::destination(dir, room, size, ctx.cancel);"
+          new = '''    let checked = if remote_out {
+              crate::remote::destination(dir, room)
+          } else {
+              preflight::destination(dir, room, size, ctx.cancel)
+          };'''
+          if old not in s: raise SystemExit("PS4 destination preflight not found")
+          s = s.replace(old, new, 1)
+
+          start = s.index("    // No shadowing:")
+          end_marker = '    .map_err(|e| anyhow::anyhow!("reading the PS4 package back: {e}"))?;'
+          end = s.index(end_marker, start) + len(end_marker)
+          replacement = r'''    let part_path = crate::finalize::part_path(out, ctx.job);
+              let (mut part, mut file) = if remote_out {
+                  let (part, pkg) = crate::remote::RemotePkgOut::create(&part_path)?;
+                  (Ps4Part::Peer(part), Ps4Handle::Peer(pkg))
+              } else {
+                  let (part, file) = crate::finalize::Part::create_file(&part_path)?;
+                  (Ps4Part::Local(part), Ps4Handle::Local(file))
+              };
+              #[cfg(target_os = "freebsd")]
+              if let (Ps4Part::Local(part), Some(dest)) = (&mut part, &checked.dest) {
+                  part.set_dest(dest);
+              }
+              let image = std::cell::Cell::new(0u64);
+              let written = write::write(
+                  tree.as_mut(),
+                  file.pkg(),
+                  &write::Options::default(),
+                  &mut |step, done, of| match step {
+                      write::Step::Write => { image.set(of); ctx.progress("compress", done, of); }
+                      write::Step::Hash => ctx.progress("write", done, of),
+                  },
+                  ctx.cancel,
+              ).map_err(|e| anyhow::anyhow!("writing the PS4 package: {e}"))?;
+              ctx.log(format!("PS4 package: {}", written.content_id));
+              let len = file.len()?;
+              let reader = file.reader()?;
+              file.finish()?;
+              ctx.check()?;
+              write::read_back_reader(
+                  reader, len, part.path().display().to_string(), &written,
+                  &mut |done, of| ctx.progress("verify", done, of), ctx.cancel,
+              ).map_err(|e| anyhow::anyhow!("reading the PS4 package back: {e}"))?;'''
+          s = s[:start] + replacement + s[end:]
+
+          old = '''        if let Some(backup) = part.replace(out)? {
+                      ctx.log(format!(
+                          "in place: the original package is still at {}; delete it once the new one works",
+                          backup.display()
+                      ));
+                  }
+                  checks.push(format!("replaced {} with the verified copy", out.display()));
+              } else {
+                  part.publish(out)?;
+                  checks.push(format!("published {}", out.display()));
+              }'''
+          new = '''        let Ps4Part::Local(part) = part else {
+                      anyhow::bail!("a remote PS4 package cannot be replaced in place");
+                  };
+                  if let Some(backup) = part.replace(out)? {
+                      ctx.log(format!(
+                          "in place: the original package is still at {}; delete it once the new one works",
+                          backup.display()
+                      ));
+                  }
+                  checks.push(format!("replaced {} with the verified copy", out.display()));
+              } else {
+                  part.publish(out)?;
+                  checks.push(format!("published {}", out.display()));
+              }'''
+          if old not in s: raise SystemExit("PS4 publish block not found")
+          s = s.replace(old, new, 1)
+          ps4.write_text(s)
+          PY
+
+      - name: Tests unitaires du moteur natif
+        working-directory: native/ps5-dump-forge
+        run: |
+          set -e
+          cargo test -p ps5-engine-android --lib
+
+      - name: Compiler Dump Forge pour Android ARM64
+        working-directory: native/ps5-dump-forge/android-bridge
+        run: |
+          set -e
+          mkdir -p android-link-libs
+          printf 'INPUT(-lc)\n' > android-link-libs/libpthread.so
+          NDK_LLVM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CXX_RUNTIME="$NDK_LLVM/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+          test -f "$CXX_RUNTIME"
+          export CXXSTDLIB=c++_shared
+          export RUSTFLAGS="${RUSTFLAGS:-} -L native=$PWD/android-link-libs -C link-arg=-Wl,--no-as-needed -C link-arg=-lc++_shared -C link-arg=-Wl,--as-needed"
+          cargo ndk -t arm64-v8a -P 26 -o ../../../app/src/main/jniLibs build -p ps5-engine-android --release
+          mkdir -p ../../../app/src/main/jniLibs/arm64-v8a
+          cp "$CXX_RUNTIME" ../../../app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+          LLVM_READELF="$NDK_LLVM/bin/llvm-readelf"
+          LLVM_NM="$NDK_LLVM/bin/llvm-nm"
+          ENGINE="../../../app/src/main/jniLibs/arm64-v8a/libps5engine.so"
+          "$LLVM_NM" -D --defined-only "$CXX_RUNTIME" | grep -F '_ZTVN10__cxxabiv116__enum_type_infoE'
+          "$LLVM_READELF" -d "$ENGINE" | grep -F 'libc++_shared.so'
+          test -s "$ENGINE"
+          test -s ../../../app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+
+      - name: Nettoyer les anciens fichiers conflictuels
+        run: |
+          echo "Suppression des anciens fichiers obsolètes..."
+          rm -f app/src/main/java/com/venice/pkgmerger/PkgManagerHelper.kt
+
+      - name: Isoler les univers lourds pour la version Full (laissant Lite allégée)
+        run: |
+          echo "Séparation des assets pour créer une vraie version LITE..."
+          mkdir -p app/src/full/res/drawable
+          mkdir -p app/src/full/res/raw
+
+          for dir in app/src/main/res/drawable app/src/main/res/raw; do
+            if [ -d "$dir" ]; then
+              for f in "$dir"/*; do
+                if [ -f "$f" ]; then
+                  filename=$(basename "$f")
+                  # Normalise d'abord les noms, y compris les caractères invisibles
+                  # présents dans certains anciens assets Fortnite.
+                  clean_name=$(printf '%s' "$filename" | sed 's/\.png\.png$/.png/g' | sed 's/\.mp3\.mp3$/.mp3/g' | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_.-')
+                  case "$clean_name" in
+                    chest_closed_fn.*) clean_name="fn_chest_closed.${clean_name##*.}" ;;
+                    chest_open_fn.*) clean_name="fn_chest_open.${clean_name##*.}" ;;
+                  esac
+                  if echo "$clean_name" | grep -qE '^(fn_|gow_|universe|bus_sound|chest_.*_fn)'; then
+                    sub=$(basename "$dir")
+                    echo "Basculement de $filename vers Full (exclu de Lite)"
+                    mv "$f" "app/src/full/res/$sub/$clean_name"
+                  fi
+                fi
+              done
+            fi
+          done
+
+          for dir in app/src/main/res/drawable app/src/main/res/raw; do
+            if [ -d "$dir" ]; then
+              for f in "$dir"/*; do
+                if [ -f "$f" ]; then
+                  filename=$(basename "$f")
+                  clean_name=$(echo "$filename" | sed 's/\.png\.png$/\.png/g' | sed 's/\.mp3\.mp3$/\.mp3/g' | sed 's/\.ogg\.ogg$/\.ogg/g')
+                  clean_name=$(echo "$clean_name" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_.-')
+                  if ! echo "$clean_name" | grep -q '^[a-z]'; then
+                    clean_name="img_${clean_name}"
+                  fi
+                  if [ "$filename" != "$clean_name" ]; then
+                    mv "$f" "$dir/$clean_name"
+                  fi
+                fi
+              done
+            fi
+          done
+
+      - name: Générer le projet Android v2.2.0 (Lite & Full)
+        env:
+          REGENERATE: ${{ inputs.regenerate }}
+        run: bash scripts/generate-project-v2.2.0.sh
+      - name: Préparer la clé de signature permanente
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          mkdir -p app
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "Décodage de la clé permanente..."
+            echo "$SIGNING_KEY" | base64 --decode > app/release.jks
+          else
+            echo "Erreur : Le secret SIGNING_KEY est introuvable !"
+            exit 1
+          fi
+
+      - name: Build APK Release (Full & Lite)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+        run: |
+          gradle testFullDebugUnitTest testLiteDebugUnitTest --no-daemon --stacktrace
+          gradle clean assembleFullRelease assembleLiteRelease --no-daemon --stacktrace
+
+      - name: Vérifier les noms réellement intégrés aux APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          if [ -z "$AAPT" ]; then
+            echo "::error::Impossible de trouver aapt dans le SDK Android."
+            exit 1
+          fi
+
+          check_app_name() {
+            local apk="$1"
+            local expected="$2"
+            local badging
+            local actual
+
+            if [ ! -f "$apk" ]; then
+              echo "::error::APK introuvable : $apk"
+              exit 1
+            fi
+
+            badging="$("$AAPT" dump badging "$apk")"
+            actual="$(printf '%s\n' "$badging" | sed -n "s/^application-label:'\\(.*\\)'$/\\1/p" | head -n 1)"
+
+            echo "APK : $apk"
+            echo "Nom attendu : $expected"
+            echo "Nom réellement intégré : $actual"
+
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::Nom incorrect dans $apk. Attendu : '$expected' ; obtenu : '$actual'."
+              exit 1
+            fi
+            echo "Nom vérifié avec succès."
+          }
+
+          check_app_name "app/build/outputs/apk/full/release/app-full-release.apk" "⚡️ PS PKG Freedom Hub"
+          check_app_name "app/build/outputs/apk/lite/release/app-lite-release.apk" "⚡️ PS PKG Freedom Hub Lite"
+
+      - name: Renommer les APKs v2.2.0 (Full & Lite)
+        run: |
+          cp app/build/outputs/apk/full/release/app-full-release.apk PkgMerger-v2.2.0-full.apk
+          cp app/build/outputs/apk/lite/release/app-lite-release.apk PkgMerger-v2.2.0-lite.apk
+
+      - name: Upload APKs (Full & Lite)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-merger-v2.2.0-apks
+          path: |
+            PkgMerger-v2.2.0-full.apk
+            PkgMerger-v2.2.0-lite.apk
+          if-no-files-found: error

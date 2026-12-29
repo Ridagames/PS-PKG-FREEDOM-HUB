@@ -81,7 +81,9 @@ jobs:
           remote = "crates/ps5-dump-forge-core/src/remote.rs"
           need(remote, "const WINDOW_MAX: usize = 64 << 20;")
           need(remote, "const WRITE_CHUNK: usize = 64 << 20;")
-          need(remote, "Kind::Pkg | Kind::Archive(_) => bail!(")
+          need(remote, "        // ponytail: a `.pkg` or an archive isn't read (their readers take a local path).")
+          need(remote, "        Kind::Pkg | Kind::Archive(_) => bail!(")
+          need(remote, "device first")
           need(remote, "pub fn is_remote(path: &Path) -> bool {")
           pfs = "crates/ps5-dump-forge-pfs/src/edit.rs"
           need(pfs, "    fn put(\n        &mut self,\n        c: &mut Changes,")
@@ -93,7 +95,7 @@ jobs:
           need(pfs, "                    let block = u32::try_from(i.block).map_err(|_| lost())?;\n")
           need(pfs, "                    out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));\n")
           need(pfs, 'pub const NO_ROOM: &str =\n    "a .ffpfs keeps every file in one run: convert it to .exfat or .ffpkg to add files";')
-          need(pfs, "/// Plans the writes that apply ops in order;")
+          need(pfs, "/// Plans the writes that apply `ops` in order, reading only; every write is `live`. A Put")
           need("crates/ps5-dump-forge-pfs/src/image.rs", "fn inode(\n")
           need("crates/ps5-dump-forge-patch/src/lib.rs",
                "/// Refuses writes past the image's end and a free write overlapping any other.")

@@ -50,7 +50,7 @@ jobs:
           mkdir -p native
           git clone https://github.com/quer3q/ps5-dump-forge.git native/ps5-dump-forge
           git -C native/ps5-dump-forge checkout 66e78f697279b619742f3314925b26a74b586480
-          
+
           # v0.7.3 gère nativement les reconstructions non destructives :
           # un output distinct est détecté par edit_job::elsewhere(req), sans patch du core.
           python3 - <<'PY'
@@ -1072,7 +1072,7 @@ jobs:
               checks += 1
               if needle not in (root / path).read_text():
                   errors.append(f"{label}: absent")
-          
+
           contains("Cargo.toml", 'version = "0.7.3"', "Version Dump Forge")
           contains("rust-toolchain.toml", 'channel = "1.100.0"', "Toolchain Rust")
           need("crates/ps5-dump-forge-core/src/convert.rs",

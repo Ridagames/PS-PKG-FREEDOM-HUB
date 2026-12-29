@@ -1648,10 +1648,16 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledChoices("REMPLACEMENT DANS LE FAKE PKG\nLe fichier sera remplacé dans un nouveau .pkg. L'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
                     if(selected==1) beginFakePkgRebuild(edits,source,replacement)
                 }
+            } else if(mode=="ffpkg_add") showStyledChoices("AJOUT UFS2 DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\\nLes métadonnées d'allocation UFS2 seront mises à jour. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
+                if(selected==1) runDirectEditorTask("AJOUT FFPKG") { report ->
+                    val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)
+                    "Fichier "+path+" ajouté dans l'image UFS2. "+result.length+" octets ; "+result.segmentCount+" écritures. Les groupes cylindriques, bitmaps et compteurs d'allocation sont actualisés."
+                }
+            }
             } else if(mode=="ffpkg") showStyledChoices("REMPLACEMENT FFPKG DÉFINITIF\nLe système de fichiers ou le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPKG") { report ->
                     val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceFileByPath(path,replacement)
-                    "Fichier "+path+" modifié directement dans la source. Inode "+result.inodeNumber+" ; "+result.segmentCount+" segments. Les éventuels hashes ou manifestes externes ne sont pas recalculés."
+                    "Fichier "+path+" remplacé directement dans la source. "+result.length+" octets ; "+result.segmentCount+" écritures. Les éventuels hashes ou manifestes externes ne sont pas recalculés."
                 }
             }
             else if(mode=="exfat_add") showStyledChoices("AJOUT exFAT : ALLOCATION CONTIGUË NoFatChain — VOLUME MODIFIÉ SUR PLACE",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
@@ -2651,7 +2657,7 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(icon)
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
             val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-            val supportsAdd=extension in setOf("pkg","exfat")
+            val supportsAdd=extension in setOf("pkg","exfat","ffpkg")
             val supportsReplace=extension in setOf("pkg","exfat","ffpkg","ffpfs") &&
                 !isEncryptedPkgTree() && inspection?.platform!="PS3"
             if(isDir && supportsAdd && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
@@ -2898,6 +2904,14 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             return
         }
+        if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="ffpkg") {
+            showStyledChoices("AJOUT UFS2 DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
+                listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
+                if(choice==0) showAddFile(targetDirectory)
+                else createUfs2Directory(targetDirectory)
+            }
+            return
+        }
         if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="exfat") {
             showStyledChoices("AJOUTER DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
                 listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
@@ -2924,6 +2938,26 @@ open class PkgInspectorHost : ConverterActivity() {
                         org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("path",normalized)).toString(),
                         source
                     )
+                }
+            }
+        }
+    }
+
+    private fun createUfs2Directory(targetDirectory:String) {
+        val source=selectedUri ?: return
+        val folder=targetDirectory.replace('\\\\','/').trim('/')
+        val initial=if(folder.isBlank()) "" else "$folder/"
+        val prompt=if(folder.isBlank()) "CHEMIN DU NOUVEAU DOSSIER UFS2" else "CHEMIN DU DOSSIER À CRÉER DANS $folder"
+        promptDirectPath(prompt,initial) { path ->
+            val normalized=path.replace('\\\\','/').trim('/')
+            if(normalized.isBlank() || normalized==folder) {
+                showStyledText("CRÉER UN DOSSIER UFS2","Indique le nom du dossier.",false)
+            } else {
+                showStyledChoices("CRÉER LE DOSSIER UFS2 « "+normalized+" » SUR L'IMAGE SÉLECTIONNÉE ?\\nL'image sera modifiée directement.",listOf("ANNULER","CONFIRMER LA CRÉATION")) { selected ->
+                    if(selected==1) runDirectEditorTask("CRÉATION DOSSIER UFS2") { report ->
+                        FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.createDirectory(normalized)
+                        "Dossier "+normalized+" créé dans le volume UFS2 ; un inode et les blocs nécessaires ont été alloués."
+                    }
                 }
             }
         }

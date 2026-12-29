@@ -169,6 +169,9 @@ jobs:
                   Some(block) => block,
                   None => return Ok(Err(NO_ROOM.to_string())),
               };
+              if block > i32::MAX as u64 || blocks > u32::MAX as u64 {
+                  return Ok(Err("PFS contiguous extent exceeds the 32-bit inode address space".into()));
+              }
               let full_path = if canonical_parent.is_empty() {
                   name.to_string()
               } else {
@@ -236,6 +239,13 @@ jobs:
           if source.count(inode_write) != 1:
               raise SystemExit("PFS inode full-write point changed")
           source = source.replace(inode_write, inode_full + inode_write, 1)
+          old_no_room = """pub const NO_ROOM: &str =
+              "a .ffpfs keeps every file in one run: convert it to .exfat or .ffpkg to add files";"""
+          new_no_room = """pub const NO_ROOM: &str =
+              "the existing PFS image has no free contiguous run or directory entry space";"""
+          if source.count(old_no_room) != 1:
+              raise SystemExit("PFS allocation refusal message changed")
+          source = source.replace(old_no_room, new_no_room, 1)
           old = """        let ino = node.ino;
           if len > self.inode_mut(ino)?.blocks.saturating_mul(BLOCK) {
               return Ok(Err(NO_ROOM.to_string()));

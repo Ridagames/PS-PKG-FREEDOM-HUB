@@ -417,10 +417,16 @@ jobs:
           if source.count(needle) != 1:
               raise SystemExit("PFS inode block-pointer write point changed")
           source = source.replace(needle, addition, 1)
-          source = source.replace(
-              "/// Plans the writes that apply ops in order, reading only; every write is live. A Put\n/// overwrites a file's run, a Delete rewrites its folder and clears inodes (blocks just become\n/// unreferenced), a Rename rewrites folders within their runs.",
-              "/// Plans writes in order. Put reuses its run or allocates a contiguous extent released by a prior delete;\n/// Delete clears inodes, making their data extents available to the derived allocator."
-          )
+          old_doc = """/// Plans the writes that apply `ops` in order, reading only; every write is `live`. A Put
+          /// overwrites a file's run, a Delete rewrites its folder and clears inodes (blocks just become
+          /// unreferenced), a Rename rewrites folders within their runs. The image never grows; open and
+          /// plan stay within [`MEMORY_LIMIT`]."""
+          new_doc = """/// Plans writes in order. Put reuses its run or allocates a contiguous extent released by a prior delete;
+          /// Delete clears inodes, making their data extents available to the derived allocator. The image never grows;
+          /// open and plan stay within [`MEMORY_LIMIT`]."""
+          if source.count(old_doc) != 1:
+              raise SystemExit("PFS documentation update point changed")
+          source = source.replace(old_doc, new_doc, 1)
           path.write_text(source)
 
           # Allow crash-journal recovery through an already-open SAF descriptor.
@@ -1033,7 +1039,7 @@ jobs:
           ps4.write_text(s)
           PY
 
-          # Vérifie tous les points de portage avant de modifier le moteur.
+          # Vérifie tous les points de portage après toutes les adaptations du moteur.
           python3 - <<'PY'
           from pathlib import Path
           import re

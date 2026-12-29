@@ -15,6 +15,7 @@ pub mod exfat_editor;
 pub mod exfat_volume;
 pub mod ufs2_editor;
 pub mod pfs_editor;
+pub mod volume_edit;
 
 static ACTIVE_JOB: OnceLock<Mutex<Option<(Jobs, u64)>>> = OnceLock::new();
 
@@ -990,4 +991,44 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseUfs2Directory
         Ok::<serde_json::Value,String>(json!({"entries":values}))
     }));
     match result{Ok(Ok(v))=>into_java_string(&mut env,format!("OK:{}",v)),Ok(Err(e))=>into_java_string(&mut env,format!("ERROR: {e}")),Err(_)=>into_java_string(&mut env,"ERROR: Analyse du répertoire UFS2 interrompue.".to_string())}
+}
+
+
+/// Runs Dump Forge's real UFS2/PFS edit planner against seekable SAF descriptors.
+/// Descriptor ownership is transferred from Kotlin and always closed by this call.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_editFilesystem(
+    mut env: JNIEnv, _object: JObject,
+    image_fd: jint, replacement_fd: jint, journal_dir: JString,
+    format: JString, operation: JString, internal_path: JString, replacement_len: jlong,
+) -> jstring {
+    use std::fs::File;
+    use std::os::fd::FromRawFd;
+    if image_fd < 0 || replacement_len < 0 {
+        if image_fd >= 0 { drop(unsafe { File::from_raw_fd(image_fd) }); }
+        if replacement_fd >= 0 { drop(unsafe { File::from_raw_fd(replacement_fd) }); }
+        return into_java_string(&mut env, "ERROR: Descripteur ou taille de remplacement invalide.".to_string());
+    }
+    let take = |fd: jint| { if fd >= 0 { drop(unsafe { File::from_raw_fd(fd) }); } };
+    let journal_dir: String = match env.get_string(&journal_dir) {
+        Ok(v) => v.into(), Err(e) => { take(image_fd); take(replacement_fd); return into_java_string(&mut env, format!("ERROR: Dossier journal invalide : {e}")); }
+    };
+    let format: String = match env.get_string(&format) {
+        Ok(v) => v.into(), Err(e) => { take(image_fd); take(replacement_fd); return into_java_string(&mut env, format!("ERROR: Format invalide : {e}")); }
+    };
+    let operation: String = match env.get_string(&operation) {
+        Ok(v) => v.into(), Err(e) => { take(image_fd); take(replacement_fd); return into_java_string(&mut env, format!("ERROR: Opération invalide : {e}")); }
+    };
+    let internal_path: String = match env.get_string(&internal_path) {
+        Ok(v) => v.into(), Err(e) => { take(image_fd); take(replacement_fd); return into_java_string(&mut env, format!("ERROR: Chemin interne invalide : {e}")); }
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        volume_edit::edit_image(image_fd, replacement_fd, &journal_dir, &format, &operation, &internal_path, replacement_len as u64)
+    }));
+    let message = match result {
+        Ok(Ok(value)) => format!("OK:{value}"),
+        Ok(Err(error)) => format!("ERROR: {error}"),
+        Err(_) => "ERROR: L'éditeur UFS2/PFS s'est arrêté de façon inattendue.".to_string(),
+    };
+    into_java_string(&mut env, message)
 }

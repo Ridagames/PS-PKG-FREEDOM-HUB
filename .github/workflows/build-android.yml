@@ -108,7 +108,7 @@ jobs:
               Ok(found)
           }
 
-"""
+          """
           if source.count(needle) != 1:
               raise SystemExit("PFS Put allocator insertion point changed")
           source = source.replace(needle, allocator + needle, 1)
@@ -227,7 +227,7 @@ jobs:
               Ok(Ok(()))
           }
 
-"""
+          """
           needle = "    fn put(\n        &mut self,\n        c: &mut Changes,"
           if source.count(needle) != 1:
               raise SystemExit("PFS add-node insertion point changed")
@@ -302,7 +302,7 @@ jobs:
               c.data
                   .push(live(start + len, Data::Zero(blocks * BLOCK - len)));
           }
-"""
+          """
           new = """        let ino = node.ino;
           let old = self.inode_mut(ino)?.clone();
           let blocks = len.div_ceil(BLOCK).max(1);
@@ -340,7 +340,7 @@ jobs:
                   live: !relocated,
               });
           }
-"""
+          """
           if source.count(old) != 1:
               raise SystemExit("PFS Put allocation body changed")
           source = source.replace(old, new, 1)
@@ -370,7 +370,7 @@ jobs:
               restore(Some(image), None, &journal, sync)
           }
 
-"""
+          """
           if patch_source.count(recover_anchor) != 1:
               raise SystemExit("Dump Forge journal recovery insertion point changed")
           patch_path.write_text(patch_source.replace(recover_anchor, recover_impl + recover_anchor, 1))

@@ -921,21 +921,28 @@ jobs:
                   use ps5upload_fpkg::PkgOut;
                   Ok(match self { Self::Local(f) => Box::new(f.try_clone()?), Self::Peer(p) => Box::new(p.try_clone_out()?) })
               }
-              fn finish(self, cancel: &std::sync::atomic::AtomicBool) -> anyhow::Result<()> {
+              fn sync(&self, cancel: &std::sync::atomic::AtomicBool) -> anyhow::Result<()> {
+                  use ps5upload_fpkg::PkgOut;
                   match self {
                       Self::Local(file) => {
                           #[cfg(target_os = "freebsd")]
                           if matches!(
-                              crate::durable::sync_retry(&file, false, cancel).context("syncing the package")?,
+                              crate::durable::sync_retry(file, false, cancel).context("syncing the package")?,
                               crate::durable::Synced::Retried
                           ) {
                               return Err(crate::durable::retried_sync().into());
                           }
                           #[cfg(not(target_os = "freebsd"))]
-                          crate::extract::sync_file(&file).context("syncing the package")?;
+                          crate::extract::sync_file(file).context("syncing the package")?;
                           Ok(())
                       }
-                      Self::Peer(p) => p.finish().context("syncing remote PS4 package"),
+                      Self::Peer(p) => p.sync_out().context("syncing remote PS4 package"),
+                  }
+              }
+              fn finish(self) -> anyhow::Result<()> {
+                  match self {
+                      Self::Local(_) => Ok(()),
+                      Self::Peer(p) => p.finish().context("closing remote PS4 package"),
                   }
               }
           }
@@ -1000,12 +1007,13 @@ jobs:
               }
               let len = file.len()?;
               let reader = file.reader()?;
-              file.finish(ctx.cancel)?;
+              file.sync(ctx.cancel)?;
               ctx.check()?;
               write::read_back_reader(
                   reader, len, part.path().display().to_string(), &written,
                   &mut |done, of| ctx.progress("verify", done, of), ctx.cancel,
-              ).map_err(|e| anyhow::anyhow!("reading the PS4 package back: {e}"))?;'''
+              ).map_err(|e| anyhow::anyhow!("reading the PS4 package back: {e}"))?;
+              file.finish()?;'''
           s = s[:start] + replacement + s[end:]
 
           old = '''        if let Some(backup) = part.replace(out)? {

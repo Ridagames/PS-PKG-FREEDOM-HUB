@@ -50,6 +50,113 @@ jobs:
           mkdir -p native
           git clone https://github.com/quer3q/ps5-dump-forge.git native/ps5-dump-forge
           git -C native/ps5-dump-forge checkout 66e78f697279b619742f3314925b26a74b586480
+          
+          # Vérifie tous les points de portage avant de modifier le moteur.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path("native/ps5-dump-forge")
+          errors = []
+          checks = 0
+          def need(path, needle, expected=1, label=None):
+              global checks
+              checks += 1
+              source = (root / path).read_text()
+              actual = source.count(needle)
+              if actual != expected:
+                  errors.append(f"{label or path}: attendu {expected}, trouvé {actual}")
+          def contains(path, needle, label):
+              global checks
+              checks += 1
+              if needle not in (root / path).read_text():
+                  errors.append(f"{label}: absent")
+          
+          contains("Cargo.toml", 'version = "0.7.3"', "Version Dump Forge")
+          contains("rust-toolchain.toml", 'channel = "1.100.0"', "Toolchain Rust")
+          need("crates/ps5-dump-forge-core/src/convert.rs",
+               "let in_place = rebuild && !crate::edit_job::elsewhere(req);",
+               label="Reconstruction non destructive")
+          need("crates/ps5-dump-forge-core/src/remote.rs",
+               "const WINDOW_MAX: usize = 64 << 20;", label="Fenêtre SAF")
+          need("crates/ps5-dump-forge-core/src/remote.rs",
+               "const WRITE_CHUNK: usize = 64 << 20;", label="Bloc d'écriture SAF")
+          need("crates/ps5-dump-forge-core/src/remote.rs",
+               "Kind::Pkg | Kind::Archive(_) => bail!(", label="Lecture PKG distant")
+          need("crates/ps5-dump-forge-core/src/lib.rs",
+               "pub fn inspect(path: &Path) -> anyhow::Result<Inspection> {",
+               label="Insertion lecture interne")
+          for needle in [
+              '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]',
+              '#[cfg(any(target_os = "macos", target_os = "linux"))]',
+              '#[cfg(target_os = "linux")]\\nmod imp {',
+              '    target_os = "linux",\\n    windows,',
+          ]:
+              need("crates/ps5-dump-forge-core/src/finalize.rs", needle,
+                   label="Adaptation Android finalize")
+          pfs = (root / "crates/ps5-dump-forge-pfs/src/edit.rs").read_text()
+          checks += 1
+          if not re.search(r"(    fn put\\(.*?        let ino = node\\.ino;\\n).*?(?=        if let Some\\(n\\) = self\\.nodes\\.get_mut\\(at\\) \\{)", pfs, re.S):
+              errors.append("Allocateur PFS: limites de remplacement introuvables")
+          for needle in [
+              "struct Changes {",
+              "pub const NO_ROOM: &str =",
+              "let i = image::inode(FILE_MODE, 1, INTERNAL, len, len, need, at, -1, self.time);",
+              "    fn put(\\n        &mut self,\\n        c: &mut Changes,",
+          ]:
+              need("crates/ps5-dump-forge-pfs/src/edit.rs", needle,
+                   label="Structure PFS")
+          need("crates/ps5-dump-forge-pfs/src/image.rs", "fn inode(\\n",
+               label="Sérialiseur inode PFS")
+          need("crates/ps5-dump-forge-patch/src/lib.rs",
+               "/// Refuses writes past the image's end and a free write overlapping any other.",
+               label="Récupération journal PFS")
+          need("vendor/ps5upload-pkg/src/ps3.rs",
+               "                    || name_off + name_size > ds\\n                    || file_off.saturating_add(file_size) > ds",
+               label="Bornes PS3")
+          need("vendor/ps5upload-pkg/src/ps3.rs",
+               '/// Reads a PS3 package. `size` is the file\'s length (for "complete").',
+               label="Index PS3")
+          writer = (root / "vendor/ps5upload-fpkg/src/ps4_pkg_write.rs").read_text()
+          for needle in [
+              "fn write_at(out: &mut File, at: u64, data: &[u8]) -> Result<()> {",
+              "fn read_at(out: &mut File, at: u64, buf: &mut [u8]) -> Result<()> {",
+              "    out: &mut File,\\n    options: &Options,",
+              "    out: &mut File,\\n    offset: u64,",
+              "    out.sync_all()?;",
+          ]:
+              checks += 1
+              if writer.count(needle) != 1:
+                  errors.append(f"PS4 writer: ancre absente ou dupliquée ({needle[:45]})")
+          checks += 1
+          if writer.count("out.set_len(header.package_size)?;") != 3:
+              errors.append("PS4 writer: les 3 redimensionnements attendus ne sont pas présents")
+          checks += 1
+          if writer.count("pub fn read_back(") != 1:
+              errors.append("PS4 writer: point de lecture de vérification absent")
+          ps4 = (root / "crates/ps5-dump-forge-core/src/ps4.rs").read_text()
+          for needle in [
+              'pub(crate) const OPTIONS: &str = "a PS4 game takes no LZ4 or zstd pack, backport, AMPR runtime, metadata, DLC package or DLC strip option";',
+              "    if crate::remote::is_remote(out) {",
+              "    let checked = preflight::destination(dir, room, size, ctx.cancel);",
+              "    // No shadowing:",
+              '.map_err(|e| anyhow::anyhow!("reading the PS4 package back: {e}"))?;',
+              "        if let Some(backup) = part.replace(out)? {",
+          ]:
+              checks += 1
+              if ps4.count(needle) != 1:
+                  errors.append(f"PS4 adapter: ancre absente ou dupliquée ({needle[:45]})")
+          for needle in [
+              "const MAX_INODES: u64 = 4_000_000;",
+              "const MAX_ENTRIES: usize = 1_000_000;",
+              "const MAX_PATH_BYTES: usize = 256 << 20;",
+              "const MAX_DIR_BYTES: u64 = 64 << 20;",
+          ]:
+              need("crates/ps5-dump-forge-fpkg/src/tree.rs", needle,
+                   label="Limites mémoire FPKG")
+          if errors:
+              raise SystemExit("Audit Dump Forge v0.7.3 échoué :\\n- " + "\\n- ".join(errors))
+          print(f"Audit Dump Forge v0.7.3 : {checks} contrôles réussis.")
+          PY
 
           # v0.7.3 gère nativement les reconstructions non destructives :
           # un output distinct est détecté par edit_job::elsewhere(req), sans patch du core.

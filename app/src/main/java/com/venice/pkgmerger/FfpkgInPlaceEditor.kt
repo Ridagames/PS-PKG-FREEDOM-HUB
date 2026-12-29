@@ -22,29 +22,17 @@ internal class FfpkgInPlaceEditor(
     data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int)
 
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
-        val parts = internalPath.replace('\\', '/').split('/')
-        if (parts.isEmpty() || parts.any { it.isBlank() || it == "." || it == ".." }) {
-            throw IOException("Chemin interne UFS2 invalide")
-        }
-        val (sb, sbOffset, inodeLimit) = loadSuperblock()
-        var currentInode = 2L
-        for (part in parts) {
-            val inode = readInode(sb, sbOffset, currentInode)
-            val directoryBytes = readInodeData(sb, sbOffset, inode)
-            val parsed = NativeEngine.parseUfs2Directory(directoryBytes, inodeLimit)
-            if (!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
-            val entries = JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
-            var found:Long?=null
-            for (i in 0 until entries.length()) {
-                val entry = entries.getJSONObject(i)
-                if (entry.optString("name") == part) {
-                    if(found!=null) throw IOException("Chemin UFS2 ambigu : plusieurs entrées portent le nom '$part'")
-                    found=entry.getLong("inode")
-                }
-            }
-            currentInode = found ?: throw IOException("Entrée UFS2 introuvable : $part")
-        }
-        return replaceInode(currentInode, replacementUri)
+        val result = SafNativeVolumeEditor.edit(app, sourceUri, "ffpkg", "replace", internalPath, replacementUri)
+        return ReplaceResult(0L, result.optLong("replacementLength").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), result.optInt("writes"))
+    }
+
+    fun addFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
+        val result = SafNativeVolumeEditor.edit(app, sourceUri, "ffpkg", "add", internalPath, replacementUri)
+        return ReplaceResult(0L, result.optLong("replacementLength").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), result.optInt("writes"))
+    }
+
+    fun createDirectory(internalPath: String) {
+        SafNativeVolumeEditor.edit(app, sourceUri, "ffpkg", "mkdir", internalPath)
     }
 
     private fun loadSuperblock(): Triple<ByteArray, Long, Long> {
@@ -269,119 +257,8 @@ internal class FfpkgInPlaceEditor(
     data class DeleteResult(val parentInode:Long,val targetInode:Long,val recordOffset:Long,val directoryBytesPatched:Int,val inodeAndDataReclaimed:Boolean)
 
     fun deleteFileByPath(internalPath:String):DeleteResult {
-        val normalizedPath=internalPath.replace('\\','/').trimStart('/').lowercase(Locale.ROOT)
-        // Toute entrée fichier est supprimable après confirmation dans l'interface.
-        val parts=internalPath.replace('\\','/').split('/')
-        if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
-            throw IOException("Chemin interne UFS2 invalide")
-        }
-        val (sb,sbOffset,inodeLimit)=loadSuperblock()
-        var parentNumber=2L
-        for(part in parts.dropLast(1)) {
-            val parentInode=readInode(sb,sbOffset,parentNumber)
-            val directoryBytes=readInodeData(sb,sbOffset,parentInode)
-            val parsed=NativeEngine.parseUfs2Directory(directoryBytes,inodeLimit)
-            if(!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
-            val entries=JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
-            val matches=(0 until entries.length()).map { entries.getJSONObject(it) }
-                .filter { it.optString("name")==part }
-            if(matches.size>1) throw IOException("Chemin UFS2 ambigu : plusieurs entrées portent le nom '$part'")
-            val parentEntry=matches.singleOrNull() ?: throw IOException("Dossier UFS2 introuvable : "+part)
-            if(parentEntry.optInt("type")!=4) throw IOException("L'entrée '$part' n'est pas déclarée comme dossier UFS2")
-            parentNumber=parentEntry.getLong("inode")
-        }
-
-        val parentBytes=readInode(sb,sbOffset,parentNumber)
-        val directoryBytes=readInodeData(sb,sbOffset,parentBytes)
-        val parsed=NativeEngine.parseUfs2Directory(directoryBytes,inodeLimit)
-        if(!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
-        val entries=JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
-        val matches=(0 until entries.length()).map { entries.getJSONObject(it) }
-            .filter { it.optString("name")==parts.last() }
-        if(matches.size>1) throw IOException("Chemin UFS2 ambigu : plusieurs entrées portent le nom '"+parts.last()+"'")
-        val entry=matches.singleOrNull() ?: throw IOException("Entrée UFS2 introuvable : "+parts.last())
-        val targetInode=entry.getLong("inode")
-        val targetBytes=readInode(sb,sbOffset,targetInode)
-        val targetMode=ByteBuffer.wrap(targetBytes).order(ByteOrder.LITTLE_ENDIAN).getShort(0).toInt() and 0xF000
-        // Les fichiers réguliers et liens symboliques sont supprimables.
-        // Les répertoires restent traités séparément pour éviter de vider une arborescence sans action explicite.
-        if(targetMode!=0x8000 && targetMode!=0xA000) {
-            throw IOException("Cette entrée UFS2 n'est pas un fichier régulier ou un lien symbolique")
-        }
-        val recordOffset=entry.getLong("recordOffset")
-        val recordLength=entry.getInt("recordLength")
-        if(recordOffset<0L || recordLength<8 || recordOffset>directoryBytes.size.toLong()-recordLength.toLong()) {
-            throw IOException("Offset ou taille d'entrée de répertoire UFS2 hors limites")
-        }
-        val parentMap=mapInodeRange(sb,parentBytes,sbOffset,0L,directoryBytes.size.toLong())
-        val fullSegments=mapInodeRange(sb,parentBytes,sbOffset,recordOffset,recordLength.toLong()).segments
-        val currentRecord=ByteArray(recordLength)
-        val recordGuardPatches=ArrayList<SourceRangePatch>()
-        var recordCovered=0L
-        for(segment in fullSegments) {
-            if(segment.logicalOffset!=recordCovered || segment.length<=0 ||
-                segment.length.toLong()>recordLength.toLong()-recordCovered) {
-                throw IOException("Cartographie de l'entrée UFS2 incohérente")
-            }
-            val bytes=source.readSourceRange(segment.sourceOffset,segment.length)
-            if(bytes.size!=segment.length) throw IOException("Lecture incomplète de l'entrée UFS2")
-            bytes.copyInto(currentRecord,segment.logicalOffset.toInt())
-            val guardStart=maxOf(4L,segment.logicalOffset)
-            val guardEnd=minOf(recordLength.toLong(),segment.logicalOffset+segment.length)
-            if(guardStart<guardEnd) {
-                val localStart=(guardStart-segment.logicalOffset).toInt()
-                val localEnd=(guardEnd-segment.logicalOffset).toInt()
-                val guardBytes=bytes.copyOfRange(localStart,localEnd)
-                recordGuardPatches+=SourceRangePatch(segment.sourceOffset+localStart,guardBytes,guardBytes.copyOf())
-            }
-            recordCovered+=segment.length.toLong()
-        }
-        if(recordCovered!=recordLength.toLong() ||
-            !currentRecord.contentEquals(directoryBytes.copyOfRange(recordOffset.toInt(),recordOffset.toInt()+recordLength))) {
-            throw IOException("Le répertoire UFS2 a changé depuis son inspection")
-        }
-        val segments=mapInodeRange(sb,parentBytes,sbOffset,recordOffset,4L).segments
-        val patches=ArrayList<SourceRangePatch>(segments.size+recordGuardPatches.size+parentMap.pointerGuards.size+6)
-        val currentEntryBytes=ByteArray(4)
-        var covered=0L
-        for(segment in segments) {
-            if(segment.length<=0 || segment.logicalOffset!=covered || segment.length.toLong()>4L-covered) {
-                throw IOException("Cartographie de suppression UFS2 incohérente")
-            }
-            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
-            if(expected.size!=segment.length) throw IOException("Lecture incomplète de l'entrée UFS2")
-            expected.copyInto(currentEntryBytes,covered.toInt())
-            patches+=SourceRangePatch(segment.sourceOffset,expected,ByteArray(segment.length))
-            covered+=segment.length.toLong()
-        }
-        if(covered!=4L) throw IOException("Cartographie de l'entrée UFS2 incomplète")
-        val foundInode=ByteBuffer.wrap(currentEntryBytes).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFF_FFFFL
-        if(foundInode!=targetInode) throw IOException("L'entrée UFS2 a changé depuis son inspection")
-        val linkCount=ByteBuffer.wrap(targetBytes).order(ByteOrder.LITTLE_ENDIAN).getShort(2).toInt() and 0xFFFF
-        if(linkCount<=0) throw IOException("Nombre de liens UFS2 invalide")
-        val inodeOffsetResult=NativeEngine.ufs2InodeOffset(sb,0L,sbOffset,targetInode)
-        if(!inodeOffsetResult.startsWith("OK:")) throw IOException(inodeOffsetResult.removePrefix("ERROR: ").ifBlank { inodeOffsetResult })
-        val inodeOffset=inodeOffsetResult.removePrefix("OK:").toLongOrNull()
-            ?: throw IOException("Offset d'inode UFS2 invalide")
-        val expectedLinkCount=source.readSourceRange(inodeOffset+2L,2)
-        if(!expectedLinkCount.contentEquals(targetBytes.copyOfRange(2,4))) {
-            throw IOException("L'inode UFS2 a changé depuis son inspection")
-        }
-        val replacementLinkCount=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((linkCount-1).toShort()).array()
-        patches+=SourceRangePatch(inodeOffset+2L,expectedLinkCount,replacementLinkCount)
-        val parentInodeOffsetResult=NativeEngine.ufs2InodeOffset(sb,0L,sbOffset,parentNumber)
-        if(!parentInodeOffsetResult.startsWith("OK:")) throw IOException(parentInodeOffsetResult.removePrefix("ERROR: ").ifBlank { parentInodeOffsetResult })
-        val parentInodeOffset=parentInodeOffsetResult.removePrefix("OK:").toLongOrNull()
-            ?: throw IOException("Offset de l'inode parent UFS2 invalide")
-        // Guard all metadata used to resolve the path, except the exact fields being changed.
-        patches+=recordGuardPatches
-        patches+=parentMap.pointerGuards
-        patches+=SourceRangePatch(sbOffset,sb,sb.copyOf())
-        patches+=SourceRangePatch(parentInodeOffset,parentBytes,parentBytes.copyOf())
-        patches+=SourceRangePatch(inodeOffset,targetBytes.copyOfRange(0,2),targetBytes.copyOfRange(0,2))
-        patches+=SourceRangePatch(inodeOffset+4L,targetBytes.copyOfRange(4,INODE_SIZE),targetBytes.copyOfRange(4,INODE_SIZE))
-        source.writeSourceSegments(patches)
-        return DeleteResult(parentNumber,targetInode,recordOffset,6,false)
+        SafNativeVolumeEditor.edit(app, sourceUri, "ffpkg", "delete", internalPath)
+        return DeleteResult(0L, 0L, 0L, 0, true)
     }
 
     fun replaceInode(inodeNumber: Long, replacementUri: Uri): ReplaceResult {

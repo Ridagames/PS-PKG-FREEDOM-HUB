@@ -1648,7 +1648,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledChoices("REMPLACEMENT DANS LE FAKE PKG\nLe fichier sera remplacé dans un nouveau .pkg. L'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
                     if(selected==1) beginFakePkgRebuild(edits,source,replacement)
                 }
-            } else if(mode=="ffpkg_add") showStyledChoices("AJOUT UFS2 DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\\nLes métadonnées d'allocation UFS2 seront mises à jour. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
+            } else if(mode=="ffpkg_add") showStyledChoices("AJOUT UFS2 DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\nLes métadonnées d'allocation UFS2 seront mises à jour. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
                 if(selected==1) runDirectEditorTask("AJOUT FFPKG") { report ->
                     val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)
                     "Fichier "+path+" ajouté dans l'image UFS2. "+result.length+" octets ; "+result.segmentCount+" écritures. Les groupes cylindriques, bitmaps et compteurs d'allocation sont actualisés."
@@ -2836,7 +2836,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     }
                     "ffpfs" -> {
                         val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(entry.rawPath)
-                        "Entrée "+entry.rawPath+" retirée du répertoire PFS. Inode "+result.inodeNumber+"."
+                        "Entrée "+entry.rawPath+" retirée du répertoire PFS ; son inode et son étendue de blocs sont libérés pour les prochaines allocations."
                     }
                     else -> throw IOException("Format non pris en charge")
                     }
@@ -2953,7 +2953,7 @@ open class PkgInspectorHost : ConverterActivity() {
             if(normalized.isBlank() || normalized==folder) {
                 showStyledText("CRÉER UN DOSSIER UFS2","Indique le nom du dossier.",false)
             } else {
-                showStyledChoices("CRÉER LE DOSSIER UFS2 « "+normalized+" » SUR L'IMAGE SÉLECTIONNÉE ?\\nL'image sera modifiée directement.",listOf("ANNULER","CONFIRMER LA CRÉATION")) { selected ->
+                showStyledChoices("CRÉER LE DOSSIER UFS2 « "+normalized+" » SUR L'IMAGE SÉLECTIONNÉE ?\nL'image sera modifiée directement.",listOf("ANNULER","CONFIRMER LA CRÉATION")) { selected ->
                     if(selected==1) runDirectEditorTask("CRÉATION DOSSIER UFS2") { report ->
                         FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.createDirectory(normalized)
                         "Dossier "+normalized+" créé dans le volume UFS2 ; un inode et les blocs nécessaires ont été alloués."

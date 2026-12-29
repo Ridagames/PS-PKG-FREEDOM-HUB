@@ -9,10 +9,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Édition PFS directe limitée aux images simples : inode 32 bits non signé,
- * non chiffré. Remplacement et lecture sur blocs directs et single-indirect validés ;
- * retrait de fichiers réguliers par compactage du répertoire, sans récupération de blocs.
- * Les niveaux indirects multiples, images signées/chiffrées et compression sont refusés.
+ * Façade SAF vers le planificateur PFS natif. L'allocation est dérivée des étendues
+ * contiguës référencées par les inodes ; les blocs et inodes supprimés sont réutilisables
+ * à la transaction suivante. Les ajouts exigent une entrée de répertoire et un inode libres.
  */
 internal class PfsInPlaceEditor(
     context: Context,

@@ -54,13 +54,12 @@ pub fn edit_image(
 
     let op = match operation {
         "delete" => Op::Delete { path: internal_path.to_string() },
-        "mkdir" if format == "ffpkg" => Op::Mkdir { path: internal_path.to_string() },
+        "mkdir" => Op::Mkdir { path: internal_path.to_string() },
         "replace" | "add" => Op::Put {
             path: internal_path.to_string(),
             len: replacement_len,
             data: Data::Source { id: 1, offset: 0, len: replacement_len },
         },
-        "mkdir" => return Err("PFS does not support creating directory nodes in-place".into()),
         _ => return Err("Unsupported filesystem edit operation".into()),
     };
 
@@ -68,9 +67,6 @@ pub fn edit_image(
         let (planned, space) = ps5_dump_forge_ufs2::edit::plan_sized(&mut image, &[op]);
         (planned.map_err(|findings| findings.join("\n"))?, space.map(|s| (s.needed, s.free)))
     } else {
-        if operation == "add" {
-            return Err("PFS has no inode/path-table insertion operation; adding a new path requires a rebuild".into());
-        }
         let planned = ps5_dump_forge_pfs::edit::plan(&mut image, &[op]);
         (planned.map_err(|findings| findings.join("\n"))?, None)
     };

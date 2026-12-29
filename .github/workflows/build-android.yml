@@ -614,21 +614,29 @@ jobs:
           path.write_text(source)
           PY
 
-          # Durcit les bornes des noms de fichiers des PKG PS3 avant tout déchiffrement.
+          # Durcit les bornes PS3 sans dépendre de l'indentation exacte du code amont.
           python3 - <<'PY'
           from pathlib import Path
+          import re
           path = Path("native/ps5-dump-forge/vendor/ps5upload-pkg/src/ps3.rs")
           source = path.read_text()
-          old = """                    || name_off + name_size > ds
-                    || file_off.saturating_add(file_size) > ds
-          """.rstrip()
-          new = """                    || name_off.checked_add(name_size).map_or(true, |end| end > ds)
-                    || file_off.checked_add(file_size).map_or(true, |end| end > ds)
-          """.rstrip()
-          if old not in source:
-              raise SystemExit("Bornes de la table PS3 introuvables : patch de sécurité non appliqué")
-          source = source.replace(old, new, 1)
+          pattern = re.compile(
+              r"(?m)^(?P<i>[ \\t]*)\\|\\| name_off \\+ name_size > ds\\r?\\n"
+              r"(?P=i)\\|\\| file_off\\.saturating_add\\(file_size\\) > ds$"
+          )
+          replacement = (
+              r"\\g<i>|| name_off.checked_add(name_size).map_or(true, |end| end > ds)\\n"
+              r"\\g<i>|| file_off.checked_add(file_size).map_or(true, |end| end > ds)"
+          )
+          source, count = pattern.subn(replacement, source, count=1)
+          if count != 1:
+              raise SystemExit("Bornes PS3 introuvables ou déjà modifiées : arrêt sécurisé")
+          if "name_off.checked_add(name_size).map_or(true, |end| end > ds)" not in source:
+              raise SystemExit("Vérification des bornes PS3 noms absente après patch")
+          if "file_off.checked_add(file_size).map_or(true, |end| end > ds)" not in source:
+              raise SystemExit("Vérification des bornes PS3 fichiers absente après patch")
           path.write_text(source)
+          print("Patch PS3 appliqué et vérifié : additions contrôlées contre les débordements.")
           PY
 
           # Expose un index PS3 borné et validé pour Pkg Inspector (lecture seule).

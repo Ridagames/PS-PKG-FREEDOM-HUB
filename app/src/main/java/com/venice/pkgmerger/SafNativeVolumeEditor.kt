@@ -24,36 +24,28 @@ internal object SafNativeVolumeEditor {
         var replacementPfd: ParcelFileDescriptor? = null
         try {
             ensureSeekable(sourcePfd, "source")
+            if (replacementUri != null) {
+                replacementPfd = resolver.openFileDescriptor(replacementUri, "r")
+                    ?: throw IOException("Fichier de remplacement inaccessible")
+                ensureSeekable(replacementPfd!!, "remplacement")
+            }
+            val replacementLength = replacementPfd?.let { Os.fstat(it.fileDescriptor).st_size } ?: 0L
             val sourceFd = sourcePfd.detachFd()
-            var replacementFd = -1
-            var replacementLength = 0L
-            try {
-                if (replacementUri != null) {
-                    replacementPfd = resolver.openFileDescriptor(replacementUri, "r")
-                        ?: throw IOException("Fichier de remplacement inaccessible")
-                    ensureSeekable(replacementPfd!!, "remplacement")
-                    replacementLength = Os.fstat(replacementPfd!!.fileDescriptor).st_size
-                    replacementFd = replacementPfd!!.detachFd()
-                }
-                val raw = try {
-                    NativeEngine.editFilesystem(
-                        sourceFd, replacementFd, context.cacheDir.absolutePath,
-                        format, operation, internalPath, replacementLength
-                    )
-                } catch (failure: Throwable) {
-                    closeDetached(sourceFd)
-                    closeDetached(replacementFd)
-                    throw failure
-                }
-                if (!raw.startsWith("OK:")) {
-                    throw IOException(raw.removePrefix("ERROR: ").ifBlank { "Édition $format refusée" })
-                }
-                return JSONObject(raw.removePrefix("OK:"))
-            } catch (failure: Throwable) {
-                // If native invocation was never reached, these descriptors are still ours.
-                if (replacementFd >= 0) closeDetached(replacementFd)
+            val replacementFd = replacementPfd?.detachFd() ?: -1
+            val raw = try {
+                NativeEngine.editFilesystem(
+                    sourceFd, replacementFd, context.cacheDir.absolutePath,
+                    format, operation, internalPath, replacementLength
+                )
+            } catch (failure: UnsatisfiedLinkError) {
+                closeDetached(sourceFd)
+                closeDetached(replacementFd)
                 throw failure
             }
+            if (!raw.startsWith("OK:")) {
+                throw IOException(raw.removePrefix("ERROR: ").ifBlank { "Édition $format refusée" })
+            }
+            return JSONObject(raw.removePrefix("OK:"))
         } finally {
             try { replacementPfd?.close() } catch (_: Exception) {}
             try { sourcePfd.close() } catch (_: Exception) {}

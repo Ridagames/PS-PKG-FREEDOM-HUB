@@ -488,10 +488,10 @@ jobs:
           source = path.read_text()
           old = """                    || name_off + name_size > ds
                     || file_off.saturating_add(file_size) > ds
-          """
+          """.rstrip()
           new = """                    || name_off.checked_add(name_size).map_or(true, |end| end > ds)
                     || file_off.checked_add(file_size).map_or(true, |end| end > ds)
-          """
+          """.rstrip()
           if old not in source:
               raise SystemExit("Bornes de la table PS3 introuvables : patch de sécurité non appliqué")
           source = source.replace(old, new, 1)

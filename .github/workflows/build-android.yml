@@ -703,7 +703,7 @@ jobs:
                   + indent + 'out.seek(SeekFrom::Start(header.package_size - 1))?;\n'
                   + indent + 'out.write_all(&[0])?;'
               )
-          s, resized = re.subn(r"(?m)^(\s*)out\.set_len\(header\.package_size\)\?;$", extend_package, s)
+          s, resized = re.subn(r"(?m)^([ \t]*)out\.set_len\(header\.package_size\)\?;$", extend_package, s)
           if resized != 3:
               raise SystemExit(f"PS4 writer v0.7.3 : 3 redimensionnements attendus, {resized} trouvés")
           rep("    out.sync_all()?;", "    out.sync_out()?;", "remote sync")

@@ -200,13 +200,23 @@ jobs:
           # Reuse deleted inode slots and their released extents for new PFS files and folders.
           image_path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-pfs/src/image.rs")
           image_source = image_path.read_text()
-          if image_source.count("fn inode(\n") != 1:
-              raise SystemExit("PFS inode serializer insertion point changed")
-          image_path.write_text(image_source.replace("fn inode(\n", "pub(crate) fn inode(\n", 1))
+          inode_signature = "pub(crate) fn inode(\n"
+          plain_signature = "fn inode(\n"
+          if image_source.count(inode_signature) == 1:
+              pass  # Dump Forge 0.7.3 already exports this serializer to sibling modules.
+          elif image_source.count(plain_signature) == 1:
+              image_source = image_source.replace(plain_signature, inode_signature, 1)
+              image_path.write_text(image_source)
+          else:
+              raise SystemExit("PFS inode serializer signature is missing or ambiguous")
           imports = "    DIRENT_DIR, DIRENT_DOT, DIRENT_DOTDOT, DIRENT_FILE, FLAG_INTERNAL,"
           if source.count(imports) != 1:
               raise SystemExit("PFS edit imports changed")
           source = source.replace(imports, "    DIRENT_DIR, DIRENT_DOT, DIRENT_DOTDOT, DIRENT_FILE, inode, FLAG_INTERNAL,", 1)
+          chunks = ".as_chunks::<INODE_LEN>()"
+          if source.count(chunks) != 1:
+              raise SystemExit("PFS inode chunk parser changed or is ambiguous")
+          source = source.replace(chunks, ".as_chunks::<{ INODE_LEN }>()", 1)
 
           add_helper = """    fn add_node(
               &mut self, c: &mut Changes, budget: &mut Budget, path: &str,
@@ -1099,8 +1109,10 @@ jobs:
           ]:
               need("crates/ps5-dump-forge-pfs/src/edit.rs", needle,
                    label="Structure PFS")
-          need("crates/ps5-dump-forge-pfs/src/image.rs", "fn inode(\n",
-               label="Sérialiseur inode PFS")
+          need("crates/ps5-dump-forge-pfs/src/image.rs", "pub(crate) fn inode(\n",
+               label="Sérialiseur inode PFS exporté")
+          need("crates/ps5-dump-forge-pfs/src/edit.rs", ".as_chunks::<{ INODE_LEN }>()",
+               label="Paramètre générique du lecteur d'inodes PFS")
           need("crates/ps5-dump-forge-patch/src/lib.rs",
                "/// Refuses writes past the image's end and a free write overlapping any other.",
                label="Récupération journal PFS")

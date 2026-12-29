@@ -2959,11 +2959,11 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun createUfs2Directory(targetDirectory:String) {
         val source=selectedUri ?: return
-        val folder=targetDirectory.replace('\\\\','/').trim('/')
+        val folder=targetDirectory.replace('\\','/').trim('/')
         val initial=if(folder.isBlank()) "" else "$folder/"
         val prompt=if(folder.isBlank()) "CHEMIN DU NOUVEAU DOSSIER UFS2" else "CHEMIN DU DOSSIER À CRÉER DANS $folder"
         promptDirectPath(prompt,initial) { path ->
-            val normalized=path.replace('\\\\','/').trim('/')
+            val normalized=path.replace('\\','/').trim('/')
             if(normalized.isBlank() || normalized==folder) {
                 showStyledText("CRÉER UN DOSSIER UFS2","Indique le nom du dossier.",false)
             } else {

@@ -1073,6 +1073,8 @@ jobs:
           need("crates/ps5-dump-forge-core/src/remote.rs",
                "pub(crate) fn destination(dir: &Path, need: u64)", label="Précontrôle destination SAF")
           need("crates/ps5-dump-forge-core/src/remote.rs",
+               "pub(crate) fn finish(self) -> io::Result<()> {", label="Finalisation sortie SAF")
+          need("crates/ps5-dump-forge-core/src/remote.rs",
                "pub fn is_remote(path: &Path) -> bool {", label="Insertion du contrôle SAF")
           need("crates/ps5-dump-forge-core/src/remote.rs",
                "pub(crate) struct RemotePkgOut {", label="Writer distant PS4")
@@ -1082,6 +1084,8 @@ jobs:
           need("crates/ps5-dump-forge-core/src/lib.rs",
                "pub fn read_file_range(source: &Path, internal_path: &str, offset: u64, len: usize)",
                label="Lecture interne bornée")
+          need("crates/ps5-dump-forge-core/src/lib.rs",
+               "const MAX_READ: usize = 4 * 1024 * 1024;", label="Limite lecture interne")
           for needle in [
               '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "freebsd"))]',
               '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]',
@@ -1099,6 +1103,11 @@ jobs:
               "pub const NO_ROOM: &str =",
               "let i = image::inode(FILE_MODE, 1, INTERNAL, len, len, need, at, -1, self.time);",
               "    fn put(\n        &mut self,\n        c: &mut Changes,",
+              "fn find_free_run(",
+              "fn add_node(",
+              "unavailable: Vec<(u64, u64)>,",
+              "Op::Mkdir { path } => self.add_node(",
+              "out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));",
           ]:
               need("crates/ps5-dump-forge-pfs/src/edit.rs", needle,
                    label="Structure PFS")
@@ -1116,6 +1125,15 @@ jobs:
           need("vendor/ps5upload-pkg/src/ps3.rs",
                '/// Reads a PS3 package. `size` is the file\'s length (for "complete").',
                label="Index PS3")
+          for needle in [
+              "fn decrypt_bounded<",
+              "pub fn read_ps3_data_range<",
+              "pub fn read_ps3_indexed_file_range<",
+              "pub fn read_ps3_item_range<",
+              "pub fn read_ps3_item<",
+              "pub fn list_ps3_items<",
+          ]:
+              need("vendor/ps5upload-pkg/src/ps3.rs", needle)
           writer = (root / "vendor/ps5upload-fpkg/src/ps4_pkg_write.rs").read_text()
           for needle in [
               "fn write_at(out: &mut dyn crate::PkgOut, at: u64, data: &[u8]) -> Result<()> {",
@@ -1146,6 +1164,12 @@ jobs:
               checks += 1
               if ps4.count(needle) != 1:
                   errors.append(f"PS4 adapter: ancre absente ou dupliquée ({needle[:45]})")
+          need("crates/ps5-dump-forge-core/src/ps4.rs",
+               "enum Ps4Part {", label="Adaptateur de sortie PS4")
+          need("crates/ps5-dump-forge-core/src/ps4.rs",
+               "enum Ps4Handle {", label="Adaptateur fichier PS4")
+          need("crates/ps5-dump-forge-core/src/ps4.rs",
+               "write::read_back_reader(", label="Vérification PS4 sans copie locale")
           for needle in [
               "const MAX_INODES: u64 = 500_000;",
               "const MAX_ENTRIES: usize = 250_000;",

@@ -82,6 +82,13 @@ jobs:
                "const WRITE_CHUNK: usize = 64 << 20;", label="Bloc d'écriture SAF")
           need("crates/ps5-dump-forge-core/src/remote.rs",
                "Kind::Pkg | Kind::Archive(_) => bail!(", label="Lecture PKG distant")
+          need("crates/ps5-dump-forge-core/src/remote.rs",
+               "pub fn is_remote(path: &Path) -> bool {", label="Insertion du contrôle SAF")
+          need("crates/ps5-dump-forge-core/src/remote.rs",
+               "pub(crate) struct RemotePkgOut {", label="Writer distant PS4")
+          need("crates/ps5-dump-forge-core/src/remote.rs",
+               "pub(crate) fn create(path: &Path) -> anyhow::Result<(RemotePart, Self)> {",
+               label="Création du writer distant PS4")
           need("crates/ps5-dump-forge-core/src/lib.rs",
                "pub fn inspect(path: &Path) -> anyhow::Result<Inspection> {",
                label="Insertion lecture interne")

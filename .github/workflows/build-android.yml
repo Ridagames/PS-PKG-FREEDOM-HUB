@@ -1,0 +1,537 @@
+name: Build Android APK (Lite & Full) - Manual
+
+on:
+  workflow_dispatch:
+    inputs:
+      regenerate:
+        description: "Réécrire les sources depuis ce workflow"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurer le SDK Android
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Préparer Rust et Android NDK pour Dump Forge
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup update stable
+          rustup default stable
+          # Dump Forge impose Rust 1.100.0 via son rust-toolchain.toml.
+          # Installer la cible pour CE toolchain, pas seulement pour stable.
+          rustup toolchain install 1.100.0 --profile minimal --target aarch64-linux-android
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+
+      - name: Récupérer Dump Forge (version épinglée)
+        run: |
+          set -e
+          mkdir -p native
+          git clone https://github.com/quer3q/ps5-dump-forge.git native/ps5-dump-forge
+          git -C native/ps5-dump-forge checkout 5fd2ce865fcf6d51f1f29f46b57d57fd22a94c70
+
+          # Android SAF works with bounded buffers: avoid the desktop 64 MiB staging windows.
+          REMOTE_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-core/src/remote.rs
+          sed -i 's/const WINDOW_MAX: usize = 64 << 20;/const WINDOW_MAX: usize = 4 << 20;/' "$REMOTE_FILE"
+          sed -i 's/const WRITE_CHUNK: usize = 64 << 20;/const WRITE_CHUNK: usize = 4 << 20;/' "$REMOTE_FILE"
+
+          # Le pont Android est ajouté au workspace amont pour réutiliser son Cargo.lock.
+          cp -R native/ps5-engine native/ps5-dump-forge/android-bridge
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("native/ps5-dump-forge")
+          workspace = root / "Cargo.toml"
+          manifest = workspace.read_text()
+          needle = '  "app/src-tauri",'
+          if needle not in manifest:
+              raise SystemExit("Membre workspace Dump Forge introuvable")
+          manifest = manifest.replace(needle, needle + '\n  "android-bridge",', 1)
+          workspace.write_text(manifest)
+
+          bridge = root / "android-bridge/Cargo.toml"
+          content = bridge.read_text()
+          content = content.replace("../ps5-dump-forge/crates/", "../crates/")
+          content = content.replace("../ps5-dump-forge/vendor/", "../vendor/")
+          bridge.write_text(content)
+
+          # Android utilise l'implémentation Linux de renameat2.
+          path = root / "crates/ps5-dump-forge-core/src/finalize.rs"
+          source = path.read_text()
+          replacements = [
+              ('#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]',
+               '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "freebsd"))]'),
+              ('#[cfg(any(target_os = "macos", target_os = "linux"))]',
+               '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]'),
+              ('#[cfg(target_os = "linux")]\nmod imp {',
+               '#[cfg(any(target_os = "linux", target_os = "android"))]\nmod imp {'),
+              ('    target_os = "linux",\n    windows,',
+               '    target_os = "linux",\n    target_os = "android",\n    windows,'),
+          ]
+          for old, new in replacements:
+              if old not in source:
+                  raise SystemExit(f"Adaptation Android introuvable dans finalize.rs : {old!r}")
+              source = source.replace(old, new, 1)
+          path.write_text(source)
+          PY
+
+          # Ajoute au core un accès borné à un fichier interne, sans extraction.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/lib.rs")
+          source = path.read_text()
+          needle = 'pub fn inspect(path: &Path) -> anyhow::Result<Inspection> {'
+          addition = '''/// Reads a bounded range from one indexed file without extracting the package.
+          pub fn read_file_range(source: &Path, internal_path: &str, offset: u64, len: usize) -> anyhow::Result<Vec<u8>> {
+              use ps5upload_fpkg::source::SourceTree;
+              use std::sync::atomic::AtomicBool;
+              use anyhow::{bail, Context};
+              const MAX_READ: usize = 4 * 1024 * 1024;
+              if len > MAX_READ { bail!("internal read exceeds 4 MiB"); }
+              let kind = convert::Kind::of(source)?;
+              if matches!(kind, convert::Kind::Archive(_)) { bail!("archive preview is not supported"); }
+              let mut tree = convert::open_source(source, kind, &AtomicBool::new(false))?;
+              let file = tree.files().iter().find(|f| f.path == internal_path)
+                  .with_context(|| format!("internal file not found: {internal_path}"))?;
+              if offset > file.size { bail!("offset is beyond end of file"); }
+              let wanted = len.min(usize::try_from(file.size - offset).unwrap_or(usize::MAX));
+              tree.read_range(internal_path, offset, wanted).map_err(Into::into)
+          }
+          '''
+          if needle not in source:
+              raise SystemExit("Point d'insertion read_file_range introuvable")
+          source = source.replace(needle, addition + "\n" + needle, 1)
+          path.write_text(source)
+          PY
+
+          TREE_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-fpkg/src/tree.rs
+          sed -i 's/const MAX_INODES: u64 = 4_000_000;/const MAX_INODES: u64 = 500_000;/' "$TREE_FILE"
+          sed -i 's/const MAX_ENTRIES: usize = 1_000_000;/const MAX_ENTRIES: usize = 250_000;/' "$TREE_FILE"
+          sed -i 's/const MAX_PATH_BYTES: usize = 256 << 20;/const MAX_PATH_BYTES: usize = 32 << 20;/' "$TREE_FILE"
+          sed -i 's/const MAX_DIR_BYTES: u64 = 64 << 20;/const MAX_DIR_BYTES: u64 = 16 << 20;/' "$TREE_FILE"
+
+          # Autorise la lecture distante des PKG PS4/PS5 par fenêtres SAF, sans copie locale.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/remote.rs")
+          source = path.read_text()
+          old = '''        // ponytail: a `.pkg` or an archive isn't read (their readers take a local path).
+                  Kind::Pkg | Kind::Archive(_) => bail!(
+                      "{shown}: a .pkg or archive on another device can't be read yet: copy it to this \\
+                       device first"
+                  ),'''
+          new = '''        Kind::Pkg => {
+                      // Le PKG est lu à la demande via RemoteReader : jamais de copie locale géante.
+                      let mut r = reader()?;
+                      let len = r.len();
+                      let mut magic = [0u8; 4];
+                      r.read_exact(&mut magic)?;
+                      r.seek(SeekFrom::Start(0))?;
+                      if ps5upload_fpkg::ps4_pkg::is_ps4_magic(&magic) {
+                          Box::new(
+                              ps5upload_fpkg::ps4_pkg::Ps4Package::open(
+                                  Box::new(r),
+                                  len,
+                                  ps5upload_fpkg::crypto::DEFAULT_PASSCODE,
+                                  format!("pkg {shown}"),
+                              )?
+                          )
+                      } else {
+                          Box::new(
+                              ps5_dump_forge_fpkg::FpkgSource::from_reader(
+                                  Box::new(r),
+                                  len,
+                                  shown.clone(),
+                                  None,
+                              ).map_err(with_path)?
+                          )
+                      }
+                  }
+                  Kind::Archive(_) => bail!(
+                      "{shown}: an archive on another device can't be read yet"
+                  ),'''
+          if old not in source:
+              raise SystemExit("Bloc PKG distant Dump Forge introuvable")
+          source = source.replace(old, new, 1)
+          path.write_text(source)
+          PY
+
+          # PS4 writer: sortie SAF distante et vérification sans copie locale.
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("native/ps5-dump-forge")
+
+          writer = root / "vendor/ps5upload-fpkg/src/ps4_pkg_write.rs"
+          s = writer.read_text()
+          def rep(old, new, label):
+              global s
+              if old not in s:
+                  raise SystemExit("Patch PS4 writer introuvable : " + label)
+              s = s.replace(old, new, 1)
+          rep("fn write_at(out: &mut File, at: u64, data: &[u8]) -> Result<()> {",
+              "fn write_at(out: &mut dyn crate::PkgOut, at: u64, data: &[u8]) -> Result<()> {", "write_at")
+          rep("fn read_at(out: &mut File, at: u64, buf: &mut [u8]) -> Result<()> {",
+              "fn read_at(out: &mut dyn crate::PkgOut, at: u64, buf: &mut [u8]) -> Result<()> {", "read_at")
+          rep("    out: &mut File,\n    options: &Options,",
+              "    out: &mut dyn crate::PkgOut,\n    options: &Options,", "writer signature")
+          rep("    out.set_len(header.package_size)?;",
+              "    if header.package_size == 0 { return format_err(\"empty PS4 package size\"); }\n    out.seek(SeekFrom::Start(header.package_size - 1))?;\n    out.write_all(&[0])?;", "remote length")
+          rep("    out.sync_all()?;", "    out.sync_out()?;", "remote sync")
+          rep("    out: &mut File,\n    offset: u64,",
+              "    out: &mut dyn crate::PkgOut,\n    offset: u64,", "outer writer")
+
+          old = '''pub fn read_back(
+              path: &std::path::Path,
+              written: &Written,
+              progress: &mut dyn FnMut(u64, u64),
+              cancel: &AtomicBool,
+          ) -> Result<()> {
+              let file = File::open(path)?;
+              let len = file.metadata()?.len();
+              let mut p = crate::ps4_pkg::Ps4Package::open(
+                  Box::new(file),
+                  len,
+                  DEFAULT_PASSCODE,
+                  path.display().to_string(),
+              )
+              .map_err(|e| Error::Format(format!("the package could not be read back: {e}")))?;'''
+          new = '''pub fn read_back(
+              path: &std::path::Path,
+              written: &Written,
+              progress: &mut dyn FnMut(u64, u64),
+              cancel: &AtomicBool,
+          ) -> Result<()> {
+              let file = File::open(path)?;
+              let len = file.metadata()?.len();
+              read_back_reader(Box::new(file), len, path.display().to_string(), written, progress, cancel)
+          }
+
+          pub fn read_back_reader(
+              reader: Box<dyn crate::ReadSeek>,
+              len: u64,
+              label: String,
+              written: &Written,
+              progress: &mut dyn FnMut(u64, u64),
+              cancel: &AtomicBool,
+          ) -> Result<()> {
+              let mut p = crate::ps4_pkg::Ps4Package::open(
+                  reader, len, DEFAULT_PASSCODE, label,
+              )
+              .map_err(|e| Error::Format(format!("the package could not be read back: {e}")))?;'''
+          rep(old, new, "reader-based readback")
+          writer.write_text(s)
+
+          ps4 = root / "crates/ps5-dump-forge-core/src/ps4.rs"
+          s = ps4.read_text()
+          marker = 'pub(crate) const OPTIONS: &str = "a PS4 game takes no LZ4 or zstd pack, backport, AMPR runtime, metadata, DLC package or DLC strip option";'
+          if marker not in s:
+              raise SystemExit("PS4 adapter insertion point not found")
+          adapters = r'''
+
+          enum Ps4Part {
+              Local(crate::finalize::Part),
+              Peer(crate::remote::RemotePart),
+          }
+          impl Ps4Part {
+              fn path(&self) -> &Path {
+                  match self { Self::Local(p) => p.path(), Self::Peer(p) => p.path() }
+              }
+              fn publish(self, output: &Path) -> anyhow::Result<()> {
+                  match self { Self::Local(p) => p.publish(output), Self::Peer(p) => p.publish(output) }
+              }
+          }
+          enum Ps4Handle {
+              Local(std::fs::File),
+              Peer(crate::remote::RemotePkgOut),
+          }
+          impl Ps4Handle {
+              fn pkg(&mut self) -> &mut dyn ps5upload_fpkg::PkgOut {
+                  match self { Self::Local(f) => f, Self::Peer(p) => p }
+              }
+              fn len(&self) -> anyhow::Result<u64> {
+                  use ps5upload_fpkg::PkgOut;
+                  Ok(match self { Self::Local(f) => f.metadata()?.len(), Self::Peer(p) => p.out_len()? })
+              }
+              fn reader(&self) -> anyhow::Result<Box<dyn ps5upload_fpkg::ReadSeek>> {
+                  use ps5upload_fpkg::PkgOut;
+                  Ok(match self { Self::Local(f) => Box::new(f.try_clone()?), Self::Peer(p) => Box::new(p.try_clone_out()?) })
+              }
+              fn finish(self) -> anyhow::Result<()> {
+                  if let Self::Peer(p) = self { p.finish().context("syncing remote PS4 package")?; }
+                  Ok(())
+              }
+          }
+          '''
+          s = s.replace(marker, marker + adapters, 1)
+
+          old = '''    if crate::remote::is_remote(out) {
+                  return Err(preflight_failed(vec![
+                      "a PS4 package is written on this device".into(),
+                  ]));
+              }
+              ctx.progress("preflight", 1, 1);'''
+          new = '''    let remote_out = crate::remote::is_remote(out);
+              ctx.progress("preflight", 1, 1);'''
+          if old not in s: raise SystemExit("PS4 local-only refusal not found")
+          s = s.replace(old, new, 1)
+
+          old = "    let checked = preflight::destination(dir, room, size, ctx.cancel);"
+          new = '''    let checked = if remote_out {
+              crate::remote::destination(dir, room)
+          } else {
+              preflight::destination(dir, room, size, ctx.cancel)
+          };'''
+          if old not in s: raise SystemExit("PS4 destination preflight not found")
+          s = s.replace(old, new, 1)
+
+          start = s.index("    // No shadowing:")
+          end_marker = '    .map_err(|e| anyhow::anyhow!("reading the PS4 package back: {e}"))?;'
+          end = s.index(end_marker, start) + len(end_marker)
+          replacement = r'''    let part_path = crate::finalize::part_path(out, ctx.job);
+              let (mut part, mut file) = if remote_out {
+                  let (part, pkg) = crate::remote::RemotePkgOut::create(&part_path)?;
+                  (Ps4Part::Peer(part), Ps4Handle::Peer(pkg))
+              } else {
+                  let (part, file) = crate::finalize::Part::create_file(&part_path)?;
+                  (Ps4Part::Local(part), Ps4Handle::Local(file))
+              };
+              #[cfg(target_os = "freebsd")]
+              if let (Ps4Part::Local(part), Some(dest)) = (&mut part, &checked.dest) {
+                  part.set_dest(dest);
+              }
+              let image = std::cell::Cell::new(0u64);
+              let written = write::write(
+                  tree.as_mut(),
+                  file.pkg(),
+                  &write::Options::default(),
+                  &mut |step, done, of| match step {
+                      write::Step::Write => { image.set(of); ctx.progress("compress", done, of); }
+                      write::Step::Hash => ctx.progress("write", done, of),
+                  },
+                  ctx.cancel,
+              ).map_err(|e| anyhow::anyhow!("writing the PS4 package: {e}"))?;
+              ctx.log(format!("PS4 package: {}", written.content_id));
+              let len = file.len()?;
+              let reader = file.reader()?;
+              file.finish()?;
+              ctx.check()?;
+              write::read_back_reader(
+                  reader, len, part.path().display().to_string(), &written,
+                  &mut |done, of| ctx.progress("verify", done, of), ctx.cancel,
+              ).map_err(|e| anyhow::anyhow!("reading the PS4 package back: {e}"))?;'''
+          s = s[:start] + replacement + s[end:]
+
+          old = '''        if let Some(backup) = part.replace(out)? {
+                      ctx.log(format!(
+                          "in place: the original package is still at {}; delete it once the new one works",
+                          backup.display()
+                      ));
+                  }
+                  checks.push(format!("replaced {} with the verified copy", out.display()));
+              } else {
+                  part.publish(out)?;
+                  checks.push(format!("published {}", out.display()));
+              }'''
+          new = '''        let Ps4Part::Local(part) = part else {
+                      anyhow::bail!("a remote PS4 package cannot be replaced in place");
+                  };
+                  if let Some(backup) = part.replace(out)? {
+                      ctx.log(format!(
+                          "in place: the original package is still at {}; delete it once the new one works",
+                          backup.display()
+                      ));
+                  }
+                  checks.push(format!("replaced {} with the verified copy", out.display()));
+              } else {
+                  part.publish(out)?;
+                  checks.push(format!("published {}", out.display()));
+              }'''
+          if old not in s: raise SystemExit("PS4 publish block not found")
+          s = s.replace(old, new, 1)
+          ps4.write_text(s)
+          PY
+
+      - name: Tests unitaires du moteur natif
+        working-directory: native/ps5-dump-forge
+        run: |
+          set -e
+          cargo test -p ps5-engine-android --lib
+
+      - name: Compiler Dump Forge pour Android ARM64
+        working-directory: native/ps5-dump-forge/android-bridge
+        run: |
+          set -e
+          mkdir -p android-link-libs
+          printf 'INPUT(-lc)\n' > android-link-libs/libpthread.so
+          NDK_LLVM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CXX_RUNTIME="$NDK_LLVM/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+          test -f "$CXX_RUNTIME"
+          export CXXSTDLIB=c++_shared
+          export RUSTFLAGS="${RUSTFLAGS:-} -L native=$PWD/android-link-libs -C link-arg=-Wl,--no-as-needed -C link-arg=-lc++_shared -C link-arg=-Wl,--as-needed"
+          cargo ndk -t arm64-v8a -P 26 -o ../../../app/src/main/jniLibs build -p ps5-engine-android --release
+          mkdir -p ../../../app/src/main/jniLibs/arm64-v8a
+          cp "$CXX_RUNTIME" ../../../app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+          LLVM_READELF="$NDK_LLVM/bin/llvm-readelf"
+          LLVM_NM="$NDK_LLVM/bin/llvm-nm"
+          ENGINE="../../../app/src/main/jniLibs/arm64-v8a/libps5engine.so"
+          "$LLVM_NM" -D --defined-only "$CXX_RUNTIME" | grep -F '_ZTVN10__cxxabiv116__enum_type_infoE'
+          "$LLVM_READELF" -d "$ENGINE" | grep -F 'libc++_shared.so'
+          test -s "$ENGINE"
+          test -s ../../../app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+
+      - name: Nettoyer les anciens fichiers conflictuels
+        run: |
+          echo "Suppression des anciens fichiers obsolètes..."
+          rm -f app/src/main/java/com/venice/pkgmerger/PkgManagerHelper.kt
+
+      - name: Isoler les univers lourds pour la version Full (laissant Lite allégée)
+        run: |
+          echo "Séparation des assets pour créer une vraie version LITE..."
+          mkdir -p app/src/full/res/drawable
+          mkdir -p app/src/full/res/raw
+
+          for dir in app/src/main/res/drawable app/src/main/res/raw; do
+            if [ -d "$dir" ]; then
+              for f in "$dir"/*; do
+                if [ -f "$f" ]; then
+                  filename=$(basename "$f")
+                  # Normalise d'abord les noms, y compris les caractères invisibles
+                  # présents dans certains anciens assets Fortnite.
+                  clean_name=$(printf '%s' "$filename" | sed 's/\.png\.png$/.png/g' | sed 's/\.mp3\.mp3$/.mp3/g' | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_.-')
+                  case "$clean_name" in
+                    chest_closed_fn.*) clean_name="fn_chest_closed.${clean_name##*.}" ;;
+                    chest_open_fn.*) clean_name="fn_chest_open.${clean_name##*.}" ;;
+                  esac
+                  if echo "$clean_name" | grep -qE '^(fn_|gow_|universe|bus_sound|chest_.*_fn)'; then
+                    sub=$(basename "$dir")
+                    echo "Basculement de $filename vers Full (exclu de Lite)"
+                    mv "$f" "app/src/full/res/$sub/$clean_name"
+                  fi
+                fi
+              done
+            fi
+          done
+
+          for dir in app/src/main/res/drawable app/src/main/res/raw; do
+            if [ -d "$dir" ]; then
+              for f in "$dir"/*; do
+                if [ -f "$f" ]; then
+                  filename=$(basename "$f")
+                  clean_name=$(echo "$filename" | sed 's/\.png\.png$/\.png/g' | sed 's/\.mp3\.mp3$/\.mp3/g' | sed 's/\.ogg\.ogg$/\.ogg/g')
+                  clean_name=$(echo "$clean_name" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_.-')
+                  if ! echo "$clean_name" | grep -q '^[a-z]'; then
+                    clean_name="img_${clean_name}"
+                  fi
+                  if [ "$filename" != "$clean_name" ]; then
+                    mv "$f" "$dir/$clean_name"
+                  fi
+                fi
+              done
+            fi
+          done
+
+      - name: Générer le projet Android v2.2.0 (Lite & Full)
+        env:
+          FORCE: '1'
+        run: bash scripts/generate-project-v2.2.0.sh
+
+      - name: Préparer la clé de signature permanente
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          mkdir -p app
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "Décodage de la clé permanente..."
+            echo "$SIGNING_KEY" | base64 --decode > app/release.jks
+          else
+            echo "Erreur : Le secret SIGNING_KEY est introuvable !"
+            exit 1
+          fi
+
+      - name: Build APK Release (Full & Lite)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+        run: |
+          gradle clean assembleFullRelease assembleLiteRelease --no-daemon --stacktrace
+
+      - name: Vérifier les noms réellement intégrés aux APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          if [ -z "$AAPT" ]; then
+            echo "::error::Impossible de trouver aapt dans le SDK Android."
+            exit 1
+          fi
+
+          check_app_name() {
+            local apk="$1"
+            local expected="$2"
+            local badging
+            local actual
+
+            if [ ! -f "$apk" ]; then
+              echo "::error::APK introuvable : $apk"
+              exit 1
+            fi
+
+            badging="$("$AAPT" dump badging "$apk")"
+            actual="$(printf '%s\n' "$badging" | sed -n "s/^application-label:'\\(.*\\)'$/\\1/p" | head -n 1)"
+
+            echo "APK : $apk"
+            echo "Nom attendu : $expected"
+            echo "Nom réellement intégré : $actual"
+
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::Nom incorrect dans $apk. Attendu : '$expected' ; obtenu : '$actual'."
+              exit 1
+            fi
+            echo "Nom vérifié avec succès."
+          }
+
+          check_app_name "app/build/outputs/apk/full/release/app-full-release.apk" "⚡️ PS PKG Freedom Hub"
+          check_app_name "app/build/outputs/apk/lite/release/app-lite-release.apk" "⚡️ PS PKG Freedom Hub Lite"
+
+      - name: Renommer les APKs v2.2.0 (Full & Lite)
+        run: |
+          cp app/build/outputs/apk/full/release/app-full-release.apk PkgMerger-v2.2.0-full.apk
+          cp app/build/outputs/apk/lite/release/app-lite-release.apk PkgMerger-v2.2.0-lite.apk
+
+      - name: Upload APKs (Full & Lite)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-merger-v2.2.0-apks
+          path: |
+            PkgMerger-v2.2.0-full.apk
+            PkgMerger-v2.2.0-lite.apk
+          if-no-files-found: error

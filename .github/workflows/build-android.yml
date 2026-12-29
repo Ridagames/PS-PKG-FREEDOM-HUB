@@ -1128,6 +1128,7 @@ jobs:
               "fn read_at(out: &mut dyn crate::PkgOut, at: u64, buf: &mut [u8]) -> Result<()> {",
               "    out: &mut dyn crate::PkgOut,\n    options: &Options,",
               "    out: &mut dyn crate::PkgOut,\n    offset: u64,",
+              "fn compress(\n    inner: &mut InnerImage,\n    out: &mut dyn crate::PkgOut,",
               "    out.sync_out()?;",
           ]:
               checks += 1

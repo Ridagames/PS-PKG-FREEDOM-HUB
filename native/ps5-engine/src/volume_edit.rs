@@ -58,6 +58,12 @@ pub fn edit_image(
         journal_hash ^= u64::from(*byte);
         journal_hash = journal_hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
+    let journal_root = Path::new(journal_dir);
+    fs::create_dir_all(journal_root).map_err(|e| format!("Cannot create edit journal folder: {e}"))?;
+    let image_marker = journal_root.join(format!("pspkg-volume-{journal_hash:016x}.img"));
+    let recovery = ps5_dump_forge_patch::recover_image(&mut image, &image_marker, Syncs::STD)
+        .map_err(|e| format!("Cannot recover previous filesystem edit: {e}"))?;
+
     let op = match operation {
         "delete" => Op::Delete { path: internal_path.to_string() },
         "mkdir" => Op::Mkdir { path: internal_path.to_string() },
@@ -77,11 +83,6 @@ pub fn edit_image(
         (planned.map_err(|findings| findings.join("\n"))?, None)
     };
 
-    let journal_root = Path::new(journal_dir);
-    fs::create_dir_all(journal_root).map_err(|e| format!("Cannot create edit journal folder: {e}"))?;
-    let image_marker = journal_root.join(format!("pspkg-volume-{journal_hash:016x}.img"));
-    let recovery = ps5_dump_forge_patch::recover_image(&mut image, &image_marker, Syncs::STD)
-        .map_err(|e| format!("Cannot recover previous filesystem edit: {e}"))?;
     let cancel = AtomicBool::new(false);
     let mut read_source = |id: u32, offset: u64, buffer: &mut [u8]| -> io::Result<()> {
         if id != 1 {

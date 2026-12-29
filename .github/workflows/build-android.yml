@@ -88,30 +88,30 @@ jobs:
           for needle in [
               '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]',
               '#[cfg(any(target_os = "macos", target_os = "linux"))]',
-              '#[cfg(target_os = "linux")]\\nmod imp {',
-              '    target_os = "linux",\\n    windows,',
+              '#[cfg(target_os = "linux")]\nmod imp {',
+              '    target_os = "linux",\n    windows,',
           ]:
               need("crates/ps5-dump-forge-core/src/finalize.rs", needle,
                    label="Adaptation Android finalize")
           pfs = (root / "crates/ps5-dump-forge-pfs/src/edit.rs").read_text()
           checks += 1
-          if not re.search(r"(    fn put\\(.*?        let ino = node\\.ino;\\n).*?(?=        if let Some\\(n\\) = self\\.nodes\\.get_mut\\(at\\) \\{)", pfs, re.S):
+          if not re.search(r"(    fn put\(.*?        let ino = node\.ino;\n).*?(?=        if let Some\(n\) = self\.nodes\.get_mut\(at\) \{)", pfs, re.S):
               errors.append("Allocateur PFS: limites de remplacement introuvables")
           for needle in [
               "struct Changes {",
               "pub const NO_ROOM: &str =",
               "let i = image::inode(FILE_MODE, 1, INTERNAL, len, len, need, at, -1, self.time);",
-              "    fn put(\\n        &mut self,\\n        c: &mut Changes,",
+              "    fn put(\n        &mut self,\n        c: &mut Changes,",
           ]:
               need("crates/ps5-dump-forge-pfs/src/edit.rs", needle,
                    label="Structure PFS")
-          need("crates/ps5-dump-forge-pfs/src/image.rs", "fn inode(\\n",
+          need("crates/ps5-dump-forge-pfs/src/image.rs", "fn inode(\n",
                label="Sérialiseur inode PFS")
           need("crates/ps5-dump-forge-patch/src/lib.rs",
                "/// Refuses writes past the image's end and a free write overlapping any other.",
                label="Récupération journal PFS")
           need("vendor/ps5upload-pkg/src/ps3.rs",
-               "                    || name_off + name_size > ds\\n                    || file_off.saturating_add(file_size) > ds",
+               "                    || name_off + name_size > ds\n                    || file_off.saturating_add(file_size) > ds",
                label="Bornes PS3")
           need("vendor/ps5upload-pkg/src/ps3.rs",
                '/// Reads a PS3 package. `size` is the file\'s length (for "complete").',
@@ -120,8 +120,8 @@ jobs:
           for needle in [
               "fn write_at(out: &mut File, at: u64, data: &[u8]) -> Result<()> {",
               "fn read_at(out: &mut File, at: u64, buf: &mut [u8]) -> Result<()> {",
-              "    out: &mut File,\\n    options: &Options,",
-              "    out: &mut File,\\n    offset: u64,",
+              "    out: &mut File,\n    options: &Options,",
+              "    out: &mut File,\n    offset: u64,",
               "    out.sync_all()?;",
           ]:
               checks += 1
@@ -154,7 +154,7 @@ jobs:
               need("crates/ps5-dump-forge-fpkg/src/tree.rs", needle,
                    label="Limites mémoire FPKG")
           if errors:
-              raise SystemExit("Audit Dump Forge v0.7.3 échoué :\\n- " + "\\n- ".join(errors))
+              raise SystemExit("Audit Dump Forge v0.7.3 échoué :\n- " + "\n- ".join(errors))
           print(f"Audit Dump Forge v0.7.3 : {checks} contrôles réussis.")
           PY
 

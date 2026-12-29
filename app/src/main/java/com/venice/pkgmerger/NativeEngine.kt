@@ -71,6 +71,7 @@ internal object NativeEngine {
         imageFd: Int,
         replacementFd: Int,
         journalDirectory: String,
+        journalKey: String,
         format: String,
         operation: String,
         internalPath: String,

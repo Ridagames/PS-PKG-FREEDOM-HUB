@@ -1106,6 +1106,7 @@ jobs:
               "fn add_node(",
               "unavailable: Vec<(u64, u64)>,",
               "Op::Mkdir { path } => self.add_node(",
+              "let block = u32::try_from(i.block).map_err(|_| lost())?;",
               "out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));",
           ]:
               need("crates/ps5-dump-forge-pfs/src/edit.rs", needle,

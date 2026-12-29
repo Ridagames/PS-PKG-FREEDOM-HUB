@@ -61,6 +61,21 @@ internal class PfsInPlaceEditor(
         )
     }
 
+    fun addFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
+        val result = SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "add", internalPath, replacementUri)
+        return ReplaceResult(
+            0L,
+            result.optLong("replacementLength").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            result.optInt("writes"),
+            false,
+            false
+        )
+    }
+
+    fun createDirectory(internalPath: String) {
+        SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "mkdir", internalPath)
+    }
+
     private fun loadGeometry(): Geometry {
         val header = source.readSourceRange(0L, 0x50)
         val parsed = NativeEngine.parsePfsSuperblock(header)

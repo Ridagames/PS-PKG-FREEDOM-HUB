@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Locale
 
-/** Remplacement direct d'un fichier UFS2 identifié par son numéro d'inode. */
+/** Façade SAF vers le planificateur UFS2 natif et son allocateur par groupes cylindriques. */
 internal class FfpkgInPlaceEditor(
     context: Context,
     sourceUri: Uri,

@@ -62,6 +62,91 @@ jobs:
               raise SystemExit("Dump Forge v0.7.3 : gestion native de la reconstruction non destructive absente")
           PY
 
+          # Précontrôle : vérifie tous les points d'insertion sur la source vierge avant le moindre patch.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path("native/ps5-dump-forge")
+          errors = []
+          checks = 0
+          def need(path, needle, expected=1):
+              global checks
+              checks += 1
+              count = (root / path).read_text().count(needle)
+              if count != expected:
+                  errors.append(f"{path}: ancre attendue {expected} fois, trouvée {count}: {needle[:70]!r}")
+          need("Cargo.toml", '  "app/src-tauri",')
+          need("crates/ps5-dump-forge-core/src/convert.rs",
+               "    let in_place = rebuild && !crate::edit_job::elsewhere(req);")
+          remote = "crates/ps5-dump-forge-core/src/remote.rs"
+          need(remote, "const WINDOW_MAX: usize = 64 << 20;")
+          need(remote, "const WRITE_CHUNK: usize = 64 << 20;")
+          need(remote, "Kind::Pkg | Kind::Archive(_) => bail!(")
+          need(remote, "pub fn is_remote(path: &Path) -> bool {")
+          pfs = "crates/ps5-dump-forge-pfs/src/edit.rs"
+          need(pfs, "    fn put(\n        &mut self,\n        c: &mut Changes,")
+          need(pfs, "    DIRENT_DIR, DIRENT_DOT, DIRENT_DOTDOT, DIRENT_FILE, FLAG_INTERNAL,")
+          need(pfs, "struct Changes {\n    data: Vec<Write>,\n    /// Rewritten (cleared when gone).\n    inodes: BTreeSet<u32>,\n    dirs: BTreeSet<u32>,\n    /// Their `..` entry is rewritten.\n    moved: BTreeSet<u32>,\n    tables: bool,\n}")
+          need(pfs, "            if let Some(slot) = self.inodes.get_mut(ino as usize) {\n                *slot = None;\n            }")
+          need(pfs, "            Ok(None) => return Ok(Err(NO_ROOM.to_string())),")
+          need(pfs, "                Op::Mkdir { .. } => Err(NO_ROOM.to_string()),")
+          need(pfs, "                    let block = u32::try_from(i.block).map_err(|_| lost())?;\n")
+          need(pfs, "                    out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));\n")
+          need(pfs, 'pub const NO_ROOM: &str =\n    "a .ffpfs keeps every file in one run: convert it to .exfat or .ffpkg to add files";')
+          need(pfs, "/// Plans the writes that apply ops in order;")
+          need("crates/ps5-dump-forge-pfs/src/image.rs", "fn inode(\n")
+          need("crates/ps5-dump-forge-patch/src/lib.rs",
+               "/// Refuses writes past the image's end and a free write overlapping any other.")
+          need("crates/ps5-dump-forge-core/src/finalize.rs",
+               '#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]')
+          need("crates/ps5-dump-forge-core/src/finalize.rs",
+               '#[cfg(any(target_os = "macos", target_os = "linux"))]')
+          need("crates/ps5-dump-forge-core/src/finalize.rs",
+               '#[cfg(target_os = "linux")]\nmod imp {')
+          need("crates/ps5-dump-forge-core/src/finalize.rs",
+               '    target_os = "linux",\n    windows,')
+          need("crates/ps5-dump-forge-core/src/lib.rs",
+               'pub fn inspect(path: &Path) -> anyhow::Result<Inspection> {')
+          tree = "crates/ps5-dump-forge-fpkg/src/tree.rs"
+          for needle in [
+              "const MAX_INODES: u64 = 4_000_000;",
+              "const MAX_ENTRIES: usize = 1_000_000;",
+              "const MAX_PATH_BYTES: usize = 256 << 20;",
+              "const MAX_DIR_BYTES: u64 = 64 << 20;",
+          ]:
+              need(tree, needle)
+          ps3 = "vendor/ps5upload-pkg/src/ps3.rs"
+          need(ps3, "                    || name_off + name_size > ds\n                    || file_off.saturating_add(file_size) > ds")
+          need(ps3, '/// Reads a PS3 package. `size` is the file\'s length (for "complete").')
+          for needle in [
+              "if let Some(table) = decrypt(r, &h, 0, n * 32)",
+              "let Some(name) = decrypt(r, &h, name_off, name_size) else",
+              "if let Some(sfo) = decrypt(r, &h, file_off, file_size)",
+          ]:
+              need(ps3, needle)
+          writer = "vendor/ps5upload-fpkg/src/ps4_pkg_write.rs"
+          for needle in [
+              "fn write_at(out: &mut File, at: u64, data: &[u8]) -> Result<()> {",
+              "fn read_at(out: &mut File, at: u64, buf: &mut [u8]) -> Result<()> {",
+              "    out: &mut File,\n    options: &Options,",
+              "    out: &mut File,\n    offset: u64,",
+              "    out.sync_all()?;",
+          ]:
+              need(writer, needle)
+          need(writer, "out.set_len(header.package_size)?;", 3)
+          need(writer, "pub fn read_back(\n")
+          ps4 = "crates/ps5-dump-forge-core/src/ps4.rs"
+          need(ps4, 'pub(crate) const OPTIONS: &str = "a PS4 game takes no LZ4 or zstd pack, backport, AMPR runtime, metadata, DLC package or DLC strip option";')
+          need(ps4, "    if crate::remote::is_remote(out) {")
+          need(ps4, "    let checked = preflight::destination(dir, room, size, ctx.cancel);")
+          need(ps4, "    // No shadowing:")
+          need(ps4, '.map_err(|e| anyhow::anyhow!("reading the PS4 package back: {e}"))?;')
+          need(ps4, "        if let Some(backup) = part.replace(out)? {")
+          if errors:
+              raise SystemExit("Précontrôle Dump Forge v0.7.3 échoué avant modification :\n- " + "\n- ".join(errors))
+          print(f"Précontrôle Dump Forge v0.7.3 : {checks} points d'insertion confirmés.")
+          PY
+
           # Android SAF works with bounded buffers: avoid the desktop 64 MiB staging windows.
           REMOTE_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-core/src/remote.rs
           sed -i 's/const WINDOW_MAX: usize = 64 << 20;/const WINDOW_MAX: usize = 4 << 20;/' "$REMOTE_FILE"

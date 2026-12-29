@@ -1203,11 +1203,19 @@ jobs:
           print(f"Audit Dump Forge v0.7.3 : {checks} contrôles réussis.")
           PY
 
-      - name: Tests unitaires du moteur natif
+      - name: Tests unitaires du moteur et des bibliothèques modifiées
         working-directory: native/ps5-dump-forge
         run: |
           set -e
-          cargo test -p ps5-engine-android --lib
+          cargo test \
+            -p ps5-engine-android \
+            -p ps5-dump-forge-core \
+            -p ps5-dump-forge-fpkg \
+            -p ps5-dump-forge-pfs \
+            -p ps5-dump-forge-patch \
+            -p ps5upload-fpkg \
+            -p ps5upload-pkg \
+            --lib
 
       - name: Compiler Dump Forge pour Android ARM64
         working-directory: native/ps5-dump-forge/android-bridge

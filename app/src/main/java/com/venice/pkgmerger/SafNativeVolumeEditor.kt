@@ -34,7 +34,7 @@ internal object SafNativeVolumeEditor {
             val replacementFd = replacementPfd?.detachFd() ?: -1
             val raw = try {
                 NativeEngine.editFilesystem(
-                    sourceFd, replacementFd, context.cacheDir.absolutePath,
+                    sourceFd, replacementFd, context.cacheDir.absolutePath, sourceUri.toString(),
                     format, operation, internalPath, replacementLength
                 )
             } catch (failure: UnsatisfiedLinkError) {

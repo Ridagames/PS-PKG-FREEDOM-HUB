@@ -66,6 +66,17 @@ internal object NativeEngine {
 
     external fun parsePfsDirectory(bytes: ByteArray, inodeLimit: Long): String
 
+    /** Éditeur format-natif UFS2/PFS avec allocation et journal de récupération. */
+    external fun editFilesystem(
+        imageFd: Int,
+        replacementFd: Int,
+        journalDirectory: String,
+        format: String,
+        operation: String,
+        internalPath: String,
+        replacementLength: Long
+    ): String
+
     external fun cancel()
 
     external fun convert(

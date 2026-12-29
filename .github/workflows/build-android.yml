@@ -1113,7 +1113,7 @@ jobs:
                label="Sérialiseur inode PFS exporté")
           need("crates/ps5-dump-forge-pfs/src/edit.rs", ".as_chunks::<{ INODE_LEN }>()",
                label="Paramètre générique du lecteur d'inodes PFS")
-          engine = Path("../ps5-engine/src/lib.rs").read_text()
+          engine = (root / "../ps5-engine/src/lib.rs").read_text()
           need("../ps5-engine/src/lib.rs", 'let mut findings = Vec::<String>::new();',
                label="Construction des alertes PS3 hors macro JSON")
           if '"findings": {' in engine:

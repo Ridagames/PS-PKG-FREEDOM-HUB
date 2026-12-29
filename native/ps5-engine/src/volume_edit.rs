@@ -2,7 +2,7 @@
 //! The provider supplies seekable descriptors; the upstream planners handle allocation,
 //! inode/directory metadata and a crash-recoverable patch journal without staging the image.
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Seek, SeekFrom};
 use std::os::fd::FromRawFd;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -63,6 +63,7 @@ pub fn edit_image(
     let image_marker = journal_root.join(format!("pspkg-volume-{journal_hash:016x}.img"));
     let recovery = ps5_dump_forge_patch::recover_image(&mut image, &image_marker, Syncs::STD)
         .map_err(|e| format!("Cannot recover previous filesystem edit: {e}"))?;
+    image.seek(SeekFrom::Start(0)).map_err(|e| format!("Cannot rewind filesystem image after recovery: {e}"))?;
 
     let op = match operation {
         "delete" => Op::Delete { path: internal_path.to_string() },

@@ -1648,7 +1648,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledChoices("REMPLACEMENT DANS LE FAKE PKG\nLe fichier sera remplacé dans un nouveau .pkg. L'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
                     if(selected==1) beginFakePkgRebuild(edits,source,replacement)
                 }
-            else if(mode=="ffpkg_add") showStyledChoices("AJOUT UFS2 DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\\nLes métadonnées d'allocation UFS2 seront mises à jour. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
+            } else if(mode=="ffpkg_add") showStyledChoices("AJOUT UFS2 DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\\nLes métadonnées d'allocation UFS2 seront mises à jour. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
                 if(selected==1) runDirectEditorTask("AJOUT FFPKG") { report ->
                     val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)
                     "Fichier "+path+" ajouté dans l'image UFS2. "+result.length+" octets ; "+result.segmentCount+" écritures. Les groupes cylindriques, bitmaps et compteurs d'allocation sont actualisés."
@@ -2828,7 +2828,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     when(mode) {
                     "ffpkg" -> {
                         val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(entry.rawPath)
-                        "Entrée "+entry.rawPath+" retirée du répertoire UFS2. Inode "+result.targetInode+"."
+                        "Entrée "+entry.rawPath+" retirée du répertoire UFS2 ; son inode et ses blocs sont rendus à l’allocateur."
                     }
                     "exfat" -> {
                         val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength) { done,total,stage -> report(done,total,stage) }.deletePath(entry.rawPath)

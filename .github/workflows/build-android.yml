@@ -621,12 +621,12 @@ jobs:
           path = Path("native/ps5-dump-forge/vendor/ps5upload-pkg/src/ps3.rs")
           source = path.read_text()
           pattern = re.compile(
-              r"(?m)^(?P<i>[ \\t]*)\\|\\| name_off \\+ name_size > ds\\r?\\n"
-              r"(?P=i)\\|\\| file_off\\.saturating_add\\(file_size\\) > ds$"
+              r"(?m)^(?P<i>[ \t]*)\|\| name_off \+ name_size > ds\r?\n"
+              r"(?P=i)\|\| file_off\.saturating_add\(file_size\) > ds$"
           )
           replacement = (
-              r"\\g<i>|| name_off.checked_add(name_size).map_or(true, |end| end > ds)\\n"
-              r"\\g<i>|| file_off.checked_add(file_size).map_or(true, |end| end > ds)"
+              r"\g<i>|| name_off.checked_add(name_size).map_or(true, |end| end > ds)\n"
+              r"\g<i>|| file_off.checked_add(file_size).map_or(true, |end| end > ds)"
           )
           source, count = pattern.subn(replacement, source, count=1)
           if count != 1:

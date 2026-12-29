@@ -1672,6 +1672,12 @@ open class PkgInspectorHost : ConverterActivity() {
                     "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
                 }
             }
+            } else if(mode=="ffpfs_add") showStyledChoices("AJOUT PFS DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\nUn inode et une plage contiguë libérés seront réutilisés. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
+                if(selected==1) runDirectEditorTask("AJOUT FFPFS") { report ->
+                    val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)
+                    "Fichier "+path+" ajouté dans l'image PFS. "+result.length+" octets ; "+result.segmentCount+" écritures. L'inode et les blocs sont alloués depuis l'espace libéré."
+                }
+            }
             else if(mode=="ffpfs") showStyledChoices("REMPLACEMENT PFS DÉFINITIF • CRC / MANIFESTES NON MIS À JOUR\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPFS") { report ->
                     val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceFileByPath(path,replacement)
@@ -2657,7 +2663,7 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(icon)
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
             val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-            val supportsAdd=extension in setOf("pkg","exfat","ffpkg")
+            val supportsAdd=extension in setOf("pkg","exfat","ffpkg","ffpfs")
             val supportsReplace=extension in setOf("pkg","exfat","ffpkg","ffpfs") &&
                 !isEncryptedPkgTree() && inspection?.platform!="PS3"
             if(isDir && supportsAdd && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
@@ -2912,6 +2918,14 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             return
         }
+        if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="ffpfs") {
+            showStyledChoices("AJOUT PFS DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
+                listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
+                if(choice==0) showAddFile(targetDirectory)
+                else createPfsDirectory(targetDirectory)
+            }
+            return
+        }
         if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="exfat") {
             showStyledChoices("AJOUTER DANS "+(targetDirectory.ifBlank { "LA RACINE" }),
                 listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
@@ -2963,6 +2977,26 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
+    private fun createPfsDirectory(targetDirectory:String) {
+        val source=selectedUri ?: return
+        val folder=targetDirectory.replace('\\','/').trim('/')
+        val initial=if(folder.isBlank()) "" else "$folder/"
+        val prompt=if(folder.isBlank()) "CHEMIN DU NOUVEAU DOSSIER PFS" else "CHEMIN DU DOSSIER À CRÉER DANS $folder"
+        promptDirectPath(prompt,initial) { path ->
+            val normalized=path.replace('\\','/').trim('/')
+            if(normalized.isBlank() || normalized==folder) {
+                showStyledText("CRÉER UN DOSSIER PFS","Indique le nom du dossier.",false)
+            } else {
+                showStyledChoices("CRÉER LE DOSSIER PFS « "+normalized+" » SUR L'IMAGE SÉLECTIONNÉE ?\nL'allocateur réutilisera un inode et une étendue libérés.",listOf("ANNULER","CONFIRMER LA CRÉATION")) { selected ->
+                    if(selected==1) runDirectEditorTask("CRÉATION DOSSIER PFS") { report ->
+                        PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.createDirectory(normalized)
+                        "Dossier "+normalized+" créé dans le volume PFS ; un inode et une étendue contiguë ont été alloués."
+                    }
+                }
+            }
+        }
+    }
+
     private fun createExfatDirectory(targetDirectory:String) {
         val source=selectedUri ?: return
         val partition=detectExfatPartition(source,selectedExtension)
@@ -3007,6 +3041,7 @@ open class PkgInspectorHost : ConverterActivity() {
             "pkg" -> if(isSelectedFakePackage(source,"pkg")) "pkg_rebuild_add" else null
             "exfat" -> "exfat_add"
             "ffpkg" -> "ffpkg_add"
+            "ffpfs" -> "ffpfs_add"
             else -> null
         }
         if(mode==null) {

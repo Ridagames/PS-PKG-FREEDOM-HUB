@@ -273,9 +273,10 @@ jobs:
           source = source.replace(old_mkdir, new_mkdir, 1)
           inode_write = "                    let block = u32::try_from(i.block).map_err(|_| lost())?;\n"
           inode_full = "                    let full = inode(i.mode, i.nlink, i.flags, i.size, i.size, i.blocks, i.block, -1, self.time);\n                    out.push(live(at, Data::Bytes(full.to_vec())));\n"
-          if source.count(inode_write) != 1:
-              raise SystemExit("PFS inode full-write point changed")
-          source = source.replace(inode_write, inode_full + inode_write, 1)
+          if source.count(inode_write) == 1:
+              source = source.replace(inode_write, inode_full + inode_write, 1)
+          elif "let i = image::inode(FILE_MODE, 1, INTERNAL, len, len, need, at, -1, self.time);" not in source:
+              raise SystemExit("PFS inode full-write point changed: neither legacy insertion point nor existing full inode write was found")
           old_no_room = """pub const NO_ROOM: &str =
               "a .ffpfs keeps every file in one run: convert it to .exfat or .ffpkg to add files";"""
           new_no_room = """pub const NO_ROOM: &str =

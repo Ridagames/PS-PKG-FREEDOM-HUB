@@ -822,6 +822,8 @@ jobs:
           rep("    out.sync_all()?;", "    out.sync_out()?;", "remote sync")
           rep("    out: &mut File,\n    offset: u64,",
               "    out: &mut dyn crate::PkgOut,\n    offset: u64,", "outer writer")
+          rep("fn compress(\n    inner: &mut InnerImage,\n    out: &mut File,",
+              "fn compress(\n    inner: &mut InnerImage,\n    out: &mut dyn crate::PkgOut,", "compressed image writer")
 
           old = '''pub fn read_back(
               path: &std::path::Path,

@@ -103,6 +103,7 @@ pub fn edit_image(
         "operation": operation,
         "path": internal_path,
         "writes": writes.len(),
+        "replacementLength": replacement_len,
         "inPlace": true,
         "allocationEngine": if format == "ffpkg" { "UFS2 cylinder-group allocator" } else { "PFS inode-derived contiguous-run allocator" }
     });

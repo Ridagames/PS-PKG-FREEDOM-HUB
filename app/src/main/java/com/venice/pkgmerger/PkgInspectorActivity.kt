@@ -2650,10 +2650,18 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(selection,LinearLayout.LayoutParams(dp(34),dp(40)))
             row.addView(icon)
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
-            val supportsAdd=selectedExtension.lowercase(Locale.ROOT).removePrefix(".") in setOf("pkg","exfat")
+            val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+            val supportsAdd=extension in setOf("pkg","exfat")
+            val supportsReplace=extension in setOf("pkg","exfat","ffpkg","ffpfs") &&
+                !isEncryptedPkgTree() && inspection?.platform!="PS3"
             if(isDir && supportsAdd && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
                 row.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions(entry.path) },
                     LinearLayout.LayoutParams(dp(94),dp(36)).apply { leftMargin=dp(6) })
+            } else if(!isDir && supportsReplace) {
+                // Le remplacement est une action dédiée, distincte du menu d'appui sur le fichier.
+                row.addView(hubButton("↻ REMPLACER","secondary",true) {
+                    replaceSelectedTreeFile(entry)
+                },LinearLayout.LayoutParams(dp(108),dp(36)).apply { leftMargin=dp(6) })
             }
             row.setOnClickListener {
                 if(isDir && filter.isEmpty()) {

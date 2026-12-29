@@ -1178,6 +1178,18 @@ jobs:
                "enum Ps4Handle {", label="Adaptateur fichier PS4")
           need("crates/ps5-dump-forge-core/src/ps4.rs",
                "write::read_back_reader(", label="Vérification PS4 sans copie locale")
+          need("crates/ps5-dump-forge-core/src/ps4.rs",
+               "fn sync(&self, cancel: &std::sync::atomic::AtomicBool)", label="Synchronisation avant lecture PS4")
+          need("crates/ps5-dump-forge-core/src/ps4.rs",
+               "file.sync(ctx.cancel)?;", label="Flush avant lecture de contrôle")
+          need("crates/ps5-dump-forge-core/src/ps4.rs",
+               "file.finish()?;", label="Fermeture après lecture de contrôle")
+          ps4_sync = ps4.index("file.sync(ctx.cancel)?;")
+          ps4_verify = ps4.index("write::read_back_reader(")
+          ps4_finish = ps4.index("file.finish()?;")
+          checks += 1
+          if not ps4_sync < ps4_verify < ps4_finish:
+              errors.append("PS4 SAF: ordre sync/read-back/close incorrect")
           for needle in [
               "const MAX_INODES: u64 = 500_000;",
               "const MAX_ENTRIES: usize = 250_000;",

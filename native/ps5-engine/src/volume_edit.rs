@@ -101,7 +101,6 @@ pub fn edit_image(
         Syncs::STD,
     ).map_err(|e| format!("Filesystem write failed: {e}"))?;
     applied.commit(Syncs::STD).map_err(|e| format!("Filesystem commit failed: {e}"))?;
-    image.sync_all().map_err(|e| format!("Filesystem sync failed: {e}"))?;
 
     let mut result = serde_json::json!({
         "format": format,

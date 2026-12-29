@@ -111,9 +111,9 @@ jobs:
           # Reuse deleted inode slots and their released extents for new PFS files and folders.
           image_path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-pfs/src/image.rs")
           image_source = image_path.read_text()
-          if image_source.count("fn inode(\\n") != 1:
+          if image_source.count("fn inode(\n") != 1:
               raise SystemExit("PFS inode serializer insertion point changed")
-          image_path.write_text(image_source.replace("fn inode(\\n", "pub(crate) fn inode(\\n", 1))
+          image_path.write_text(image_source.replace("fn inode(\n", "pub(crate) fn inode(\n", 1))
           imports = "    DIRENT_DIR, DIRENT_DOT, DIRENT_DOTDOT, DIRENT_FILE, FLAG_INTERNAL,"
           if source.count(imports) != 1:
               raise SystemExit("PFS edit imports changed")
@@ -130,14 +130,14 @@ jobs:
               if path.split('/').any(|part| name_problem(part).is_some()) {
                   return Ok(Err(format!("{path:?}: invalid PFS path component")));
               }
-              if self.find(path)?.is_some() {
+              if self.find(path).map_err(|e| vec![e])?.is_some() {
                   return Ok(Err(format!("{path}: already exists")));
               }
               let (parent_path, name) = path.rsplit_once('/').unwrap_or(("", path));
               let (parent_ino, parent_range, canonical_parent) = if parent_path.is_empty() {
                   (self.uroot, self.root.clone(), String::new())
               } else {
-                  let parent_index = match self.find(parent_path)? {
+                  let parent_index = match self.find(parent_path).map_err(|e| vec![e])? {
                       Some(index) => index,
                       None => return Ok(Err(format!("{parent_path}: parent folder not found"))),
                   };
@@ -188,7 +188,6 @@ jobs:
                   };
                   (MODE_FILE | MODE_RX, 1u16, FLAG_READONLY, len, payload)
               };
-              let inode_bytes = inode(mode, nlink, flags, size, size, blocks, block, -1, self.time);
               budget.grow(&mut c.data)?;
               if let Data::Bytes(bytes) = &payload { budget.charge(bytes.len() as u64)?; }
               budget.charge((full_path.len() + name.len() + 1) as u64 + RECORD)?;
@@ -214,13 +213,11 @@ jobs:
               adopted.push(index);
               c.tables = true;
               c.data.push(Write { offset: block * BLOCK, data: payload, live: false });
-              // The full inode is emitted by writes() from this initialized inode record.
-              let _ = inode_bytes;
               Ok(Ok(()))
           }
 
 """
-          needle = "    fn put(\\n        &mut self,\\n        c: &mut Changes,"
+          needle = "    fn put(\n        &mut self,\n        c: &mut Changes,"
           if source.count(needle) != 1:
               raise SystemExit("PFS add-node insertion point changed")
           source = source.replace(needle, add_helper + needle, 1)

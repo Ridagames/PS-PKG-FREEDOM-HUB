@@ -893,9 +893,22 @@ jobs:
                   use ps5upload_fpkg::PkgOut;
                   Ok(match self { Self::Local(f) => Box::new(f.try_clone()?), Self::Peer(p) => Box::new(p.try_clone_out()?) })
               }
-              fn finish(self) -> anyhow::Result<()> {
-                  if let Self::Peer(p) = self { p.finish().context("syncing remote PS4 package")?; }
-                  Ok(())
+              fn finish(self, cancel: &std::sync::atomic::AtomicBool) -> anyhow::Result<()> {
+                  match self {
+                      Self::Local(file) => {
+                          #[cfg(target_os = "freebsd")]
+                          if matches!(
+                              crate::durable::sync_retry(&file, false, cancel).context("syncing the package")?,
+                              crate::durable::Synced::Retried
+                          ) {
+                              return Err(crate::durable::retried_sync().into());
+                          }
+                          #[cfg(not(target_os = "freebsd"))]
+                          crate::extract::sync_file(&file).context("syncing the package")?;
+                          Ok(())
+                      }
+                      Self::Peer(p) => p.finish().context("syncing remote PS4 package"),
+                  }
               }
           }
           '''
@@ -940,7 +953,10 @@ jobs:
               let written = write::write(
                   tree.as_mut(),
                   file.pkg(),
-                  &write::Options::default(),
+                  &write::Options {
+                      zlib_level: zlib_level(req.kraken_level),
+                      ..Default::default()
+                  },
                   &mut |step, done, of| match step {
                       write::Step::Write => { image.set(of); ctx.progress("compress", done, of); }
                       write::Step::Hash => ctx.progress("write", done, of),
@@ -948,9 +964,15 @@ jobs:
                   ctx.cancel,
               ).map_err(|e| anyhow::anyhow!("writing the PS4 package: {e}"))?;
               ctx.log(format!("PS4 package: {}", written.content_id));
+              if !written.blanked.is_empty() {
+                  ctx.log(format!(
+                      "PS4 package: blanked malformed {} in param.sfo",
+                      written.blanked.join(", ")
+                  ));
+              }
               let len = file.len()?;
               let reader = file.reader()?;
-              file.finish()?;
+              file.finish(ctx.cancel)?;
               ctx.check()?;
               write::read_back_reader(
                   reader, len, part.path().display().to_string(), &written,

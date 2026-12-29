@@ -161,7 +161,7 @@ jobs:
               if dots + used + dirent_len(name.len()) > parent_inode.size {
                   return Ok(Err(format!("{parent_path}: directory has no free entry space")));
               }
-              let ino = match self.inodes.iter().position(Option::is_none) {
+              let ino = match self.inodes.iter().position(|slot| slot.is_none()) {
                   Some(index) => match u32::try_from(index) {
                       Ok(ino) => ino,
                       Err(_) => return Ok(Err("PFS inode index exceeds 32 bits".into())),

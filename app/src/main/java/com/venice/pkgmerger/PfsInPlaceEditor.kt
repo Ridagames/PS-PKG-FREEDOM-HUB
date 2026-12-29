@@ -39,11 +39,7 @@ internal class PfsInPlaceEditor(
 
     data class DeleteResult(val inodeNumber:Long,val directoryRecordBytes:Int,val linkCountAfter:Int,val inodeAndDataReclaimed:Boolean)
 
-    /**
-     * Retire un fichier ordinaire en compactant son record de répertoire.
-     * L'inode et ses blocs de données ne sont pas libérés : aucune bitmap PFS
-     * d'allocation n'est encore modifiée par cet éditeur.
-     */
+    /** Supprime via le planificateur PFS et rend l'inode ainsi que son étendue disponibles à la transaction suivante. */
     fun deleteFileByPath(internalPath:String):DeleteResult {
         SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "delete", internalPath)
         return DeleteResult(0L, 0, 0, true)

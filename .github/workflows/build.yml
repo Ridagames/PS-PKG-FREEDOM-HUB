@@ -193,7 +193,7 @@ jobs:
               };
               budget.grow(&mut c.data)?;
               if let Data::Bytes(bytes) = &payload { budget.charge(bytes.len() as u64)?; }
-              budget.charge((full_path.len() + name.len() + 1) as u64 + RECORD)?;
+              budget.charge((full_path.len() + name.len() + 1) as u64 + SET_ENTRY)?;
               mark(&mut c.inodes, ino, budget)?;
               mark(&mut c.dirs, parent_ino, budget)?;
               if kind == Kind::Dir {

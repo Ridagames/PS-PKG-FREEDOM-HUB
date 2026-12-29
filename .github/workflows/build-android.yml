@@ -1036,6 +1036,23 @@ jobs:
           ps4.write_text(s)
           PY
 
+          # Un PKG distant doit être classé par extension sans lire son en-tête :
+          # le lecteur réseau le refusera ensuite explicitement (copie locale requise).
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/convert.rs")
+          source = path.read_text()
+          needle = '        let net = crate::net::is_network(path);\n'
+          addition = '''        if net && path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("pkg")) {
+            return Ok(Self::Pkg);
+        }
+          '''
+          if source.count(needle) != 1:
+              raise SystemExit("Classification Kind::of introuvable ou ambiguë")
+          source = source.replace(needle, needle + addition, 1)
+          path.write_text(source)
+          PY
+
           # Vérifie tous les points de portage après toutes les adaptations du moteur.
           python3 - <<'PY'
           from pathlib import Path
@@ -1061,6 +1078,9 @@ jobs:
           need("crates/ps5-dump-forge-core/src/convert.rs",
                "let in_place = rebuild && !crate::edit_job::elsewhere(req);",
                label="Reconstruction non destructive")
+          need("crates/ps5-dump-forge-core/src/convert.rs",
+               'if net && path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("pkg")) {',
+               label="Classification PKG distant sans lecture de son en-tête")
           need("crates/ps5-dump-forge-core/src/remote.rs",
                "const WINDOW_MAX: usize = 4 << 20;", label="Fenêtre SAF")
           need("crates/ps5-dump-forge-core/src/remote.rs",

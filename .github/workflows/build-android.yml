@@ -92,7 +92,6 @@ jobs:
           need(pfs, "            if let Some(slot) = self.inodes.get_mut(ino as usize) {\n                *slot = None;\n            }")
           need(pfs, "            Ok(None) => return Ok(Err(NO_ROOM.to_string())),")
           need(pfs, "                Op::Mkdir { .. } => Err(NO_ROOM.to_string()),")
-          need(pfs, "                    let block = u32::try_from(i.block).map_err(|_| lost())?;\n")
           need(pfs, "                    out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));\n")
           need(pfs, 'pub const NO_ROOM: &str =\n    "a .ffpfs keeps every file in one run: convert it to .exfat or .ffpkg to add files";')
           need(pfs, "/// Plans the writes that apply `ops` in order, reading only; every write is `live`. A Put")

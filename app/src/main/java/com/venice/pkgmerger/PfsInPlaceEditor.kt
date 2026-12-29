@@ -46,154 +46,19 @@ internal class PfsInPlaceEditor(
      * d'allocation n'est encore modifiée par cet éditeur.
      */
     fun deleteFileByPath(internalPath:String):DeleteResult {
-        val normalized=internalPath.replace('\\','/')
-        if(normalized.isBlank() || normalized.startsWith('/') || normalized.endsWith('/') || normalized.contains(':')) {
-            throw IOException("Chemin PFS invalide")
-        }
-        val parts=normalized.split('/')
-        if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
-            throw IOException("Chemin PFS invalide")
-        }
-        // Suppression libre des fichiers PFS après confirmation dans l'interface.
-        val geometry=loadGeometry()
-        val superRoot=readInode(geometry,geometry.superRoot)
-        if(!superRoot.isDirectory()) throw IOException("Le superroot PFS n'est pas un dossier")
-        var parentNumber=findChild(geometry,superRoot,"uroot")
-        for(part in parts.dropLast(1)) {
-            val current=readInode(geometry,parentNumber)
-            if(!current.isDirectory()) throw IOException("Un composant du chemin PFS n'est pas un dossier")
-            parentNumber=findChild(geometry,current,part)
-        }
-        val parent=readInode(geometry,parentNumber)
-        if(!parent.isDirectory()) throw IOException("Le parent PFS sélectionné n'est pas un dossier")
-        val directoryBytes=readInodeData(geometry,parent)
-        val parsed=NativeEngine.parsePfsDirectory(directoryBytes,geometry.inodeCount)
-        if(!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
-        val entries=JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
-        var logicalOffset=0
-        var selected:JSONObject?=null
-        var selectedOffset=-1
-        for(index in 0 until entries.length()) {
-            val entry=entries.getJSONObject(index)
-            val recordSize=entry.getInt("recordSize")
-            val name=entry.optString("name")
-            val active=entry.getLong("inode")!=0L
-            val matches=active && if(geometry.caseInsensitive) name.equals(parts.last(),ignoreCase=true) else name==parts.last()
-            if(matches) {
-                if(selected!=null) throw IOException("Chemin PFS ambigu : plusieurs entrées portent ce nom")
-                selected=entry
-                selectedOffset=logicalOffset
-            }
-            logicalOffset=try { Math.addExact(logicalOffset,recordSize) }
-                catch(_:ArithmeticException) { throw IOException("Offset de répertoire PFS débordant") }
-        }
-        val entry=selected ?: throw IOException("Entrée PFS introuvable : "+parts.last())
-        val targetNumber=entry.getLong("inode")
-        val target=readInode(geometry,targetNumber)
-        if(!target.isFile() || target.isDirectory()) throw IOException("Suppression PFS limitée aux fichiers réguliers")
-        val linkCount=target.linkCount
-        if(linkCount<=0) throw IOException("Nombre de liens PFS invalide")
-        val recordSize=entry.getInt("recordSize")
-        if(selectedOffset<0 || recordSize<16 || selectedOffset>directoryBytes.size-recordSize) {
-            throw IOException("Record de répertoire PFS hors limites")
-        }
-        val record=directoryBytes.copyOfRange(selectedOffset,selectedOffset+recordSize)
-        val recordView=ByteBuffer.wrap(record).order(ByteOrder.LITTLE_ENDIAN)
-        val recordInode=recordView.getInt(0).toLong() and 0xffffffffL
-        val recordType=recordView.getInt(4)
-        val recordNameLength=recordView.getInt(8)
-        val recordStoredSize=recordView.getInt(12)
-        val recordName=String(record.copyOfRange(16,16+recordNameLength),Charsets.UTF_8)
-        if(recordInode!=targetNumber || recordType!=entry.getInt("type") ||
-            recordStoredSize!=recordSize || recordName!=entry.getString("name")) {
-            throw IOException("Le record PFS a changé depuis son inspection")
-        }
-
-        // Compacte les enregistrements suivants, puis neutralise le padding final.
-        val compacted=directoryBytes.copyOf()
-        val moveStart=selectedOffset+recordSize
-        val moveLength=directoryBytes.size-moveStart
-        if(moveLength>0) System.arraycopy(directoryBytes,moveStart,compacted,selectedOffset,moveLength)
-        java.util.Arrays.fill(compacted,directoryBytes.size-recordSize,directoryBytes.size,0.toByte())
-
-        val parentMap=mapInodeRange(geometry,parent,0L,directoryBytes.size.toLong())
-        val patches=ArrayList<SourceRangePatch>()
-        val parentPhysicalRanges=ArrayList<Pair<Long,Long>>()
-        val parentPointerRanges=parentMap.pointerGuards.map { it.offset to (it.offset+it.expected.size) }
-        var covered=0L
-        for(segment in parentMap.segments) {
-            if(segment.logicalOffset!=covered || segment.length<=0 ||
-                segment.length.toLong()>directoryBytes.size.toLong()-covered) {
-                throw IOException("Cartographie de répertoire PFS incomplète")
-            }
-            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
-            if(!expected.contentEquals(directoryBytes.copyOfRange(covered.toInt(),covered.toInt()+segment.length))) {
-                throw IOException("Le répertoire PFS a changé depuis son inspection")
-            }
-            patches+=SourceRangePatch(segment.sourceOffset,expected,
-                compacted.copyOfRange(covered.toInt(),covered.toInt()+segment.length))
-            parentPhysicalRanges+=segment.sourceOffset to (segment.sourceOffset+segment.length)
-            covered+=segment.length.toLong()
-        }
-        if(covered!=directoryBytes.size.toLong()) throw IOException("Cartographie de répertoire PFS incomplète")
-        if(target.size<0L || target.size>MAX_DELETE_FILE_BYTES) throw IOException("Fichier PFS trop volumineux pour vérifier ses références avant suppression")
-        val targetMap=if(target.size==0L) PfsMappedRange(emptyList(),emptyList())
-            else mapInodeRange(geometry,target,0L,target.size)
-        for(segment in targetMap.segments) {
-            val end=segment.sourceOffset+segment.length
-            if(parentPhysicalRanges.any { segment.sourceOffset<it.second && end>it.first } ||
-                parentPointerRanges.any { segment.sourceOffset<it.second && end>it.first }) {
-                throw IOException("Les blocs du fichier PFS chevauchent les données ou pointeurs du répertoire parent")
-            }
-        }
-        for(guard in targetMap.pointerGuards) {
-            val end=guard.offset+guard.expected.size
-            if(parentPhysicalRanges.any { guard.offset<it.second && end>it.first } ||
-                parentPointerRanges.any { guard.offset<it.second && end>it.first }) {
-                throw IOException("Le bloc indirect du fichier PFS chevauche les données ou pointeurs du répertoire parent")
-            }
-        }
-        patches+=parentMap.pointerGuards
-        patches+=targetMap.pointerGuards
-
-        val targetLinkOffset=Math.addExact(target.sourceOffset,2L)
-        val expectedLink=target.rawBytes.copyOfRange(2,4)
-        val replacementLink=ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort((linkCount-1).toShort()).array()
-        patches+=SourceRangePatch(targetLinkOffset,expectedLink,replacementLink)
-        // Keep the superblock, parent inode and the rest of the target inode stable.
-        patches+=SourceRangePatch(0L,geometry.superblockBytes,geometry.superblockBytes.copyOf())
-        patches+=SourceRangePatch(parent.sourceOffset,parent.rawBytes,parent.rawBytes.copyOf())
-        patches+=SourceRangePatch(target.sourceOffset,target.rawBytes.copyOfRange(0,2),target.rawBytes.copyOfRange(0,2))
-        patches+=SourceRangePatch(target.sourceOffset+4L,target.rawBytes.copyOfRange(4,INODE_SIZE),target.rawBytes.copyOfRange(4,INODE_SIZE))
-        source.writeSourceSegments(patches)
-        return DeleteResult(targetNumber,recordSize,linkCount-1,false)
+        SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "delete", internalPath)
+        return DeleteResult(0L, 0, 0, true)
     }
 
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
-        val normalized = internalPath.replace('\\', '/')
-        if (normalized.isBlank() || normalized.startsWith('/') || normalized.endsWith('/') || normalized.contains(':')) {
-            throw IOException("Chemin PFS invalide")
-        }
-        val parts = normalized.split('/')
-        if (parts.isEmpty() || parts.any { it.isBlank() || it == "." || it == ".." }) {
-            throw IOException("Chemin PFS invalide")
-        }
-        val geometry = loadGeometry()
-        val superRoot = readInode(geometry, geometry.superRoot)
-        if (!superRoot.isDirectory()) throw IOException("Le superroot PFS n'est pas un dossier")
-        val rootNumber = findChild(geometry, superRoot, "uroot")
-        var current = readInode(geometry, rootNumber)
-        for ((index, part) in parts.withIndex()) {
-            if (!current.isDirectory()) throw IOException("Un composant du chemin PFS n'est pas un dossier")
-            val childNumber = findChild(geometry, current, part)
-            if (index == parts.lastIndex) {
-                val target = readInode(geometry, childNumber)
-                if (!target.isFile()) throw IOException("Le chemin PFS sélectionné n'est pas un fichier")
-                return replaceInode(geometry, target, replacementUri)
-            }
-            current = readInode(geometry, childNumber)
-        }
-        throw IOException("Chemin PFS non résolu")
+        val result = SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "replace", internalPath, replacementUri)
+        return ReplaceResult(
+            0L,
+            result.optLong("replacementLength").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            result.optInt("writes"),
+            false,
+            false
+        )
     }
 
     private fun loadGeometry(): Geometry {

@@ -1654,7 +1654,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     "Fichier "+path+" ajouté dans l'image UFS2. "+result.length+" octets ; "+result.segmentCount+" écritures. Les groupes cylindriques, bitmaps et compteurs d'allocation sont actualisés."
                 }
             }
-            } else if(mode=="ffpkg") showStyledChoices("REMPLACEMENT FFPKG DÉFINITIF\nLe système de fichiers ou le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
+            else if(mode=="ffpkg") showStyledChoices("REMPLACEMENT FFPKG DÉFINITIF\nLe système de fichiers ou le package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPKG") { report ->
                     val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceFileByPath(path,replacement)
                     "Fichier "+path+" remplacé directement dans la source. "+result.length+" octets ; "+result.segmentCount+" écritures. Les éventuels hashes ou manifestes externes ne sont pas recalculés."
@@ -1672,7 +1672,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
                 }
             }
-            } else if(mode=="ffpfs_add") showStyledChoices("AJOUT PFS DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\nUn inode et une plage contiguë libérés seront réutilisés. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
+            else if(mode=="ffpfs_add") showStyledChoices("AJOUT PFS DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\nUn inode et une plage contiguë libérés seront réutilisés. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
                 if(selected==1) runDirectEditorTask("AJOUT FFPFS") { report ->
                     val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)
                     "Fichier "+path+" ajouté dans l'image PFS. "+result.length+" octets ; "+result.segmentCount+" écritures. L'inode et les blocs sont alloués depuis l'espace libéré."

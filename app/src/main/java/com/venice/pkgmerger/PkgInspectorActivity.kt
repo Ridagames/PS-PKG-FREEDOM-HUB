@@ -1681,7 +1681,7 @@ open class PkgInspectorHost : ConverterActivity() {
             else if(mode=="ffpfs") showStyledChoices("REMPLACEMENT PFS DÉFINITIF • CRC / MANIFESTES NON MIS À JOUR\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
                 if(selected==1) runDirectEditorTask("REMPLACEMENT FFPFS") { report ->
                     val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.replaceFileByPath(path,replacement)
-                    "Fichier "+path+" remplacé dans l'image PFS. "+result.length+" octets ; "+result.segmentCount+" écritures. Les blocs ont été réalloués si la nouvelle taille l'exigeait." Indicateur read-only de l'image : "+result.filesystemReadOnly+" ; inode marqué read-only : "+result.fileReadOnly+". L'écriture experte reste autorisée ; les CRC et manifestes externes ne sont pas recalculés."
+                    "Fichier "+path+" remplacé dans l'image PFS. "+result.length+" octets ; "+result.segmentCount+" écritures. Les blocs ont été réalloués si la nouvelle taille l'exigeait. Indicateur read-only de l'image : "+result.filesystemReadOnly+" ; inode marqué read-only : "+result.fileReadOnly+". L'écriture experte reste autorisée ; les CRC et manifestes externes ne sont pas recalculés."
                 }
             }
             return

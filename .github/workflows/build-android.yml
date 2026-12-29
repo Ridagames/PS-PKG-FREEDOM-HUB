@@ -583,6 +583,49 @@ jobs:
           if old not in source:
               raise SystemExit("Bloc PKG distant Dump Forge introuvable")
           source = source.replace(old, new, 1)
+
+          # Vérifie l'espace libre d'une destination SAF distante pour le writer PS4.
+          marker = "pub fn is_remote(path: &Path) -> bool {"
+          addition = """pub(crate) fn destination(dir: &Path, need: u64) -> crate::preflight::Destination {
+              let mut findings = Vec::new();
+              let mut notes = Vec::new();
+              let mut room = None;
+              let free = match FlinkPath::parse(dir) {
+                  Ok(at) => get_for(&at).and_then(|remote| remote.free_space(&at)),
+                  Err(error) => Err(io::Error::other(error.to_string())),
+              };
+              match free {
+                  Ok(bytes) => {
+                      room = Some(bytes);
+                      if need > bytes {
+                          findings.push(format!(
+                              "not enough space in {}: about {} MiB needed, {} MiB free",
+                              dir.display(), need.div_ceil(1 << 20), bytes / (1 << 20)
+                          ));
+                      }
+                  }
+                  Err(error) => notes.push(format!(
+                      "free space not checked for remote destination {}: {error}",
+                      dir.display()
+                  )),
+              }
+              notes.push(format!(
+                  "filesystem type not checked for remote destination {}",
+                  dir.display()
+              ));
+              crate::preflight::Destination {
+                  findings,
+                  notes,
+                  free: room,
+                  #[cfg(target_os = "freebsd")]
+                  dest: None,
+              }
+          }
+
+          """
+          if source.count(marker) != 1:
+              raise SystemExit("Insertion du contrôle d'espace SAF impossible")
+          source = source.replace(marker, addition + marker, 1)
           path.write_text(source)
           PY
 

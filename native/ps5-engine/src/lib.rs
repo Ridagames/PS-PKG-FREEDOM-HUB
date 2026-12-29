@@ -999,7 +999,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parseUfs2Directory
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_editFilesystem(
     mut env: JNIEnv, _object: JObject,
-    image_fd: jint, replacement_fd: jint, journal_dir: JString,
+    image_fd: jint, replacement_fd: jint, journal_dir: JString, journal_key: JString,
     format: JString, operation: JString, internal_path: JString, replacement_len: jlong,
 ) -> jstring {
     use std::fs::File;
@@ -1013,6 +1013,9 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_editFilesystem(
     let journal_dir: String = match env.get_string(&journal_dir) {
         Ok(v) => v.into(), Err(e) => { take(image_fd); take(replacement_fd); return into_java_string(&mut env, format!("ERROR: Dossier journal invalide : {e}")); }
     };
+    let journal_key: String = match env.get_string(&journal_key) {
+        Ok(v) => v.into(), Err(e) => { take(image_fd); take(replacement_fd); return into_java_string(&mut env, format!("ERROR: Clé du journal invalide : {e}")); }
+    };
     let format: String = match env.get_string(&format) {
         Ok(v) => v.into(), Err(e) => { take(image_fd); take(replacement_fd); return into_java_string(&mut env, format!("ERROR: Format invalide : {e}")); }
     };
@@ -1023,7 +1026,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_editFilesystem(
         Ok(v) => v.into(), Err(e) => { take(image_fd); take(replacement_fd); return into_java_string(&mut env, format!("ERROR: Chemin interne invalide : {e}")); }
     };
     let result = catch_unwind(AssertUnwindSafe(|| {
-        volume_edit::edit_image(image_fd, replacement_fd, &journal_dir, &format, &operation, &internal_path, replacement_len as u64)
+        volume_edit::edit_image(image_fd, replacement_fd, &journal_dir, &journal_key, &format, &operation, &internal_path, replacement_len as u64)
     }));
     let message = match result {
         Ok(Ok(value)) => format!("OK:{value}"),

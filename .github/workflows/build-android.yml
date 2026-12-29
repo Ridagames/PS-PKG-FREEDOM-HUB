@@ -1113,6 +1113,12 @@ jobs:
                label="Sérialiseur inode PFS exporté")
           need("crates/ps5-dump-forge-pfs/src/edit.rs", ".as_chunks::<{ INODE_LEN }>()",
                label="Paramètre générique du lecteur d'inodes PFS")
+          engine = Path("../ps5-engine/src/lib.rs").read_text()
+          need("../ps5-engine/src/lib.rs", 'let mut findings = Vec::<String>::new();',
+               label="Construction des alertes PS3 hors macro JSON")
+          if '"findings": {' in engine:
+              errors.append("PS3: bloc Rust non pris en charge dans json!")
+
           need("crates/ps5-dump-forge-patch/src/lib.rs",
                "/// Refuses writes past the image's end and a free write overlapping any other.",
                label="Récupération journal PFS")

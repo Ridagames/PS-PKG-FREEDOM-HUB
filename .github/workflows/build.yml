@@ -305,7 +305,7 @@ jobs:
           let blocks = len.div_ceil(BLOCK).max(1);
           let relocated = blocks > old.blocks;
           let block = if relocated {
-              match self.find_free_run(blocks, budget)? {
+              match self.find_free_run(blocks, budget, &c.unavailable)? {
                   Some(block) => block,
                   None => return Ok(Err(NO_ROOM.to_string())),
               }

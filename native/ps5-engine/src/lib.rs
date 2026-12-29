@@ -209,6 +209,13 @@ fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Re
             Err(error) => (Vec::new(), Some(format!("Index des fichiers PS3 indisponible : {error}"))),
         };
     let indexed_file_count = file_rows.len();
+    let mut findings = Vec::<String>::new();
+    if !pkg.kind_confident {
+        findings.push(format!("Classification incertaine : {}", pkg.kind_reason));
+    }
+    if let Some(warning) = index_warning {
+        findings.push(warning);
+    }
     let value = json!({
         "kind": "PS3 NPDRM",
         "title": pkg.title,
@@ -234,12 +241,7 @@ fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Re
             "Métadonnées extraites de PARAM.SFO et de l'en-tête PS3".to_string(),
             format!("Index PS3 : {} fichier(s) détecté(s)", indexed_file_count)
         ],
-        "findings": {
-            let mut findings = Vec::<String>::new();
-            if !pkg.kind_confident { findings.push(format!("Classification incertaine : {}", pkg.kind_reason)); }
-            if let Some(warning) = index_warning { findings.push(warning); }
-            findings
-        }
+        "findings": findings
     });
     serde_json::to_string(&value).map_err(|e| format!("Sérialisation PS3 impossible : {e}"))
 }

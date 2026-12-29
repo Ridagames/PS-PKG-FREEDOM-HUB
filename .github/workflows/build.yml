@@ -135,6 +135,9 @@ jobs:
               if path.split('/').any(|part| name_problem(part).is_some()) {
                   return Ok(Err(format!("{path:?}: invalid PFS path component")));
               }
+              if path.split('/').count() as u32 > MAX_DEPTH {
+                  return Ok(Err(format!("{path:?}: PFS path is too deep")));
+              }
               if self.find(path).map_err(|e| vec![e])?.is_some() {
                   return Ok(Err(format!("{path}: already exists")));
               }

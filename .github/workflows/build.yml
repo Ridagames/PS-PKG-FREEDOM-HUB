@@ -69,6 +69,110 @@ jobs:
           sed -i 's/const WINDOW_MAX: usize = 64 << 20;/const WINDOW_MAX: usize = 4 << 20;/' "$REMOTE_FILE"
           sed -i 's/const WRITE_CHUNK: usize = 64 << 20;/const WRITE_CHUNK: usize = 4 << 20;/' "$REMOTE_FILE"
 
+          # PFS has no on-disk free-block bitmap: derive free contiguous runs from live inode extents.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-pfs/src/edit.rs")
+          source = path.read_text()
+          needle = "    fn put(\\n        &mut self,\\n        c: &mut Changes,"
+          allocator = """    /// Finds a contiguous run not referenced by any live inode.
+          fn find_free_run(&self, blocks: u64, budget: &mut Budget) -> Result<Option<u64>, Vec<String>> {
+              if blocks == 0 { return Ok(None); }
+              let count = self.inodes.iter().filter(|inode| inode.is_some()).count();
+              let held = (count as u64).saturating_mul(std::mem::size_of::<(u64, u64)>() as u64);
+              budget.charge(held)?;
+              let mut occupied = Vec::with_capacity(count);
+              for inode in self.inodes.iter().flatten() {
+                  if inode.blocks == 0 { continue; }
+                  let end = inode.block.checked_add(inode.blocks).ok_or_else(lost)?;
+                  if end > self.ndblock { return Err(damaged("inode extent exceeds PFS image")); }
+                  occupied.push((inode.block, end));
+              }
+              occupied.sort_unstable_by_key(|range| range.0);
+              let mut cursor = 1 + self.inode_blocks;
+              for (start, end) in occupied {
+                  if end <= cursor { continue; }
+                  if start > cursor && start - cursor >= blocks {
+                      budget.release(held);
+                      return Ok(Some(cursor));
+                  }
+                  cursor = cursor.max(end);
+              }
+              let found = (self.ndblock.saturating_sub(cursor) >= blocks).then_some(cursor);
+              budget.release(held);
+              Ok(found)
+          }
+
+"""
+          if source.count(needle) != 1:
+              raise SystemExit("PFS Put allocator insertion point changed")
+          source = source.replace(needle, allocator + needle, 1)
+          old = """        let ino = node.ino;
+          if len > self.inode_mut(ino)?.blocks.saturating_mul(BLOCK) {
+              return Ok(Err(NO_ROOM.to_string()));
+          }
+          budget.reserve(&mut c.data, 2)?;
+          if let Data::Bytes(b) = data {
+              budget.charge(b.len() as u64)?;
+          }
+          mark(&mut c.inodes, ino, budget)?;
+          let i = self.inode_mut(ino)?;
+          let (start, blocks) = (i.block * BLOCK, len.div_ceil(BLOCK).max(1));
+          (i.size, i.blocks) = (len, blocks);
+          if len > 0 {
+              c.data.push(live(start, data.clone()));
+          }
+          if blocks * BLOCK > len {
+              c.data
+                  .push(live(start + len, Data::Zero(blocks * BLOCK - len)));
+          }
+"""
+          new = """        let ino = node.ino;
+          let old = self.inode_mut(ino)?.clone();
+          let blocks = len.div_ceil(BLOCK).max(1);
+          let relocated = blocks > old.blocks;
+          let block = if relocated {
+              match self.find_free_run(blocks, budget)? {
+                  Some(block) => block,
+                  None => return Ok(Err(NO_ROOM.to_string())),
+              }
+          } else {
+              old.block
+          };
+          budget.reserve(&mut c.data, 2)?;
+          if let Data::Bytes(b) = data {
+              budget.charge(b.len() as u64)?;
+          }
+          mark(&mut c.inodes, ino, budget)?;
+          let i = self.inode_mut(ino)?;
+          (i.block, i.size, i.blocks) = (block, len, blocks);
+          let start = block * BLOCK;
+          if len > 0 {
+              c.data.push(Write { offset: start, data: data.clone(), live: !relocated });
+          }
+          if blocks * BLOCK > len {
+              c.data.push(Write {
+                  offset: start + len,
+                  data: Data::Zero(blocks * BLOCK - len),
+                  live: !relocated,
+              });
+          }
+"""
+          if source.count(old) != 1:
+              raise SystemExit("PFS Put allocation body changed")
+          source = source.replace(old, new, 1)
+          needle = "                    out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));\n"
+          addition = needle + "                    let block = u32::try_from(i.block).map_err(|_| lost())?;\n                    out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));\n"
+          if source.count(needle) != 1:
+              raise SystemExit("PFS inode block-pointer write point changed")
+          source = source.replace(needle, addition, 1)
+          source = source.replace(
+              "/// Plans the writes that apply ops in order, reading only; every write is live. A Put\n/// overwrites a file's run, a Delete rewrites its folder and clears inodes (blocks just become\n/// unreferenced), a Rename rewrites folders within their runs.",
+              "/// Plans writes in order. Put reuses its run or allocates a contiguous extent released by a prior delete;\n/// Delete clears inodes, making their data extents available to the derived allocator."
+          )
+          path.write_text(source)
+          PY
+
           # Le pont Android est ajouté au workspace amont pour réutiliser son Cargo.lock.
           cp -R native/ps5-engine native/ps5-dump-forge/android-bridge
           python3 - <<'PY'

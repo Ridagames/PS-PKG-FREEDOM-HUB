@@ -27,6 +27,7 @@ pub fn edit_image(
     image_fd: i32,
     replacement_fd: i32,
     journal_dir: &str,
+    journal_key: &str,
     format: &str,
     operation: &str,
     internal_path: &str,
@@ -52,6 +53,11 @@ pub fn edit_image(
         return Err("Only UFS2 (.ffpkg) and PFS (.ffpfs) are supported here".into());
     }
 
+    let mut journal_hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in journal_key.as_bytes() {
+        journal_hash ^= u64::from(*byte);
+        journal_hash = journal_hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
     let op = match operation {
         "delete" => Op::Delete { path: internal_path.to_string() },
         "mkdir" => Op::Mkdir { path: internal_path.to_string() },
@@ -73,7 +79,9 @@ pub fn edit_image(
 
     let journal_root = Path::new(journal_dir);
     fs::create_dir_all(journal_root).map_err(|e| format!("Cannot create edit journal folder: {e}"))?;
-    let image_marker = journal_root.join(format!("pspkg-volume-{}.img", std::process::id()));
+    let image_marker = journal_root.join(format!("pspkg-volume-{journal_hash:016x}.img"));
+    let recovery = ps5_dump_forge_patch::recover_image(&mut image, &image_marker, Syncs::STD)
+        .map_err(|e| format!("Cannot recover previous filesystem edit: {e}"))?;
     let cancel = AtomicBool::new(false);
     let mut read_source = |id: u32, offset: u64, buffer: &mut [u8]| -> io::Result<()> {
         if id != 1 {
@@ -100,6 +108,7 @@ pub fn edit_image(
         "path": internal_path,
         "writes": writes.len(),
         "replacementLength": replacement_len,
+        "recovery": format!("{recovery:?}"),
         "inPlace": true,
         "allocationEngine": if format == "ffpkg" { "UFS2 cylinder-group allocator" } else { "PFS inode-derived contiguous-run allocator" }
     });

@@ -351,6 +351,26 @@ jobs:
               "/// Plans writes in order. Put reuses its run or allocates a contiguous extent released by a prior delete;\n/// Delete clears inodes, making their data extents available to the derived allocator."
           )
           path.write_text(source)
+
+          # Allow crash-journal recovery through an already-open SAF descriptor.
+          patch_path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-patch/src/lib.rs")
+          patch_source = patch_path.read_text()
+          recover_anchor = "/// Refuses writes past the image's end and a free write overlapping any other."
+          recover_impl = """/// Recover a transaction through a caller-owned seekable descriptor.
+          pub fn recover_image(image: &mut File, image_path: &Path, sync: Syncs) -> io::Result<Recovery> {
+              let journal = journal_path(image_path);
+              match std::fs::symlink_metadata(&journal) {
+                  Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Recovery::Clean),
+                  Err(e) => return Err(ctx(e, &format!("read {}", journal.display()))),
+                  Ok(_) => {}
+              }
+              restore(Some(image), None, &journal, sync)
+          }
+
+"""
+          if patch_source.count(recover_anchor) != 1:
+              raise SystemExit("Dump Forge journal recovery insertion point changed")
+          patch_path.write_text(patch_source.replace(recover_anchor, recover_impl + recover_anchor, 1))
           PY
 
           # Le pont Android est ajouté au workspace amont pour réutiliser son Cargo.lock.

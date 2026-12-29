@@ -323,7 +323,7 @@ jobs:
               });
           }
           """
-          pattern = r"(    fn put\\(.*?        let ino = node\\.ino;\\n).*?(?=        if let Some\\(n\\) = self\\.nodes\\.get_mut\\(at\\) \\{)"
+          pattern = r"(    fn put\(.*?        let ino = node\.ino;\n).*?(?=        if let Some\(n\) = self\.nodes\.get_mut\(at\) \{)"
           source, changed = re.subn(pattern, lambda match: match.group(1) + new, source, count=1, flags=re.S)
           if changed != 1:
               raise SystemExit("PFS Put allocation body could not be located safely")

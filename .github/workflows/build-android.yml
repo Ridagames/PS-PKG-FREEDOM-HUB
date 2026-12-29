@@ -284,26 +284,7 @@ jobs:
           if source.count(old_no_room) != 1:
               raise SystemExit("PFS allocation refusal message changed")
           source = source.replace(old_no_room, new_no_room, 1)
-          old = """        let ino = node.ino;
-          if len > self.inode_mut(ino)?.blocks.saturating_mul(BLOCK) {
-              return Ok(Err(NO_ROOM.to_string()));
-          }
-          budget.reserve(&mut c.data, 2)?;
-          if let Data::Bytes(b) = data {
-              budget.charge(b.len() as u64)?;
-          }
-          mark(&mut c.inodes, ino, budget)?;
-          let i = self.inode_mut(ino)?;
-          let (start, blocks) = (i.block * BLOCK, len.div_ceil(BLOCK).max(1));
-          (i.size, i.blocks) = (len, blocks);
-          if len > 0 {
-              c.data.push(live(start, data.clone()));
-          }
-          if blocks * BLOCK > len {
-              c.data
-                  .push(live(start + len, Data::Zero(blocks * BLOCK - len)));
-          }
-          """
+          import re
           new = """        let ino = node.ino;
           let old = self.inode_mut(ino)?.clone();
           let blocks = len.div_ceil(BLOCK).max(1);
@@ -342,9 +323,10 @@ jobs:
               });
           }
           """
-          if source.count(old) != 1:
-              raise SystemExit("PFS Put allocation body changed")
-          source = source.replace(old, new, 1)
+          pattern = r"(    fn put\\(.*?        let ino = node\\.ino;\\n).*?(?=        if let Some\\(n\\) = self\\.nodes\\.get_mut\\(at\\) \\{)"
+          source, changed = re.subn(pattern, lambda match: match.group(1) + new, source, count=1, flags=re.S)
+          if changed != 1:
+              raise SystemExit("PFS Put allocation body could not be located safely")
           needle = "                    out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));\n"
           addition = needle + "                    let block = u32::try_from(i.block).map_err(|_| lost())?;\n                    out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));\n"
           if source.count(needle) != 1:

@@ -3,6 +3,7 @@ package com.venice.pkgmerger
 import android.content.Context
 import android.net.Uri
 import org.json.JSONObject
+import java.io.IOException
 import java.util.Locale
 
 /** Métadonnées natives Dump Forge, partagées entre le convertisseur et Fusion/Splitter. */

@@ -26,7 +26,7 @@ internal class SafOutputAdapter(
     treeUri: Uri,
     sourceUri: Uri,
     sourceIsDirectory: Boolean,
-    addUri: Uri? = null
+    addUris: Map<String, Uri> = emptyMap()
 ) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
@@ -38,8 +38,8 @@ internal class SafOutputAdapter(
     } else {
         DocumentFile.fromSingleUri(app, sourceUri)
     } ?: throw IOException("Source SAF inaccessible")
-    private val addition = addUri?.let {
-        DocumentFile.fromSingleUri(app, it) ?: throw IOException("Fichier à ajouter inaccessible")
+    private val additions = addUris.mapValues { (path, uri) ->
+        DocumentFile.fromSingleUri(app, uri) ?: throw IOException("Fichier à ajouter inaccessible : $path")
     }
     private data class Handle(val uri: Uri, var pfd: ParcelFileDescriptor?)
     private val handles = ConcurrentHashMap<Long, Handle>()
@@ -75,8 +75,7 @@ internal class SafOutputAdapter(
     private fun isSourcePath(path: String): Boolean =
         path == "__source__" || path.startsWith("__source__/")
 
-    private fun isAddPath(path: String): Boolean =
-        path == "__add__" || path.startsWith("__add__/")
+    private fun isAddPath(path: String): Boolean = path.startsWith("__add__/")
 
     private fun isInputPath(path: String): Boolean = isSourcePath(path) || isAddPath(path)
 
@@ -95,7 +94,7 @@ internal class SafOutputAdapter(
         }
         var current = when {
             sourcePath -> sourceRoot
-            addPath -> addition ?: throw java.io.FileNotFoundException(path)
+            addPath -> additions[path.removePrefix("__add__/")] ?: throw java.io.FileNotFoundException(path)
             else -> root
         }
         if (relative.isEmpty()) return current

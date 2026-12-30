@@ -756,7 +756,7 @@ open class PkgInspectorHost : ConverterActivity() {
         val isPkgContainer = ext=="pkg"
         // SAF rebuild upstream currently renames the rebuilt image over req.source.
         // Never expose Fake PKG write actions until the engine supports a distinct output path.
-        val fakePkgWritable = false
+        val fakePkgWritable = isPkgContainer && isSelectedFakePackage(source,"pkg")
         val capabilities=if(inspection?.platform=="PS3") listOf(
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"PKG PS3 NPDRM : métadonnées, arborescence, aperçu et extraction."),
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Réécriture interne PS3 non implémentée."),
@@ -2670,8 +2670,6 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
             val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
             val supportsAdd=extension in setOf("pkg","exfat","ffpkg","ffpfs")
-            val supportsReplace=extension in setOf("pkg","exfat","ffpkg","ffpfs") &&
-                !isEncryptedPkgTree() && inspection?.platform!="PS3"
             if(isDir && supportsAdd && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
                 row.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions(entry.path) },
                     LinearLayout.LayoutParams(dp(94),dp(36)).apply { leftMargin=dp(6) })

@@ -1052,6 +1052,26 @@ jobs:
           path.write_text(source)
           PY
 
+          # Les PKG distants sont classés par extension, mais ne doivent jamais être ouverts ici.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/convert.rs")
+          source = path.read_text()
+          needle = '''    if crate::net::is_network(path) {
+        let tree = crate::net::open(path, kind, cancel)?;
+'''
+          replacement = '''    if crate::net::is_network(path) {
+        if matches!(kind, Kind::Pkg) {
+            anyhow::bail!("{}: a package on another device can't be read yet: copy it to this device first", path.display());
+        }
+        let tree = crate::net::open(path, kind, cancel)?;
+'''
+          if source.count(needle) != 1:
+              raise SystemExit("Garde de lecture des PKG distants introuvable ou ambiguë")
+          source = source.replace(needle, replacement, 1)
+          path.write_text(source)
+          PY
+
           # Vérifie tous les points de portage après toutes les adaptations du moteur.
           python3 - <<'PY'
           from pathlib import Path
@@ -1073,6 +1093,7 @@ jobs:
                   errors.append(f"{label}: absent")
 
           contains("Cargo.toml", 'version = "0.7.3"', "Version Dump Forge")
+          contains("crates/ps5-dump-forge-core/src/convert.rs", "a package on another device can't be read yet", "Remote PKG read refusal")
           contains("rust-toolchain.toml", 'channel = "1.100.0"', "Toolchain Rust")
           need("crates/ps5-dump-forge-core/src/convert.rs",
                "let in_place = rebuild && !crate::edit_job::elsewhere(req);",

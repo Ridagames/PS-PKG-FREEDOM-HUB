@@ -219,17 +219,19 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         rootPanel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
+            clipChildren=false
+            clipToPadding=false
             setPadding(dp(12),dp(12),dp(12),dp(12))
             setBackgroundColor(if(currentTheme=="CLASSIC") cfg.first else Color.TRANSPARENT)
             elevation=dp(1).toFloat()
         }
-        val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(4),0,dp(10)) }
-        val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-        titleView=TextView(this).apply { text="✦  PKG INSPECTOR"; textSize=22f; setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD); letterSpacing=.08f; setShadowLayer(dp(12).toFloat(),0f,0f,cfg.second) }
+        val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(4),0,dp(10)); clipChildren=false; clipToPadding=false }
+        val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false; setLayerType(View.LAYER_TYPE_SOFTWARE,null) }
+        titleView=TextView(this).apply { text="✦  PKG INSPECTOR"; textSize=22f; setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD); letterSpacing=.08f; setPadding(dp(5),dp(3),dp(12),dp(5)); setLayerType(View.LAYER_TYPE_SOFTWARE,null); setShadowLayer(dp(18).toFloat(),0f,0f,cfg.second) }
         heading.addView(titleView)
         heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB  •  ADVANCED PACKAGE EXPLORER"; textSize=8.5f; letterSpacing=.12f; setTextColor(cfg.second); typeface=Typeface.DEFAULT_BOLD })
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(150),dp(56)))
+        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(176),dp(56)).apply { leftMargin=dp(12) })
         rootPanel.addView(header)
         inspectorScroll=ScrollView(this).apply {
             isFillViewport=false
@@ -293,7 +295,7 @@ open class PkgInspectorHost : ConverterActivity() {
             gravity=Gravity.CENTER_VERTICAL
             clipChildren=false
             clipToPadding=false
-            setPadding(dp(4),dp(4),dp(4),dp(4))
+            setPadding(dp(5),dp(7),dp(8),dp(7))
         }
         val horizontal=HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled=false
@@ -303,7 +305,7 @@ open class PkgInspectorHost : ConverterActivity() {
             setPadding(dp(4),dp(5),dp(4),dp(5))
             addView(actionStrip,LinearLayout.LayoutParams(-2,-2))
         }
-        actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(60)))
+        actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(68)))
         rebuildActionStrip()
         column.addView(actionCard,cardLp())
         val treeCard=hubCard()
@@ -1133,7 +1135,7 @@ open class PkgInspectorHost : ConverterActivity() {
         return InspectorOperationProgress(title,totalBytes.coerceAtLeast(1L),dialog,bar,stage,amount,speed.second,eta.second,percent)
     }
 
-    private fun runDirectEditorTask(title:String,operation:(report:(Long,Long,String)->Unit)->String) {
+    private fun runDirectEditorTask(title:String,onSuccess:(()->Unit)?=null,operation:(report:(Long,Long,String)->Unit)->String) {
         val progress=beginInspectorProgress(title,1L)
         ConverterForegroundService.updateOperation(this,title,"Préparation du système de fichiers",-1,"Mesure du transfert en cours")
         worker.execute {
@@ -1144,7 +1146,7 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             val success=result.startsWith("OK\n")
             progress.finish(success,result.substringAfter('\n').take(180))
-            runOnUiThread { if(!isFinishing && !isDestroyed) showStyledText(title,result,false) }
+            runOnUiThread { if(!isFinishing && !isDestroyed) { if(success) onSuccess?.invoke(); showStyledText(title,result,false) } }
         }
     }
 
@@ -1198,7 +1200,7 @@ open class PkgInspectorHost : ConverterActivity() {
             Triple(tr("executables"),"secondary") { showExecutables() }
         )
         actions.forEach { (label,kind,action) ->
-            actionStrip.addView(hubButton(label,kind,true,action),LinearLayout.LayoutParams(-2,dp(38)).apply { rightMargin=dp(7) })
+            actionStrip.addView(hubButton(label,kind,true,action),LinearLayout.LayoutParams(-2,dp(44)).apply { leftMargin=dp(2); rightMargin=dp(8) })
         }
     }
     private fun styledInfo(raw:String):CharSequence {
@@ -1628,11 +1630,15 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         if(requestCode==directEditorPick) {
-            val mode=directEditorMode; val path=directEditorPath
+            val mode=directEditorMode; val rawPath=directEditorPath
             directEditorMode=null; directEditorPath=null
             val replacement=data?.data
-            if(resultCode!=RESULT_OK || mode==null || path==null || replacement==null) return
+            if(resultCode!=RESULT_OK || mode==null || rawPath==null || replacement==null) return
             try { contentResolver.takePersistableUriPermission(replacement,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
+            val pickedName=try { contentResolver.query(replacement,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) else null } } catch (_:Exception) { null }
+                ?: replacement.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() }
+                ?: "nouveau_fichier.bin"
+            val path=if(rawPath.isBlank() || rawPath.endsWith("/")) listOf(rawPath.trim('/'),pickedName).filter { it.isNotBlank() }.joinToString("/") else rawPath
             val source=selectedUri ?: return
             if(mode=="pkg_rebuild_add") {
                 val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload.bin"
@@ -2669,11 +2675,6 @@ open class PkgInspectorHost : ConverterActivity() {
             if(isDir && supportsAdd && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
                 row.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions(entry.path) },
                     LinearLayout.LayoutParams(dp(94),dp(36)).apply { leftMargin=dp(6) })
-            } else if(!isDir && supportsReplace) {
-                // Le remplacement est une action dédiée, distincte du menu d'appui sur le fichier.
-                row.addView(hubButton("↻ REMPLACER","secondary",true) {
-                    replaceSelectedTreeFile(entry)
-                },LinearLayout.LayoutParams(dp(108),dp(36)).apply { leftMargin=dp(6) })
             }
             row.setOnClickListener {
                 if(isDir && filter.isEmpty()) {
@@ -2749,16 +2750,17 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun showFileActions(entry:TreeEntry) {
         val label=entry.path.substringAfterLast('/')+" • "+humanSize(entry.size)
-        if(inspection?.platform=="PS3" || isEncryptedPkgTree()) {
-            showStyledText("FICHIER EN LECTURE SEULE",label+"\nCoche ce fichier dans l'arborescence puis utilise EXTRAIRE SÉLECTION.",false)
-            return
-        }
-        // Un appui sur un fichier ne propose que la suppression.
-        // Le remplacement reste disponible via l'outil d'édition dédié ;
-        // les actions d'ajout restent attachées aux dossiers dans l'arborescence.
-        val actions=listOf("🗑  SUPPRIMER")
-        showStyledChoices(label,actions) {
-            deleteSelectedTreeFile(entry)
+        val editable=inspection?.platform!="PS3" && !isEncryptedPkgTree()
+        val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+        val canEdit=editable && extension in setOf("pkg","exfat","ffpkg","ffpfs")
+        val actions=mutableListOf("📤  EXTRAIRE")
+        if(canEdit) { actions.add("♻  REMPLACER"); actions.add("🗑  SUPPRIMER") }
+        showStyledChoices(label,actions) { choice ->
+            when(actions[choice]) {
+                "📤  EXTRAIRE" -> requestSingleFileExport(entry)
+                "♻  REMPLACER" -> replaceSelectedTreeFile(entry)
+                "🗑  SUPPRIMER" -> deleteSelectedTreeFile(entry)
+            }
         }
     }
 
@@ -2793,6 +2795,20 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionLength=partition.second
         }
         pickDirectReplacement(mode,entry.rawPath)
+    }
+
+    private fun removeTreeEntryFromUi(entry:TreeEntry) {
+        val removed=treeEntries.filter { it.path==entry.path || it.path.startsWith(entry.path.trimEnd('/')+"/") }
+        if(removed.isEmpty()) return
+        val removedPaths=removed.map { it.path }.toSet()
+        treeEntries=treeEntries.filterNot { it.path in removedPaths }
+        selectedForBatch.keys.removeAll(removedPaths)
+        expanded.removeAll(removedPaths)
+        childrenByParent=treeEntries.groupBy { it.path.substringBeforeLast('/',"") }
+        val files=treeEntries.count { !it.directory }
+        val dirs=treeEntries.count { it.directory }
+        treeStatus.text="INDEX ACTUALISÉ  •  $files fichiers  •  $dirs dossiers"
+        renderTree()
     }
 
     private fun deleteSelectedTreeFile(entry:TreeEntry) {
@@ -2832,7 +2848,7 @@ open class PkgInspectorHost : ConverterActivity() {
                         org.json.JSONArray().put(org.json.JSONObject().put("op","delete").put("path",entry.rawPath)).toString(),
                         source
                     )
-                } else runDirectEditorTask("SUPPRESSION") { report ->
+                } else runDirectEditorTask("SUPPRESSION",onSuccess={ removeTreeEntryFromUi(entry) }) { report ->
                     when(mode) {
                     "ffpkg" -> {
                         val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(entry.rawPath)
@@ -3059,17 +3075,9 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionOffset=partition.first
             selectedExfatPartitionLength=partition.second
         }
+        // Le dossier cliqué est déjà la destination : aucun chemin n'est redemandé.
         val folder=targetDirectory.replace('\\','/').trim('/')
-        val initialPath=if(folder.isBlank()) "" else "$folder/"
-        val prompt=if(folder.isBlank()) "CHEMIN DU FICHIER À AJOUTER À LA RACINE" else "CHEMIN DU FICHIER À AJOUTER DANS $folder"
-        promptDirectPath(prompt,initialPath) { path ->
-            val normalized=path.replace('\\','/').trim('/')
-            if(normalized.isBlank() || normalized==folder) {
-                showStyledText("AJOUTER UN FICHIER","Indique le nom du fichier à ajouter.",false)
-            } else {
-                pickDirectReplacement(mode,normalized)
-            }
-        }
+        pickDirectReplacement(mode,if(folder.isBlank()) "" else "$folder/")
     }
 
     private fun showFileInformation(entry:TreeEntry) {

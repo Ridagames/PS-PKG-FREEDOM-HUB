@@ -682,7 +682,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun hubCard()=LinearLayout(this).apply {
         orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(10),dp(12),dp(10))
         val p=themeColors()
-        background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(p.card,Color.rgb((Color.red(p.card)*0.82f).toInt().coerceIn(0,255),(Color.green(p.card)*0.82f).toInt().coerceIn(0,255),(Color.blue(p.card)*0.82f).toInt().coerceIn(0,255)))).apply { cornerRadius=dp(15).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
+        background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(p.card,Color.rgb((Color.red(p.card)*0.82f).toInt().coerceIn(0,255),(Color.green(p.card)*0.82f).toInt().coerceIn(0,255),(Color.blue(p.card)*0.82f).toInt().coerceIn(0,255)))).apply { cornerRadius=dp(15).toFloat(); setStroke(dp(1),p.border) }
         elevation=dp(5).toFloat()
     }
     private fun cardLp()=LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(2) }
@@ -1040,7 +1040,7 @@ open class PkgInspectorHost : ConverterActivity() {
             text="PS PKG FREEDOM HUB  •  OPÉRATION"
             textSize=9.5f
             letterSpacing=0.12f
-            setTextColor(Color.parseColor(p.third))
+            setTextColor(p.third)
             typeface=Typeface.DEFAULT_BOLD
         }
         val heading=TextView(this).apply {
@@ -1067,8 +1067,8 @@ open class PkgInspectorHost : ConverterActivity() {
             max=1000
             progress=0
             isIndeterminate=true
-            progressTintList=android.content.res.ColorStateList.valueOf(Color.parseColor(p.third))
-            progressBackgroundTintList=android.content.res.ColorStateList.valueOf(Color.parseColor(p.border))
+            progressTintList=android.content.res.ColorStateList.valueOf(p.third)
+            progressBackgroundTintList=android.content.res.ColorStateList.valueOf(p.border)
         }
         val amount=TextView(this).apply {
             text="Préparation…"
@@ -2709,6 +2709,7 @@ open class PkgInspectorHost : ConverterActivity() {
         if(fakePkgClassificationUri==source) return fakePkgClassificationResult
         val verified=runCatching {
             val header=DumpForgeInspector.readSourceRange(this,source,ext,0L,0x1000)
+                ?: return@runCatching false
             if(header.size<0x1000) return@runCatching false
             val magic=header.copyOfRange(0,4).toString(Charsets.US_ASCII)
             when(magic) {
@@ -2724,6 +2725,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     if(cntOffset<0x10000L || cntSize<0x1000L || fileSize<0L ||
                         cntOffset>fileSize || cntSize>fileSize-cntOffset) return@runCatching false
                     val cnt=DumpForgeInspector.readSourceRange(this,source,ext,cntOffset,0x1000)
+                        ?: return@runCatching false
                     if(cnt.size<0x1000 || cnt.copyOfRange(0,4).toString(Charsets.US_ASCII)!="\u007fCNT") return@runCatching false
                     val type=ByteBuffer.wrap(cnt).order(ByteOrder.BIG_ENDIAN).getInt(0x04)
                     !EditorFormatSupport.isOfficialPs4Package(type)

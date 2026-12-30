@@ -19,6 +19,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Vérifier la syntaxe du générateur Android
+        run: bash -n scripts/generate-project-v2.2.0.sh
+
       - name: JDK 17
         uses: actions/setup-java@v4
         with:

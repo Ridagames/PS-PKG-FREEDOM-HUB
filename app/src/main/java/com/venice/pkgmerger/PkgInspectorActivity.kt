@@ -1808,7 +1808,7 @@ open class PkgInspectorHost : ConverterActivity() {
         try { contentResolver.takePersistableUriPermission(uri,persistableFlags) } catch (_:Exception) {}
         val name=try { contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) ?: "package.pkg" else "package.pkg" } ?: "package.pkg" } catch (_:Exception) { "package.pkg" }
         val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
-        if(ext !in setOf("pkg","exfat","ffpkg","ffpfs")) {
+        if(ext !in setOf("pkg","fpkg","exfat","ffpkg","ffpfs")) {
             analysisPulseAnimator?.cancel(); analysisStatus.visibility=View.GONE; analysisProgress.visibility=View.GONE
             inspectionGeneration++
             selectedUri=null
@@ -1830,7 +1830,7 @@ open class PkgInspectorHost : ConverterActivity() {
         coverGlowAnimator?.cancel()
         coverFrame.visibility=View.GONE
         coverImage.setImageDrawable(null)
-        val sourceExt=ext
+        val sourceExt=if(ext=="fpkg") "pkg" else ext
         selectedUri=uri
         selectedForBatch.clear()
         selectedExtension=sourceExt
@@ -1855,7 +1855,9 @@ open class PkgInspectorHost : ConverterActivity() {
         metadata.text=styledInfo("ANALYSE DU $displayFormat\nLecture des index internes, sans extraction.")
         tree.removeAllViews()
         worker.execute {
-            val result=runCatching { DumpForgeInspector.inspectFile(this,uri,sourceExt) }.getOrNull()
+            val inspectionAttempt=runCatching { DumpForgeInspector.inspectFile(this,uri,sourceExt) }
+            val result=inspectionAttempt.getOrNull()
+            val inspectionError=inspectionAttempt.exceptionOrNull()?.message
             val otherFormatInfo=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs" || sourceExt=="exfat")) {
                 try { OtherFormatInspector(this,uri).inspect(sourceExt) } catch (_:Exception) { null }
             } else null
@@ -1876,7 +1878,8 @@ open class PkgInspectorHost : ConverterActivity() {
                         metadata.text=styledInfo("FORMAT : "+sourceExt.uppercase(Locale.ROOT)+"\nEN-TÊTE NATIF VALIDÉ\n"+otherFormatInfo.toString(2)+"\n\nL'éditeur direct reste disponible. Cette vue ne prétend pas afficher tous les fichiers internes.")
                     } else {
                         treeStatus.text="INSPECTION IMPOSSIBLE"
-                        metadata.text=styledInfo(if(sourceExt=="exfat") "Volume exFAT invalide, illisible ou non pris en charge." else "Package chiffré, illisible ou non pris en charge.")
+                        val baseError=if(sourceExt=="exfat") "Volume exFAT invalide, illisible ou non pris en charge." else "Package chiffré, illisible ou non pris en charge."
+                        metadata.text=styledInfo(baseError + (inspectionError?.takeIf { it.isNotBlank() }?.let { "\\n\\nDÉTAIL TECHNIQUE : $it" } ?: ""))
                     }
                     return@runOnUiThread
                 }

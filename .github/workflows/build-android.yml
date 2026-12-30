@@ -839,6 +839,48 @@ jobs:
           from pathlib import Path
           root = Path("native/ps5-dump-forge")
 
+          # Preserve File::set_len semantics; writing at the new EOF does not truncate.
+          pkg_lib = root / "vendor/ps5upload-fpkg/src/lib.rs"
+          pkg_source = pkg_lib.read_text()
+          trait_old = '    fn out_len(&self) -> std::io::Result<u64>;'
+          trait_new = trait_old + '\n    /// Sets the exact output length, including truncation.\n    fn set_len_out(&mut self, len: u64) -> std::io::Result<()>;'
+          if pkg_source.count(trait_old) != 1:
+              raise SystemExit("PkgOut trait insertion point missing or ambiguous")
+          pkg_source = pkg_source.replace(trait_old, trait_new, 1)
+          file_old = '    fn sync_out(&self) -> std::io::Result<()> {\n        self.sync_all()\n    }'
+          file_new = '    fn set_len_out(&mut self, len: u64) -> std::io::Result<()> {\n        self.set_len(len)\n    }\n\n' + file_old
+          if pkg_source.count(file_old) != 1:
+              raise SystemExit("PkgOut File implementation insertion point missing or ambiguous")
+          pkg_source = pkg_source.replace(file_old, file_new, 1)
+          pkg_lib.write_text(pkg_source)
+
+          remote = root / "crates/ps5-dump-forge-core/src/remote.rs"
+          remote_source = remote.read_text()
+          remote_old = 'impl ps5upload_fpkg::PkgOut for RemotePkgOut {'
+          remote_method = '''impl ps5upload_fpkg::PkgOut for RemotePkgOut {
+              fn set_len_out(&mut self, len: u64) -> io::Result<()> {
+                  let mut s = self.lock();
+                  s.send()?;
+                  if len < s.len {
+                      return Err(io::Error::new(io::ErrorKind::Unsupported,
+                          "remote package writer cannot truncate an already-written package"));
+                  }
+                  if len > s.len {
+                      s.remote.write_at(s.handle, len - 1, &[0])?;
+                      s.len = len;
+                  }
+                  s.written += 1;
+                  drop(s);
+                  self.pos = self.pos.min(len);
+                  self.windows.clear();
+                  Ok(())
+              }
+          '''
+          if remote_source.count(remote_old) != 1:
+              raise SystemExit("RemotePkgOut PkgOut implementation missing or ambiguous")
+          remote_source = remote_source.replace(remote_old, remote_method, 1)
+          remote.write_text(remote_source)
+
           writer = root / "vendor/ps5upload-fpkg/src/ps4_pkg_write.rs"
           s = writer.read_text()
           def rep(old, new, label):
@@ -857,8 +899,8 @@ jobs:
               indent = match.group(1)
               return (
                   indent + 'if header.package_size == 0 { return format_err("empty PS4 package size"); }\n'
-                  + indent + 'out.seek(SeekFrom::Start(header.package_size - 1))?;\n'
-                  + indent + 'out.write_all(&[0])?;'
+                  + indent + 'out.set_len_out(header.package_size)?;'
+
               )
           s, resized = re.subn(r"(?m)^([ \t]*)out\.set_len\(header\.package_size\)\?;$", extend_package, s)
           if resized != 3:

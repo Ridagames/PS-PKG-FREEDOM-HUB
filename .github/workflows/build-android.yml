@@ -1192,7 +1192,14 @@ jobs:
                   errors.append(f"{label}: absent")
 
           contains("Cargo.toml", 'version = "0.7.3"', "Version Dump Forge")
-          contains("crates/ps5-dump-forge-core/src/convert.rs", "a package on another device can't be read yet", "Remote PKG read refusal")
+          need("crates/ps5-dump-forge-core/src/remote.rs", "Kind::Pkg => {",
+               label="Lecture PKG distante activée")
+          need("crates/ps5-dump-forge-core/src/remote.rs", "ps5upload_fpkg::ps4_pkg::Ps4Package::open(",
+               label="Lecteur PKG PS4/PS5 distant")
+          need("crates/ps5-dump-forge-core/src/remote.rs", "ps5_dump_forge_fpkg::FpkgSource::from_reader(",
+               label="Lecteur Fake PKG distant")
+          need("crates/ps5-dump-forge-core/src/remote.rs", "Kind::Archive(_) => bail!(",
+               label="Refus explicite des archives distantes non prises en charge")
           contains("rust-toolchain.toml", 'channel = "1.100.0"', "Toolchain Rust")
           need("crates/ps5-dump-forge-core/src/convert.rs",
                "let in_place = rebuild && !crate::edit_job::elsewhere(req);",

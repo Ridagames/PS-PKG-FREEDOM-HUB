@@ -2672,7 +2672,7 @@ open class PkgInspectorHost : ConverterActivity() {
             val supportsAdd=extension in setOf("pkg","exfat","ffpkg","ffpfs")
             if(isDir && supportsAdd && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
                 row.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions(entry.path) },
-                    LinearLayout.LayoutParams(dp(94),dp(36)).apply { leftMargin=dp(6) })
+                    LinearLayout.LayoutParams(dp(124),dp(44)).apply { leftMargin=dp(6) })
             }
             row.setOnClickListener {
                 if(isDir && filter.isEmpty()) {

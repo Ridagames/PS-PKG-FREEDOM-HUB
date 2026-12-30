@@ -28,6 +28,9 @@ internal class SafOutputAdapter(
     sourceIsDirectory: Boolean,
     addUris: Map<String, Uri> = emptyMap()
 ) {
+    constructor(context: Context, treeUri: Uri, sourceUri: Uri, sourceIsDirectory: Boolean, addUri: Uri?) :
+        this(context, treeUri, sourceUri, sourceIsDirectory, addUri?.let { mapOf("payload.bin" to it) } ?: emptyMap())
+
     private val app = context.applicationContext
     private val resolver = app.contentResolver
     private val rootUri = treeUri

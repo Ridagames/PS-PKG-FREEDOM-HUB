@@ -87,6 +87,12 @@ jobs:
           need(remote, "        Kind::Pkg | Kind::Archive(_) => bail!(")
           need(remote, "device first")
           need(remote, "pub fn is_remote(path: &Path) -> bool {")
+          need("crates/ps5-dump-forge-core/src/convert.rs",
+               "    if crate::net::is_network(path) {\\n        let tree = crate::net::open(path, kind, cancel)?;\\n        return Ok(Box::new(JunkFiltered::new(tree)));\\n    }",
+               label="Routage des sources SAF Flink")
+          need("crates/ps5-dump-forge-core/src/inspect.rs",
+               "    let net = crate::net::is_network(path);",
+               label="Inspection des sources SAF Flink")
           pfs = "crates/ps5-dump-forge-pfs/src/edit.rs"
           need(pfs, "    fn put(\n        &mut self,\n        c: &mut Changes,")
           need(pfs, "    DIRENT_DIR, DIRENT_DOT, DIRENT_DOTDOT, DIRENT_FILE, FLAG_INTERNAL,")
@@ -614,6 +620,40 @@ jobs:
           source = source.replace(old, new, 1)
           path.write_text(source)
           print("Lecture PKG distante activée et vérifiée.")
+          PY
+
+          # Le cœur amont ne routait pas les chemins flink:// vers remote::open :
+          # inspect() traitait donc les PKG/FPKG SAF comme des fichiers locaux.
+          # Route toutes les lectures SAF via l'adaptateur distant, avant les lecteurs locaux.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          convert = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/convert.rs")
+          source = convert.read_text()
+          old = """    if crate::net::is_network(path) {
+                  let tree = crate::net::open(path, kind, cancel)?;
+                  return Ok(Box::new(JunkFiltered::new(tree)));
+              }"""
+          new = """    if crate::remote::is_remote(path) {
+                  let tree = crate::remote::open(path, kind, cancel)?;
+                  return Ok(Box::new(JunkFiltered::new(tree)));
+              }
+              if crate::net::is_network(path) {
+                  let tree = crate::net::open(path, kind, cancel)?;
+                  return Ok(Box::new(JunkFiltered::new(tree)));
+              }"""
+          if source.count(old) != 1:
+              raise SystemExit("Routage open_source Dump Forge introuvable ou ambigu")
+          convert.write_text(source.replace(old, new, 1))
+
+          inspect = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/inspect.rs")
+          source = inspect.read_text()
+          old = "    let net = crate::net::is_network(path);"
+          new = "    let net = crate::net::is_network(path) || crate::remote::is_remote(path);"
+          if source.count(old) != 1:
+              raise SystemExit("Routage inspect() Dump Forge introuvable ou ambigu")
+          inspect.write_text(source.replace(old, new, 1))
+          print("Inspection PKG/FPKG SAF : routage Flink activé.")
           PY
 
           # Durcit les bornes PS3 sans dépendre de l'indentation exacte du code amont.
@@ -1177,6 +1217,12 @@ jobs:
                "const WRITE_CHUNK: usize = 4 << 20;", label="Bloc d'écriture SAF")
           need("crates/ps5-dump-forge-core/src/remote.rs",
                "Kind::Pkg => {", label="Lecture PKG distant")
+          need("crates/ps5-dump-forge-core/src/convert.rs",
+               "if crate::remote::is_remote(path) {",
+               label="Routage SAF vers remote::open")
+          need("crates/ps5-dump-forge-core/src/inspect.rs",
+               "let net = crate::net::is_network(path) || crate::remote::is_remote(path);",
+               label="Inspection PKG/FPKG distante")
           need("crates/ps5-dump-forge-core/src/remote.rs",
                "pub(crate) fn destination(dir: &Path, need: u64)", label="Précontrôle destination SAF")
           need("crates/ps5-dump-forge-core/src/remote.rs",

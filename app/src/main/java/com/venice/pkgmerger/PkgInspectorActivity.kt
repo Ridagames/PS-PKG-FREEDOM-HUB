@@ -346,8 +346,9 @@ open class PkgInspectorHost : ConverterActivity() {
             setPadding(dp(4),dp(7),dp(4),dp(2))
         }
         treeCard.addView(treeStatus,LinearLayout.LayoutParams(-1,-2))
-        pfsRebuildButton=hubButton("RECONSTRUIRE LE FFPFS","primary",true) { startPfsRebuild() }.apply { visibility=if(pendingPfsRebuildAdds.isEmpty()) View.GONE else View.VISIBLE }
-        treeCard.addView(pfsRebuildButton,LinearLayout.LayoutParams(-1,dp(44)).apply { topMargin=dp(6) })
+        val rebuildPfsButton=hubButton("RECONSTRUIRE LE FFPFS","primary",true) { startPfsRebuild() }.apply { visibility=if(pendingPfsRebuildAdds.isEmpty()) View.GONE else View.VISIBLE }
+        pfsRebuildButton=rebuildPfsButton
+        treeCard.addView(rebuildPfsButton,LinearLayout.LayoutParams(-1,dp(44)).apply { topMargin=dp(6) })
         tree=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(8),0,0) }
         treeCard.addView(tree)
         column.addView(treeCard,cardLp())

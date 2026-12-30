@@ -435,6 +435,38 @@ jobs:
           if source.count(old_doc) != 1:
               raise SystemExit("PFS documentation update point changed")
           source = source.replace(old_doc, new_doc, 1)
+          # Le nouvel allocateur renvoie les refus précis au lieu du refus générique historique.
+          old_want = """        let want = [
+                      NO_ROOM,
+                      NO_ROOM,
+                      NO_ROOM,
+                      NO_ROOM,
+                      NO_ROOM,
+                      NO_ROOM,
+                      "Data/sub is a folder",
+                      NO_ROOM,
+                      "nothing: not found",
+                      "\\"/eboot.bin\\": bad path",
+                      "eboot.bin: 9 bytes, but its data holds 8",
+                      "SCE_SYS: already exists",
+                  ];"""
+          new_want = """        let want = [
+                      "PFS has no free inode slot; delete an entry first",
+                      "Data/new: parent folder not found",
+                      NO_ROOM,
+                      NO_ROOM,
+                      NO_ROOM,
+                      "Empty Dir: already exists",
+                      "Data/sub is a folder",
+                      "eboot.bin: parent is not a folder",
+                      "nothing: not found",
+                      "\\"/eboot.bin\\": bad path",
+                      "eboot.bin: 9 bytes, but its data holds 8",
+                      "SCE_SYS: already exists",
+                  ];"""
+          if source.count(old_want) != 1:
+              raise SystemExit("PFS allocation refusal test expectation changed")
+          source = source.replace(old_want, new_want, 1)
           path.write_text(source)
 
           # Allow crash-journal recovery through an already-open SAF descriptor.

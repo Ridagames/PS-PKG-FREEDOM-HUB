@@ -1152,7 +1152,7 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             val success=result.startsWith("OK\n")
             progress.finish(success,result.substringAfter('\n').take(180))
-            runOnUiThread { if(!isFinishing && !isDestroyed) { if(success) { onSuccess?.invoke(); showStyledText(title,result,false) } else if(onFailure!=null) onFailure.invoke(result.substringAfter("\\n")) else showStyledText(title,result,false) } }
+            runOnUiThread { if(!isFinishing && !isDestroyed) { if(success) { onSuccess?.invoke(); showStyledText(title,result,false) } else if(onFailure!=null) onFailure.invoke(result.substringAfter('\n')) else showStyledText(title,result,false) } }
         }
     }
 

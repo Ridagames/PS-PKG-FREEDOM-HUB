@@ -44,7 +44,7 @@ jobs:
           rustup target add aarch64-linux-android
           cargo install cargo-ndk --locked
 
-      - name: Récupérer Dump Forge (version épinglée)
+      - name: "Récupérer Dump Forge (version épinglée)"
         run: |
           set -e
           mkdir -p native

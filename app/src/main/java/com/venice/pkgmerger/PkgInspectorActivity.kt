@@ -131,6 +131,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private val fakePkgOutputTreePick=7419
     private val pfsRebuildOutputTreePick=7421
     private val pendingPfsRebuildAdds=mutableListOf<Pair<String,Uri>>()
+    private var pendingPfsRebuildSource:Uri?=null
     private var pfsRebuildNoticeShown=false
     private var pfsRebuildButton:View?=null
     private var pendingFakePkgEditsJson:String?=null
@@ -2951,6 +2952,12 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun enqueuePfsRebuildAdd(path:String, uri:Uri) {
+        val currentSource=selectedUri ?: return
+        if(pendingPfsRebuildSource!=null && pendingPfsRebuildSource!=currentSource) {
+            showStyledText("RECONSTRUCTION FFPFS","Les ajouts en attente appartiennent à une autre image. Termine ou annule cette reconstruction avant de changer de package.",false)
+            return
+        }
+        if(pendingPfsRebuildSource==null) pendingPfsRebuildSource=currentSource
         pendingPfsRebuildAdds.add(path to uri)
         pfsRebuildButton?.apply {
             visibility=View.VISIBLE
@@ -2971,6 +2978,7 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun rebuildPfsToTree(treeUri:Uri) {
         val source=selectedUri ?: throw IOException("Image FFPFS source introuvable")
+        if(pendingPfsRebuildSource!=source) throw IOException("Le package sélectionné ne correspond plus aux ajouts en attente.")
         if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")!="ffpfs") throw IOException("La source sélectionnée n'est plus un FFPFS")
         val root=DocumentFile.fromTreeUri(this,treeUri) ?: throw IOException("Dossier de sortie inaccessible")
         val sourceName=try {
@@ -2990,6 +2998,7 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         runDirectEditorTask("RECONSTRUCTION FFPFS",onSuccess={
             pendingPfsRebuildAdds.clear()
+            pendingPfsRebuildSource=null
             pfsRebuildNoticeShown=false
             pfsRebuildButton?.visibility=View.GONE
         }) { report ->

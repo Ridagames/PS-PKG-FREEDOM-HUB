@@ -1699,8 +1699,7 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             else if(mode=="ffpfs_add") {
                 if(pendingPfsRebuildAdds.isNotEmpty()) {
-                    if(enqueuePfsRebuildAdd(path,replacement))
-                        showStyledText("AJOUT EN ATTENTE","Le fichier "+path+" sera intégré lors de la reconstruction du FFPFS. Tu peux continuer les autres modifications.",false)
+                    enqueuePfsRebuildAdd(path,replacement)
                 } else showStyledChoices("AJOUT PFS DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\nUn inode et une plage contiguë libérés seront réutilisés. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
                     if(selected==1) runDirectEditorTask("AJOUT FFPFS",onFailure={ message ->
                         if(message.contains("no free contiguous run or directory entry space",true) ||
@@ -1711,7 +1710,9 @@ open class PkgInspectorHost : ConverterActivity() {
                                 showStyledChoices("RECONSTRUCTION FFPFS NÉCESSAIRE\nL'ajout direct manque d'espace contigu ou de place dans le répertoire. Le fichier est conservé en attente. Tu peux continuer les modifications puis reconstruire une nouvelle image, sans toucher à l'original.",listOf("CONTINUER LES MODIFICATIONS","RECONSTRUIRE MAINTENANT")) { action ->
                                     if(action==1) startPfsRebuild()
                                 }
-                            } else if(pendingPfsRebuildAdds.isNotEmpty() && pendingPfsRebuildSource==selectedUri) showStyledText("AJOUT EN ATTENTE","L'ajout sera intégré à la reconstruction. Continue tes modifications puis utilise le bouton RECONSTRUIRE LE FFPFS.",false)
+                            } else if(pendingPfsRebuildAdds.isNotEmpty() && pendingPfsRebuildSource==selectedUri) {
+                                treeStatus.text="RECONSTRUCTION EN ATTENTE • "+pendingPfsRebuildAdds.size+" fichier(s) • utilise RECONSTRUIRE LE FFPFS quand tu as terminé"
+                            }
                         } else showStyledText("AJOUT FFPFS REFUSÉ",message,false)
                     }) { report ->
                         val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)
@@ -2964,6 +2965,7 @@ open class PkgInspectorHost : ConverterActivity() {
             visibility=View.VISIBLE
             (this as? Button)?.text="RECONSTRUIRE LE FFPFS (${pendingPfsRebuildAdds.size})"
         }
+        treeStatus.text="RECONSTRUCTION EN ATTENTE • ${pendingPfsRebuildAdds.size} fichier(s) • continue les modifications puis reconstruis"
         return true
     }
 

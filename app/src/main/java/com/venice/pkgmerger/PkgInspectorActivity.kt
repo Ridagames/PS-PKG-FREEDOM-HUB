@@ -129,6 +129,10 @@ open class PkgInspectorHost : ConverterActivity() {
     private val directDumpTreePick=7416
     private val directDumpFilePick=7417
     private val fakePkgOutputTreePick=7419
+    private val pfsRebuildOutputTreePick=7421
+    private val pendingPfsRebuildAdds=mutableListOf<Pair<String,Uri>>()
+    private var pfsRebuildNoticeShown=false
+    private var pfsRebuildButton:View?=null
     private var pendingFakePkgEditsJson:String?=null
     private var pendingFakePkgOutputName:String?=null
     private var pendingFakePkgAddUri:Uri?=null
@@ -341,6 +345,8 @@ open class PkgInspectorHost : ConverterActivity() {
             setPadding(dp(4),dp(7),dp(4),dp(2))
         }
         treeCard.addView(treeStatus,LinearLayout.LayoutParams(-1,-2))
+        pfsRebuildButton=hubButton("RECONSTRUIRE LE FFPFS","primary",true) { startPfsRebuild() }.apply { visibility=if(pendingPfsRebuildAdds.isEmpty()) View.GONE else View.VISIBLE }
+        treeCard.addView(pfsRebuildButton,LinearLayout.LayoutParams(-1,dp(44)).apply { topMargin=dp(6) })
         tree=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(8),0,0) }
         treeCard.addView(tree)
         column.addView(treeCard,cardLp())
@@ -1135,7 +1141,7 @@ open class PkgInspectorHost : ConverterActivity() {
         return InspectorOperationProgress(title,totalBytes.coerceAtLeast(1L),dialog,bar,stage,amount,speed.second,eta.second,percent)
     }
 
-    private fun runDirectEditorTask(title:String,onSuccess:(()->Unit)?=null,operation:(report:(Long,Long,String)->Unit)->String) {
+    private fun runDirectEditorTask(title:String,onSuccess:(()->Unit)?=null,onFailure:((String)->Unit)?=null,operation:(report:(Long,Long,String)->Unit)->String) {
         val progress=beginInspectorProgress(title,1L)
         ConverterForegroundService.updateOperation(this,title,"Préparation du système de fichiers",-1,"Mesure du transfert en cours")
         worker.execute {
@@ -1146,7 +1152,7 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             val success=result.startsWith("OK\n")
             progress.finish(success,result.substringAfter('\n').take(180))
-            runOnUiThread { if(!isFinishing && !isDestroyed) { if(success) onSuccess?.invoke(); showStyledText(title,result,false) } }
+            runOnUiThread { if(!isFinishing && !isDestroyed) { if(success) { onSuccess?.invoke(); showStyledText(title,result,false) } else if(onFailure!=null) onFailure.invoke(result.substringAfter("\\n")) else showStyledText(title,result,false) } }
         }
     }
 
@@ -1629,6 +1635,17 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             return
         }
+        if(requestCode==pfsRebuildOutputTreePick) {
+            if(resultCode!=RESULT_OK) return
+            val treeUri=data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                rebuildPfsToTree(treeUri)
+            } catch(error:Exception) {
+                showStyledText("RECONSTRUCTION FFPFS",error.message ?: "Dossier de sortie inaccessible.",false)
+            }
+            return
+        }
         if(requestCode==directEditorPick) {
             val mode=directEditorMode; val rawPath=directEditorPath
             directEditorMode=null; directEditorPath=null
@@ -1678,10 +1695,26 @@ open class PkgInspectorHost : ConverterActivity() {
                     "Fichier "+path+" remplacé directement dans le volume exFAT. "+result.length+" octets ; "+result.segmentCount+" segments."
                 }
             }
-            else if(mode=="ffpfs_add") showStyledChoices("AJOUT PFS DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\nUn inode et une plage contiguë libérés seront réutilisés. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
-                if(selected==1) runDirectEditorTask("AJOUT FFPFS") { report ->
-                    val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)
-                    "Fichier "+path+" ajouté dans l'image PFS. "+result.length+" octets ; "+result.segmentCount+" écritures. L'inode et les blocs sont alloués depuis l'espace libéré."
+            else if(mode=="ffpfs_add") {
+                if(pendingPfsRebuildAdds.isNotEmpty()) {
+                    enqueuePfsRebuildAdd(path,replacement)
+                    showStyledText("AJOUT EN ATTENTE","Le fichier "+path+" sera intégré lors de la reconstruction du FFPFS. Tu peux continuer les autres modifications.",false)
+                } else showStyledChoices("AJOUT PFS DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\nUn inode et une plage contiguë libérés seront réutilisés. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
+                    if(selected==1) runDirectEditorTask("AJOUT FFPFS",onFailure={ message ->
+                        if(message.contains("no free contiguous run or directory entry space",true) ||
+                            (message.contains("PFS",true) && (message.contains("no free",true) || message.contains("directory entry",true)))) {
+                            enqueuePfsRebuildAdd(path,replacement)
+                            if(!pfsRebuildNoticeShown) {
+                                pfsRebuildNoticeShown=true
+                                showStyledChoices("RECONSTRUCTION FFPFS NÉCESSAIRE\nL'ajout direct manque d'espace contigu ou de place dans le répertoire. Le fichier est conservé en attente. Tu peux continuer les modifications puis reconstruire une nouvelle image, sans toucher à l'original.",listOf("CONTINUER LES MODIFICATIONS","RECONSTRUIRE MAINTENANT")) { action ->
+                                    if(action==1) startPfsRebuild()
+                                }
+                            } else showStyledText("AJOUT EN ATTENTE","L'ajout sera intégré à la reconstruction. Continue tes modifications puis utilise le bouton RECONSTRUIRE LE FFPFS.",false)
+                        } else showStyledText("AJOUT FFPFS REFUSÉ",message,false)
+                    }) { report ->
+                        val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)
+                        "Fichier "+path+" ajouté dans l'image PFS. "+result.length+" octets ; "+result.segmentCount+" écritures. L'inode et les blocs sont alloués depuis l'espace libéré."
+                    }
                 }
             }
             else if(mode=="ffpfs") showStyledChoices("REMPLACEMENT PFS DÉFINITIF • CRC / MANIFESTES NON MIS À JOUR\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LE REMPLACEMENT")) { selected ->
@@ -2914,6 +2947,64 @@ open class PkgInspectorHost : ConverterActivity() {
             } finally {
                 runCatching { adapter.closeSources() }
             }
+        }
+    }
+
+    private fun enqueuePfsRebuildAdd(path:String, uri:Uri) {
+        pendingPfsRebuildAdds.add(path to uri)
+        pfsRebuildButton?.apply {
+            visibility=View.VISIBLE
+            (this as? Button)?.text="RECONSTRUIRE LE FFPFS (\${pendingPfsRebuildAdds.size})"
+        }
+    }
+
+    private fun startPfsRebuild() {
+        if(pendingPfsRebuildAdds.isEmpty()) {
+            showStyledText("RECONSTRUCTION FFPFS","Aucun ajout n'est en attente.",false)
+            return
+        }
+        val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent,pfsRebuildOutputTreePick)
+    }
+
+    private fun rebuildPfsToTree(treeUri:Uri) {
+        val source=selectedUri ?: throw IOException("Image FFPFS source introuvable")
+        if(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")!="ffpfs") throw IOException("La source sélectionnée n'est plus un FFPFS")
+        val root=DocumentFile.fromTreeUri(this,treeUri) ?: throw IOException("Dossier de sortie inaccessible")
+        val sourceName=try {
+            contentResolver.query(source,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) else null }
+        } catch(_:Exception) { null } ?: "package.ffpfs"
+        val stem=sourceName.substringBeforeLast('.',sourceName).ifBlank { "package" }
+        var outputName=stem+"_rebuilt.ffpfs"
+        var suffix=2
+        while(root.findFile(outputName)!=null) { outputName=stem+"_rebuilt_"+suffix+".ffpfs"; suffix++ }
+        val additions=pendingPfsRebuildAdds.toList()
+        val addUris=additions.mapIndexed { index, pair -> "payload_$index.bin" to pair.second }.toMap()
+        val edits=org.json.JSONArray()
+        additions.forEachIndexed { index, pair ->
+            edits.put(org.json.JSONObject().put("op","add")
+                .put("from","flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload_$index.bin")
+                .put("to",pair.first))
+        }
+        runDirectEditorTask("RECONSTRUCTION FFPFS",onSuccess={
+            pendingPfsRebuildAdds.clear()
+            pfsRebuildNoticeShown=false
+            pfsRebuildButton?.visibility=View.GONE
+        }) { report ->
+            val sourcePath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.ffpfs"
+            val outputPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/$outputName"
+            val adapter=SafOutputAdapter(this,treeUri,source,false,addUris)
+            try {
+                val result=NativeEngine.rebuildPfs(sourcePath,outputPath,edits.toString(),
+                    object:NativeProgressCallback {
+                        override fun onProgress(stage:String,done:Long,total:Long) { report(done,total,stage) }
+                    },adapter)
+                if(!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
+                adapter.closeSources()
+                "Nouvelle image créée : $outputName\nOriginal conservé intact.\n"+result.removePrefix("OK:").trim()
+            } finally { runCatching { adapter.closeSources() } }
         }
     }
 

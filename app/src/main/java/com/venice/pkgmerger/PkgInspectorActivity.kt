@@ -1698,19 +1698,18 @@ open class PkgInspectorHost : ConverterActivity() {
             }
             else if(mode=="ffpfs_add") {
                 if(pendingPfsRebuildAdds.isNotEmpty()) {
-                    enqueuePfsRebuildAdd(path,replacement)
-                    showStyledText("AJOUT EN ATTENTE","Le fichier "+path+" sera intégré lors de la reconstruction du FFPFS. Tu peux continuer les autres modifications.",false)
+                    if(enqueuePfsRebuildAdd(path,replacement))
+                        showStyledText("AJOUT EN ATTENTE","Le fichier "+path+" sera intégré lors de la reconstruction du FFPFS. Tu peux continuer les autres modifications.",false)
                 } else showStyledChoices("AJOUT PFS DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\nUn inode et une plage contiguë libérés seront réutilisés. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
                     if(selected==1) runDirectEditorTask("AJOUT FFPFS",onFailure={ message ->
                         if(message.contains("no free contiguous run or directory entry space",true) ||
                             (message.contains("PFS",true) && (message.contains("no free",true) || message.contains("directory entry",true)))) {
-                            enqueuePfsRebuildAdd(path,replacement)
-                            if(!pfsRebuildNoticeShown) {
+                            if(enqueuePfsRebuildAdd(path,replacement) && !pfsRebuildNoticeShown) {
                                 pfsRebuildNoticeShown=true
                                 showStyledChoices("RECONSTRUCTION FFPFS NÉCESSAIRE\nL'ajout direct manque d'espace contigu ou de place dans le répertoire. Le fichier est conservé en attente. Tu peux continuer les modifications puis reconstruire une nouvelle image, sans toucher à l'original.",listOf("CONTINUER LES MODIFICATIONS","RECONSTRUIRE MAINTENANT")) { action ->
                                     if(action==1) startPfsRebuild()
                                 }
-                            } else showStyledText("AJOUT EN ATTENTE","L'ajout sera intégré à la reconstruction. Continue tes modifications puis utilise le bouton RECONSTRUIRE LE FFPFS.",false)
+                            } else if(pendingPfsRebuildAdds.isNotEmpty()) showStyledText("AJOUT EN ATTENTE","L'ajout sera intégré à la reconstruction. Continue tes modifications puis utilise le bouton RECONSTRUIRE LE FFPFS.",false)
                         } else showStyledText("AJOUT FFPFS REFUSÉ",message,false)
                     }) { report ->
                         val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)
@@ -2951,11 +2950,11 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
-    private fun enqueuePfsRebuildAdd(path:String, uri:Uri) {
-        val currentSource=selectedUri ?: return
+    private fun enqueuePfsRebuildAdd(path:String, uri:Uri):Boolean {
+        val currentSource=selectedUri ?: return false
         if(pendingPfsRebuildSource!=null && pendingPfsRebuildSource!=currentSource) {
             showStyledText("RECONSTRUCTION FFPFS","Les ajouts en attente appartiennent à une autre image. Termine ou annule cette reconstruction avant de changer de package.",false)
-            return
+            return false
         }
         if(pendingPfsRebuildSource==null) pendingPfsRebuildSource=currentSource
         pendingPfsRebuildAdds.add(path to uri)
@@ -2963,6 +2962,7 @@ open class PkgInspectorHost : ConverterActivity() {
             visibility=View.VISIBLE
             (this as? Button)?.text="RECONSTRUIRE LE FFPFS (${pendingPfsRebuildAdds.size})"
         }
+        return true
     }
 
     private fun startPfsRebuild() {

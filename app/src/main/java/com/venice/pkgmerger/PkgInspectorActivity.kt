@@ -2954,7 +2954,7 @@ open class PkgInspectorHost : ConverterActivity() {
         pendingPfsRebuildAdds.add(path to uri)
         pfsRebuildButton?.apply {
             visibility=View.VISIBLE
-            (this as? Button)?.text="RECONSTRUIRE LE FFPFS (\${pendingPfsRebuildAdds.size})"
+            (this as? Button)?.text="RECONSTRUIRE LE FFPFS (${pendingPfsRebuildAdds.size})"
         }
     }
 

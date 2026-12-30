@@ -43,6 +43,7 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal --target aarch64-linux-android
           rustup target add aarch64-linux-android
           cargo install cargo-ndk --locked
+
       - name: Récupérer Dump Forge (version épinglée)
         run: |
           set -e

@@ -88,7 +88,7 @@ jobs:
           need(remote, "device first")
           need(remote, "pub fn is_remote(path: &Path) -> bool {")
           need("crates/ps5-dump-forge-core/src/convert.rs",
-               "    if crate::net::is_network(path) {\\n        let tree = crate::net::open(path, kind, cancel)?;\\n        return Ok(Box::new(JunkFiltered::new(tree)));\\n    }",
+               "    if crate::net::is_network(path) {\n        let tree = crate::net::open(path, kind, cancel)?;\n        return Ok(Box::new(JunkFiltered::new(tree)));\n    }",
                label="Routage des sources SAF Flink")
           need("crates/ps5-dump-forge-core/src/inspect.rs",
                "    let net = crate::net::is_network(path);",
@@ -631,17 +631,17 @@ jobs:
           convert = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/convert.rs")
           source = convert.read_text()
           old = """    if crate::net::is_network(path) {
-                  let tree = crate::net::open(path, kind, cancel)?;
-                  return Ok(Box::new(JunkFiltered::new(tree)));
-              }"""
+                 let tree = crate::net::open(path, kind, cancel)?;
+                 return Ok(Box::new(JunkFiltered::new(tree)));
+             }"""
           new = """    if crate::remote::is_remote(path) {
-                  let tree = crate::remote::open(path, kind, cancel)?;
-                  return Ok(Box::new(JunkFiltered::new(tree)));
-              }
-              if crate::net::is_network(path) {
-                  let tree = crate::net::open(path, kind, cancel)?;
-                  return Ok(Box::new(JunkFiltered::new(tree)));
-              }"""
+                 let tree = crate::remote::open(path, kind, cancel)?;
+                 return Ok(Box::new(JunkFiltered::new(tree)));
+             }
+             if crate::net::is_network(path) {
+                 let tree = crate::net::open(path, kind, cancel)?;
+                 return Ok(Box::new(JunkFiltered::new(tree)));
+             }"""
           if source.count(old) != 1:
               raise SystemExit("Routage open_source Dump Forge introuvable ou ambigu")
           convert.write_text(source.replace(old, new, 1))

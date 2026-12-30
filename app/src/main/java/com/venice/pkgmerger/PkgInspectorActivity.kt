@@ -2709,23 +2709,26 @@ open class PkgInspectorHost : ConverterActivity() {
         val verified=runCatching {
             val header=DumpForgeInspector.readSourceRange(this,source,ext,0L,0x1000)
                 ?: return@runCatching false
-            if(header.size<0x1000) return@runCatching false
+            if(header.size<8) return@runCatching false
             val magic=header.copyOfRange(0,4).toString(Charsets.US_ASCII)
             when(magic) {
                 "\u007fCNT" -> {
+                    // La classification CNT ne dépend que du champ package_type.
+                    // Certains fournisseurs SAF renvoient des lectures courtes : ne pas exiger 0x1000 octets.
                     val type=ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN).getInt(0x04)
                     !EditorFormatSupport.isOfficialPs4Package(type)
                 }
                 "\u007fFIH" -> {
-                    if(EditorFormatSupport.isOfficialPs5Fih(header[5].toInt())) return@runCatching false
+                    // Le header FIH doit contenir les offsets utilisés ci-dessous.
+                    if(header.size<0xA8 || EditorFormatSupport.isOfficialPs5Fih(header[5].toInt())) return@runCatching false
                     val cntOffset=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getLong(0x58)
                     val cntSize=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getLong(0xA0)
                     val fileSize=DocumentFile.fromSingleUri(this,source)?.length() ?: -1L
                     if(cntOffset<0x10000L || cntSize<0x1000L || fileSize<0L ||
                         cntOffset>fileSize || cntSize>fileSize-cntOffset) return@runCatching false
-                    val cnt=DumpForgeInspector.readSourceRange(this,source,ext,cntOffset,0x1000)
+                    val cnt=DumpForgeInspector.readSourceRange(this,source,ext,cntOffset,8)
                         ?: return@runCatching false
-                    if(cnt.size<0x1000 || cnt.copyOfRange(0,4).toString(Charsets.US_ASCII)!="\u007fCNT") return@runCatching false
+                    if(cnt.size<8 || cnt.copyOfRange(0,4).toString(Charsets.US_ASCII)!="\u007fCNT") return@runCatching false
                     val type=ByteBuffer.wrap(cnt).order(ByteOrder.BIG_ENDIAN).getInt(0x04)
                     !EditorFormatSupport.isOfficialPs4Package(type)
                 }

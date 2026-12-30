@@ -11,3 +11,9 @@
 -keepclasseswithmembers class * {
     native <methods>;
 }
+
+# Folder inspection passes this adapter to Dump Forge, which resolves its methods through JNI.
+-keep class com.venice.pkgmerger.SafTreeSourceAdapter { *; }
+
+# Native progress callbacks are invoked from Rust; keep every concrete implementation.
+-keep class * implements com.venice.pkgmerger.NativeProgressCallback { *; }

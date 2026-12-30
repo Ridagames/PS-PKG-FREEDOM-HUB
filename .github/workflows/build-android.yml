@@ -455,7 +455,7 @@ jobs:
                       "Data/new: parent folder not found",
                       NO_ROOM,
                       NO_ROOM,
-                      NO_ROOM,
+                      "PFS has no free inode slot; delete an entry first",
                       "Empty Dir: already exists",
                       "Data/sub is a folder",
                       "eboot.bin: parent is not a folder",

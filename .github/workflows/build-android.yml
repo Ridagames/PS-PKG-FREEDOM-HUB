@@ -71,7 +71,7 @@ jobs:
           root = Path("native/ps5-dump-forge")
           errors = []
           checks = 0
-          def need(path, needle, expected=1):
+          def need(path, needle, expected=1, label=None):
               global checks
               checks += 1
               count = (root / path).read_text().count(needle)

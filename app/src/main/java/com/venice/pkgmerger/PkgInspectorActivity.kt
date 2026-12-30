@@ -227,11 +227,11 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(4),0,dp(10)); clipChildren=false; clipToPadding=false }
         val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false; setLayerType(View.LAYER_TYPE_SOFTWARE,null) }
-        titleView=TextView(this).apply { text="✦  PKG INSPECTOR"; textSize=22f; setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD); letterSpacing=.08f; setPadding(dp(5),dp(3),dp(12),dp(5)); setLayerType(View.LAYER_TYPE_SOFTWARE,null); setShadowLayer(dp(18).toFloat(),0f,0f,cfg.second) }
+        titleView=TextView(this).apply { text="✦  PKG INSPECTOR"; textSize=18f; maxLines=1; setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD); letterSpacing=.045f; setPadding(dp(22),dp(14),dp(22),dp(14)); setLayerType(View.LAYER_TYPE_SOFTWARE,null); setShadowLayer(dp(26).toFloat(),0f,0f,cfg.second) }
         heading.addView(titleView)
         heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB  •  ADVANCED PACKAGE EXPLORER"; textSize=8.5f; letterSpacing=.12f; setTextColor(cfg.second); typeface=Typeface.DEFAULT_BOLD })
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(176),dp(56)).apply { leftMargin=dp(12) })
+        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(132),dp(52)).apply { leftMargin=dp(8) })
         rootPanel.addView(header)
         inspectorScroll=ScrollView(this).apply {
             isFillViewport=false
@@ -286,8 +286,8 @@ open class PkgInspectorHost : ConverterActivity() {
         val infoActions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         infoActions.addView(hubButton("📋 COPIER LES INFORMATIONS","secondary",true) {
             copyPackageInformation()
-        },LinearLayout.LayoutParams(-1,dp(38)))
-        infoCard.addView(infoActions,LinearLayout.LayoutParams(-1,dp(42)))
+        },LinearLayout.LayoutParams(-1,dp(44)))
+        infoCard.addView(infoActions,LinearLayout.LayoutParams(-1,dp(48)))
         column.addView(infoCard,cardLp())
         val actionCard=hubCard().apply { clipChildren=false; clipToPadding=false }
         actionStrip=LinearLayout(this).apply {
@@ -295,17 +295,17 @@ open class PkgInspectorHost : ConverterActivity() {
             gravity=Gravity.CENTER_VERTICAL
             clipChildren=false
             clipToPadding=false
-            setPadding(dp(5),dp(7),dp(8),dp(7))
+            setPadding(dp(5),dp(2),dp(8),dp(2))
         }
         val horizontal=HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled=false
             overScrollMode=View.OVER_SCROLL_NEVER
             clipChildren=false
             clipToPadding=false
-            setPadding(dp(4),dp(5),dp(4),dp(5))
+            setPadding(dp(4),dp(2),dp(4),dp(2))
             addView(actionStrip,LinearLayout.LayoutParams(-2,-2))
         }
-        actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(68)))
+        actionCard.addView(horizontal,LinearLayout.LayoutParams(-1,dp(58)))
         rebuildActionStrip()
         column.addView(actionCard,cardLp())
         val treeCard=hubCard()
@@ -2600,7 +2600,7 @@ open class PkgInspectorHost : ConverterActivity() {
             },LinearLayout.LayoutParams(0,dp(36),1f))
             if(inspection?.platform != "PS3" && !isEncryptedPkgTree()) {
                 rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions("") },
-                    LinearLayout.LayoutParams(dp(100),dp(36)))
+                    LinearLayout.LayoutParams(dp(124),dp(44)))
             }
             tree.addView(rootRow,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
         }

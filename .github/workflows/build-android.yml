@@ -1044,7 +1044,7 @@ jobs:
           needle = '        let net = crate::net::is_network(path);\n'
           addition = '''        if net && path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("pkg")) {
             return Ok(Self::Pkg);
-        }
+                  }
           '''
           if source.count(needle) != 1:
               raise SystemExit("Classification Kind::of introuvable ou ambiguë")

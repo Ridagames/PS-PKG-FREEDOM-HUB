@@ -600,6 +600,50 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_rebuildFakePkg(
     into_java_string(&mut env, message)
 }
 
+/// Rebuilds a PFS image into a distinct SAF destination, applying queued edits.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_rebuildPfs(
+    mut env: JNIEnv, _object: JObject, source: JString, output: JString,
+    edits_json: JString, callback: JObject, adapter: JObject,
+) -> jstring {
+    let source: String = match env.get_string(&source) {
+        Ok(value) => value.into(),
+        Err(error) => return into_java_string(&mut env, format!("ERROR: Source FFPFS illisible : {error}")),
+    };
+    let output: String = match env.get_string(&output) {
+        Ok(value) => value.into(),
+        Err(error) => return into_java_string(&mut env, format!("ERROR: Destination FFPFS illisible : {error}")),
+    };
+    let edits_json: String = match env.get_string(&edits_json) {
+        Ok(value) => value.into(),
+        Err(error) => return into_java_string(&mut env, format!("ERROR: Modifications illisibles : {error}")),
+    };
+    if source.trim().is_empty() || output.trim().is_empty() || source == output {
+        return into_java_string(&mut env,
+            "ERROR: La reconstruction exige un nouveau fichier distinct du FFPFS original.".to_string());
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        convert_file(
+            source,
+            output,
+            "ffpfs".to_string(),
+            String::new(),
+            String::new(),
+            edits_json,
+            true,
+            &mut env,
+            &callback,
+            &adapter,
+        )
+    }));
+    let message = match result {
+        Ok(Ok(report)) => format!("OK: {report}"),
+        Ok(Err(error)) => format!("ERROR: {error}"),
+        Err(_) => "ERROR: Le moteur de reconstruction FFPFS s'est arrêté de façon inattendue.".to_string(),
+    };
+    into_java_string(&mut env, message)
+}
+
 /// Writes an existing source range through the guarded SAF adapter.
 /// The adapter verifies the expected bytes and never changes the source length.
 #[unsafe(no_mangle)]

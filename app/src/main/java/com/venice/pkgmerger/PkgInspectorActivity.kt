@@ -1879,7 +1879,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     } else {
                         treeStatus.text="INSPECTION IMPOSSIBLE"
                         val baseError=if(sourceExt=="exfat") "Volume exFAT invalide, illisible ou non pris en charge." else "Package chiffré, illisible ou non pris en charge."
-                        metadata.text=styledInfo(baseError + (inspectionError?.takeIf { it.isNotBlank() }?.let { "\\n\\nDÉTAIL TECHNIQUE : $it" } ?: ""))
+                        metadata.text=styledInfo(baseError + (inspectionError?.takeIf { it.isNotBlank() }?.let { "\n\nDÉTAIL TECHNIQUE : $it" } ?: ""))
                     }
                     return@runOnUiThread
                 }

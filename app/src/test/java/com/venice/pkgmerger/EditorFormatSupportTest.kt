@@ -20,7 +20,7 @@ class EditorFormatSupportTest {
         assertTrue(capabilities.getValue(EditorFormatSupport.Operation.ADD).enabled)
         assertTrue(capabilities.getValue(EditorFormatSupport.Operation.DELETE).enabled)
         assertTrue(capabilities.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
-        assertTrue(capabilities.getValue(EditorFormatSupport.Operation.ADD).limit.contains("32 Mio"))
+        assertTrue(capabilities.getValue(EditorFormatSupport.Operation.ADD).limit.contains("reconstruction complète"))
     }
 
     @Test

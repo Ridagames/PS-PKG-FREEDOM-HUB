@@ -630,10 +630,12 @@ jobs:
 
           convert = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/convert.rs")
           source = convert.read_text()
-          old = """    if crate::net::is_network(path) {
-                 let tree = crate::net::open(path, kind, cancel)?;
-                 return Ok(Box::new(JunkFiltered::new(tree)));
-             }"""
+          old = (
+              "    if crate::net::is_network(path) {\n"
+              "        let tree = crate::net::open(path, kind, cancel)?;\n"
+              "        return Ok(Box::new(JunkFiltered::new(tree)));\n"
+              "    }"
+          )
           new = """    if crate::remote::is_remote(path) {
                  let tree = crate::remote::open(path, kind, cancel)?;
                  return Ok(Box::new(JunkFiltered::new(tree)));

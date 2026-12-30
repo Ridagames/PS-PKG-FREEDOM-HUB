@@ -1704,7 +1704,8 @@ open class PkgInspectorHost : ConverterActivity() {
                 } else showStyledChoices("AJOUT PFS DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\nUn inode et une plage contiguë libérés seront réutilisés. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
                     if(selected==1) runDirectEditorTask("AJOUT FFPFS",onFailure={ message ->
                         if(message.contains("no free contiguous run or directory entry space",true) ||
-                            (message.contains("PFS",true) && (message.contains("no free",true) || message.contains("directory entry",true)))) {
+                            message.contains("no free entry space",true) ||
+                            (message.contains("PFS",true) && message.contains("no free",true))) {
                             if(enqueuePfsRebuildAdd(path,replacement) && !pfsRebuildNoticeShown) {
                                 pfsRebuildNoticeShown=true
                                 showStyledChoices("RECONSTRUCTION FFPFS NÉCESSAIRE\nL'ajout direct manque d'espace contigu ou de place dans le répertoire. Le fichier est conservé en attente. Tu peux continuer les modifications puis reconstruire une nouvelle image, sans toucher à l'original.",listOf("CONTINUER LES MODIFICATIONS","RECONSTRUIRE MAINTENANT")) { action ->

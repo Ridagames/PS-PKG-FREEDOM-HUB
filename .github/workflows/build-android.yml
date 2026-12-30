@@ -1263,7 +1263,7 @@ jobs:
               if writer.count(needle) != 1:
                   errors.append(f"PS4 writer: ancre absente ou dupliquée ({needle[:45]})")
           checks += 1
-          if writer.count("out.seek(SeekFrom::Start(header.package_size - 1))?;") != 3:
+          if writer.count("out.set_len_out(header.package_size)?;") != 3:
               errors.append("PS4 writer: les 3 extensions de fichier attendues ne sont pas présentes")
           checks += 1
           if writer.count("pub fn read_back_reader(") != 1:

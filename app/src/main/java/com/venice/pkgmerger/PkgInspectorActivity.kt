@@ -1709,7 +1709,7 @@ open class PkgInspectorHost : ConverterActivity() {
                                 showStyledChoices("RECONSTRUCTION FFPFS NÉCESSAIRE\nL'ajout direct manque d'espace contigu ou de place dans le répertoire. Le fichier est conservé en attente. Tu peux continuer les modifications puis reconstruire une nouvelle image, sans toucher à l'original.",listOf("CONTINUER LES MODIFICATIONS","RECONSTRUIRE MAINTENANT")) { action ->
                                     if(action==1) startPfsRebuild()
                                 }
-                            } else if(pendingPfsRebuildAdds.isNotEmpty()) showStyledText("AJOUT EN ATTENTE","L'ajout sera intégré à la reconstruction. Continue tes modifications puis utilise le bouton RECONSTRUIRE LE FFPFS.",false)
+                            } else if(pendingPfsRebuildAdds.isNotEmpty() && pendingPfsRebuildSource==selectedUri) showStyledText("AJOUT EN ATTENTE","L'ajout sera intégré à la reconstruction. Continue tes modifications puis utilise le bouton RECONSTRUIRE LE FFPFS.",false)
                         } else showStyledText("AJOUT FFPFS REFUSÉ",message,false)
                     }) { report ->
                         val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)

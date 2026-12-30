@@ -79,24 +79,39 @@ internal object DumpForgeInspector {
     private const val SAF_KEY = "8f31a9d2c4e647b0a15d9c3e7f2a6b40"
 
     fun inspectFile(context: Context, uri: Uri, extension: String): DumpForgeInfo? {
-        val safeExtension = extension.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "bin" }
+        // ".fpkg" is a user-facing alias for the PS4/PS5 PKG container.
+        // Dump Forge identifies the actual package from its header, so always expose it as ".pkg".
+        val requestedExtension = extension.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "bin" }
+        val safeExtension = if (requestedExtension == "fpkg") "pkg" else requestedExtension
         val relative = "__source__/source.$safeExtension"
         val remotePath = "flink://$SAF_KEY/$relative"
-        val adapter = try { SafSourceAdapter(context, uri, relative) } catch (_: Exception) { return null }
+        val adapter = SafSourceAdapter(context, uri, relative)
         return try {
-            val header = runCatching { adapter.readAt(relative, 0L, 8) }.getOrNull()
-            val isPs3Npdrm = header != null && header.size >= 8 &&
+            val header = adapter.readAt(relative, 0L, 8)
+            val isPs3Npdrm = header.size >= 8 &&
                 header[0] == 0x7F.toByte() && header[1] == 'P'.code.toByte() &&
                 header[2] == 'K'.code.toByte() && header[3] == 'G'.code.toByte() &&
                 (((header[6].toInt() and 255) shl 8) or (header[7].toInt() and 255)) == 1
             if (isPs3Npdrm) {
-                parsePs3(NativeEngine.inspectPs3Remote(remotePath, adapter))
+                val raw = NativeEngine.inspectPs3Remote(remotePath, adapter)
+                parsePs3(raw) ?: throw IOException("Analyse PKG PS3 impossible : " + raw.removePrefix("ERROR: "))
             } else {
-                val standard = try { parse(NativeEngine.inspectRemote(remotePath, adapter)) } catch (_: Throwable) { null }
-                if (standard != null || safeExtension != "pkg") standard
-                else parsePs3(NativeEngine.inspectPs3Remote(remotePath, adapter))
+                val raw = try { NativeEngine.inspectRemote(remotePath, adapter) }
+                    catch (error: Throwable) { "ERROR: " + (error.message ?: error.javaClass.simpleName) }
+                val standard = parse(raw)
+                if (standard != null) standard
+                else if (safeExtension == "pkg") {
+                    val ps3Raw = try { NativeEngine.inspectPs3Remote(remotePath, adapter) }
+                        catch (error: Throwable) { "ERROR: " + (error.message ?: error.javaClass.simpleName) }
+                    parsePs3(ps3Raw) ?: throw IOException(
+                        "Dump Forge : " + raw.removePrefix("ERROR: ") +
+                            "\nAnalyse PS3 : " + ps3Raw.removePrefix("ERROR: ")
+                    )
+                } else {
+                    throw IOException(raw.removePrefix("ERROR: ").ifBlank { "Format non reconnu par Dump Forge." })
+                }
             }
-        } catch (_: Throwable) { null } finally { adapter.close() }
+        } finally { adapter.close() }
     }
 
     fun readPs3Item(context: Context, uri: Uri, extension: String, internalPath: String): ByteArray? {

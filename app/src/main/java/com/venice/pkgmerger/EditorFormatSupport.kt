@@ -41,7 +41,7 @@ internal object EditorFormatSupport {
             "ffpfs" -> listOf(
                 Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque PFS (prise en charge expérimentale côté ShadowMountPlus) ; superbloc, inodes 32 bits et entrées de répertoire"),
                 Capability(Operation.REPLACE, true, "Image PFS ShadowMountPlus uniquement si profil simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs et single-indirect validés, taille identique, 4 Mio maximum ; blocs de pointeurs revérifiés, alias refusés ; variantes incompatibles refusées"),
-                Capability(Operation.ADD, false, "Allocation des inodes et blocs PFS non implémentée ; PFS est expérimental dans ShadowMountPlus"),
+                Capability(Operation.ADD, true, "Ajout direct lorsque les inodes, blocs contigus et entrées de répertoire disponibles le permettent ; sinon ajout conservé en attente puis reconstruction vérifiée dans un nouveau .ffpfs, original préservé"),
                 Capability(Operation.DELETE, true, "Fichiers réguliers : record de répertoire compacté et compteur de liens décrémenté ; inode/blocs non récupérés, dossiers refusés ; images signées/chiffrées/inode64 refusées ; CRC/manifestes non recalculés")
             )
             "ffpfsc" -> listOf(

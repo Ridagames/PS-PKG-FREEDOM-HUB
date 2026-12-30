@@ -98,4 +98,13 @@ internal object NativeEngine {
         callback: NativeProgressCallback,
         adapter: SafOutputAdapter
     ): String
+
+    /** Reconstruit une image PFS vers un nouveau .ffpfs ; la source originale reste intacte. */
+    external fun rebuildPfs(
+        sourcePath: String,
+        outputPath: String,
+        editsJson: String,
+        callback: NativeProgressCallback,
+        adapter: SafOutputAdapter
+    ): String
 }

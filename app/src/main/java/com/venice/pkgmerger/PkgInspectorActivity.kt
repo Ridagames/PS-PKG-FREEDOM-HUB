@@ -682,7 +682,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun hubCard()=LinearLayout(this).apply {
         orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(10),dp(12),dp(10))
         val p=themeColors()
-        background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(p.card,Color.rgb((Color.red(p.card)*0.82f).toInt().coerceIn(0,255),(Color.green(p.card)*0.82f).toInt().coerceIn(0,255),(Color.blue(p.card)*0.82f).toInt().coerceIn(0,255)))).apply { cornerRadius=dp(15).toFloat(); setStroke(dp(1),p.border) }
+        background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(p.card,Color.rgb((Color.red(p.card)*0.82f).toInt().coerceIn(0,255),(Color.green(p.card)*0.82f).toInt().coerceIn(0,255),(Color.blue(p.card)*0.82f).toInt().coerceIn(0,255)))).apply { cornerRadius=dp(15).toFloat(); setStroke(dp(1),Color.parseColor(p.border)) }
         elevation=dp(5).toFloat()
     }
     private fun cardLp()=LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(2) }
@@ -1068,7 +1068,7 @@ open class PkgInspectorHost : ConverterActivity() {
             progress=0
             isIndeterminate=true
             progressTintList=android.content.res.ColorStateList.valueOf(p.third)
-            progressBackgroundTintList=android.content.res.ColorStateList.valueOf(p.border)
+            progressBackgroundTintList=android.content.res.ColorStateList.valueOf(Color.parseColor(p.border))
         }
         val amount=TextView(this).apply {
             text="Préparation…"

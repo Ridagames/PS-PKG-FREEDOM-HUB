@@ -44,8 +44,13 @@ internal object SafNativeVolumeEditor {
                 maxOf(statSize, seekSize, providerSize)
             } ?: 0L
             if (replacementLength < 0L) throw IOException("Taille du fichier de remplacement invalide")
-            val sourceFd = sourcePfd.detachFd()
             val replacementFd = replacementPfd?.detachFd() ?: -1
+            val sourceFd = try {
+                sourcePfd.detachFd()
+            } catch (failure: Exception) {
+                closeDetached(replacementFd)
+                throw failure
+            }
             val raw = try {
                 NativeEngine.editFilesystem(
                     sourceFd, replacementFd, context.filesDir.absolutePath, sourceUri.toString(),

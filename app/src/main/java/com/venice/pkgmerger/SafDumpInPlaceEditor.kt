@@ -374,6 +374,10 @@ internal class SafDumpInPlaceEditor(
             }
         }
 
+        if (expectedSize > 0L && expectedLength != expectedSize) {
+            throw IOException("Lecture du fichier source incomplète : $expectedLength octets lus sur $expectedSize annoncés.")
+        }
+
         val verification = resolver.openInputStream(target)
             ?: throw IOException("Impossible de relire le fichier ajouté pour vérification")
         val actualDigest = java.security.MessageDigest.getInstance("SHA-256")

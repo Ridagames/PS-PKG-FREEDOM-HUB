@@ -87,7 +87,7 @@ internal class SafOutputAdapter(
         if (path.isBlank() || path.startsWith('/') || path.endsWith('/') ||
             path.split('/').any { part ->
                 part.isBlank() || part == "." || part == ".." ||
-                    part.contains('\\\\') || part.contains('\u0000')
+                    part.contains('\\') || part.contains('\u0000')
             }) {
             throw IOException("Chemin de sortie SAF invalide")
         }

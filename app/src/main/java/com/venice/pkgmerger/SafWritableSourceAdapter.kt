@@ -170,7 +170,9 @@ internal class SafWritableSourceAdapter(
                         throw IOException("La plage à écrire dépasse la taille actuelle de la source")
                     }
                     val originalDigest = java.security.MessageDigest.getInstance("SHA-256")
-                    backup.outputStream().buffered(256 * 1024).use { output ->
+                    val backupStream = java.io.FileOutputStream(backup)
+                    try {
+                        val output = java.io.BufferedOutputStream(backupStream, 256 * 1024)
                         val buffer = ByteArray(256 * 1024)
                         var done = 0L
                         while (done < length) {
@@ -181,9 +183,16 @@ internal class SafWritableSourceAdapter(
                             originalDigest.update(buffer, 0, read)
                             done = Math.addExact(done, read.toLong())
                         }
+                        output.flush()
+                        backupStream.fd.sync()
+                    } finally {
+                        backupStream.close()
                     }
                     if (backup.length() != length) throw IOException("Sauvegarde temporaire de la plage incomplète")
                     val originalHash = originalDigest.digest()
+                    if (!java.security.MessageDigest.isEqual(originalHash, digestFile(backup))) {
+                        throw IOException("Vérification SHA-256 de la sauvegarde de la plage échouée")
+                    }
                     try {
                         val replacementDigest = java.security.MessageDigest.getInstance("SHA-256")
                         var written = 0L
@@ -314,7 +323,9 @@ internal class SafWritableSourceAdapter(
                         }
                     }
                     val originalDigest = java.security.MessageDigest.getInstance("SHA-256")
-                    backup.outputStream().buffered(256 * 1024).use { output ->
+                    val backupStream = java.io.FileOutputStream(backup)
+                    try {
+                        val output = java.io.BufferedOutputStream(backupStream, 256 * 1024)
                         val buffer = ByteArray(256 * 1024)
                         for (segment in ordered) {
                             var done = 0L
@@ -327,9 +338,16 @@ internal class SafWritableSourceAdapter(
                                 done = Math.addExact(done, read.toLong())
                             }
                         }
+                        output.flush()
+                        backupStream.fd.sync()
+                    } finally {
+                        backupStream.close()
                     }
                     if (backup.length() != totalLength) throw IOException("Sauvegarde temporaire des segments incomplète")
                     val originalHash = originalDigest.digest()
+                    if (!java.security.MessageDigest.isEqual(originalHash, digestFile(backup))) {
+                        throw IOException("Vérification SHA-256 de la sauvegarde des segments échouée")
+                    }
                     try {
                         val replacementDigest = java.security.MessageDigest.getInstance("SHA-256")
                         java.io.RandomAccessFile(replacementFile, "r").use { input ->
@@ -415,6 +433,20 @@ internal class SafWritableSourceAdapter(
         } finally {
             if (!preserveBackup) backup.delete()
         }
+    }
+
+    private fun digestFile(file: java.io.File): ByteArray {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(256 * 1024).use { input ->
+            val buffer = ByteArray(256 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count == 0) continue
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest()
     }
 
     private fun retainRecoveryBackup(backup: java.io.File, kind: String): java.io.File {

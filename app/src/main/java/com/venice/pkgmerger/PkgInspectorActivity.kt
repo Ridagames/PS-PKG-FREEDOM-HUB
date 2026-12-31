@@ -2954,6 +2954,18 @@ open class PkgInspectorHost : ConverterActivity() {
                 if(!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
                 adapter.closeSources()
                 "Nouveau package créé : "+finalOutputName+"\nOriginal conservé sans modification.\n"+result.removePrefix("OK:").trim()
+            } catch(failure:Exception) {
+                runCatching { adapter.closeSources() }
+                val cleanup=runCatching { adapter.cleanupOutput(finalOutputName) }
+                if(cleanup.isFailure) {
+                    throw IOException(
+                        (failure.message ?: "Reconstruction Fake PKG échouée")+
+                            " • La sortie partielle n'a pas pu être supprimée : "+
+                            (cleanup.exceptionOrNull()?.message ?: "erreur SAF"),
+                        failure
+                    )
+                }
+                throw failure
             } finally {
                 runCatching { adapter.closeSources() }
             }
@@ -3024,7 +3036,21 @@ open class PkgInspectorHost : ConverterActivity() {
                 if(!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
                 adapter.closeSources()
                 "Nouvelle image créée : $outputName\nOriginal conservé intact.\n"+result.removePrefix("OK:").trim()
-            } finally { runCatching { adapter.closeSources() } }
+            } catch(failure:Exception) {
+                runCatching { adapter.closeSources() }
+                val cleanup=runCatching { adapter.cleanupOutput(outputName) }
+                if(cleanup.isFailure) {
+                    throw IOException(
+                        (failure.message ?: "Reconstruction FFPFS échouée")+
+                            " • La sortie partielle n'a pas pu être supprimée : "+
+                            (cleanup.exceptionOrNull()?.message ?: "erreur SAF"),
+                        failure
+                    )
+                }
+                throw failure
+            } finally {
+                runCatching { adapter.closeSources() }
+            }
         }
     }
 

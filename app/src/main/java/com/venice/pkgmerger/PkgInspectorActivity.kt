@@ -232,12 +232,11 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(4),0,dp(10)); clipChildren=false; clipToPadding=false }
         val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false; setLayerType(View.LAYER_TYPE_SOFTWARE,null) }
-        titleView=TextView(this).apply { text="✦  PKG\n    INSPECTOR"; textSize=18f; maxLines=2; includeFontPadding=false; setLineSpacing(dp(1).toFloat(),1.0f); setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD); letterSpacing=.045f; setPadding(dp(28),dp(22),dp(32),dp(22)); setLayerType(View.LAYER_TYPE_SOFTWARE,null); setShadowLayer(dp(34).toFloat(),0f,0f,cfg.second) }
+        titleView=TextView(this).apply { text="✦  PKG\n    INSPECTOR"; textSize=18f; maxLines=2; includeFontPadding=false; setLineSpacing(dp(1).toFloat(),1.0f); setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD); letterSpacing=.045f; setPadding(dp(28),dp(22),dp(32),dp(22)); setLayerType(View.LAYER_TYPE_SOFTWARE,null); setShadowLayer(dp(20).toFloat(),0f,0f,cfg.second) }
         heading.addView(titleView)
         heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB  •  ADVANCED PACKAGE EXPLORER"; textSize=8.5f; letterSpacing=.12f; setTextColor(cfg.second); typeface=Typeface.DEFAULT_BOLD })
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
         header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(132),dp(52)).apply { leftMargin=dp(8) })
-        rootPanel.addView(header)
         inspectorScroll=ScrollView(this).apply {
             isFillViewport=false
             overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -251,6 +250,7 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         val content=inspectorScroll
         val column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        column.addView(header)
         val selectCard=hubCard()
         val selectRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         selectRow.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(0,dp(102),1f))

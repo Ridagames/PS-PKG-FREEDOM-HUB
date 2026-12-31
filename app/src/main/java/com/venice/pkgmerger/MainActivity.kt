@@ -2676,9 +2676,15 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                             val partStart = written
                             val targetSize = minOf(maxPartSize, total - written)
                             val partName = "${base}_${String.format(Locale.US, "%02d", index)}.pkg"
+                            if (folder.findFile(partName) != null) {
+                                throw IllegalStateException("Un fichier existe déjà dans le dossier de sortie : $partName")
+                            }
                             val part = folder.createFile("application/octet-stream", partName)
                                 ?: throw IllegalStateException("Création de $partName impossible")
                             created.add(part)
+                            if (folder.listFiles().count { it.name == partName } > 1) {
+                                throw IllegalStateException("Le fournisseur SAF a créé plusieurs fichiers portant le nom $partName")
+                            }
                             var partWritten = 0L
                             val outPfd = contentResolver.openFileDescriptor(part.uri, "w")
                                 ?: throw IllegalStateException("Ouverture de $partName impossible")
@@ -2729,7 +2735,11 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 success = true
             } catch (e: Exception) {
                 failure = e.message ?: e.javaClass.simpleName
-                created.forEach { try { it.delete() } catch (_: Exception) {} }
+                val leftovers = created.filterNot { runCatching { it.delete() }.getOrDefault(false) }
+                    .mapNotNull { it.name }
+                if (leftovers.isNotEmpty()) {
+                    failure += " • Nettoyage incomplet, fichiers restants : " + leftovers.joinToString(", ")
+                }
             }
             val deletedSourceCount = if (success && deleteSourcesAfterSuccess) deleteSourceDocuments(listOf(sourceUri)) else 0
             ui.post {
@@ -2807,7 +2817,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         statusView.text = "Fusion en cours…"
 
         Thread {
-            val total = list.sumOf { size(it).coerceAtLeast(0L) }
+            var total = 0L
             var done = 0L
             var lastPush = 0L
             var success = false
@@ -2815,6 +2825,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             var computedHash: String? = null
             val started = System.currentTimeMillis()
             try {
+                total = list.fold(0L) { accumulated, uri ->
+                    Math.addExact(accumulated, size(uri).coerceAtLeast(0L))
+                }
                 val firstInfo = PkgInspector.inspect(applicationContext, list.first())
                 if (!firstInfo.valid) throw IllegalStateException("La première partie ne possède pas un en-tête PKG PS3/PS4/PS5 reconnu.")
                 val expectedCombined = if (verify) {
@@ -2881,9 +2894,12 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 success = true
             } catch (e: Exception) {
                 failure = e.message ?: e.javaClass.simpleName
-                try { DocumentsContract.deleteDocument(contentResolver, out) } catch (_: Exception) {
-                    try { DocumentFile.fromSingleUri(this, out)?.delete() } catch (_: Exception) {}
-                }
+                val removed = runCatching {
+                    DocumentsContract.deleteDocument(contentResolver, out)
+                }.getOrDefault(false) || runCatching {
+                    DocumentFile.fromSingleUri(this, out)?.delete() == true
+                }.getOrDefault(false)
+                if (!removed) failure += " • Le fichier de fusion incomplet n'a pas pu être supprimé."
             }
             val deletedSourceCount = if (success && deleteSourcesAfterSuccess) deleteSourceDocuments(list) else 0
             ui.post {

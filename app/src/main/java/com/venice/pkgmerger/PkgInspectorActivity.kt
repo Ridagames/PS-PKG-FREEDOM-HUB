@@ -1917,7 +1917,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 inspection=result
                 val selectedExt=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
                 treeRootAddButton?.visibility=if(
-                    result.platform=="PS3" || isEncryptedPkgTree() || selectedExt !in setOf("pkg","exfat")
+                    result.platform=="PS3" || selectedExt !in setOf("pkg","exfat")
                 ) View.GONE else View.VISIBLE
                 indexedTrophies=result.files.filter { isTrophyFile(it.path) }
                 indexedActivities=result.files.filter { isActivityFile(it.path) }
@@ -2743,7 +2743,7 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
             val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
             val supportsAdd=extension in setOf("pkg","exfat","ffpkg","ffpfs")
-            if(isDir && supportsAdd && !isEncryptedPkgTree() && inspection?.platform!="PS3") {
+            if(isDir && supportsAdd && inspection?.platform!="PS3") {
                 row.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions(entry.path) },
                     LinearLayout.LayoutParams(dp(124),dp(44)).apply { leftMargin=dp(6) })
             }
@@ -3091,8 +3091,16 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun showAddOptions(targetDirectory:String = "") {
         val source=selectedUri
-        val isFakePkg=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")=="pkg" &&
-            source!=null && isSelectedFakePackage(source,"pkg")
+        val selectedExt=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+        val isFakePkg=selectedExt=="pkg" && source!=null && isSelectedFakePackage(source,"pkg")
+        if(selectedExt=="pkg" && !isFakePkg) {
+            showStyledText(
+                "PKG EN LECTURE SEULE",
+                "Ce PKG PS4/PS5 n'est pas identifié comme Fake PKG modifiable. L'ajout reste visible dans l'interface, mais la réécriture est bloquée pour protéger le package original.",
+                false
+            )
+            return
+        }
         if(isFakePkg) {
             showStyledChoices("MODIFIER LE FAKE PKG — UN NOUVEAU FICHIER SERA CRÉÉ",
                 listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->

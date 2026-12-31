@@ -26,12 +26,27 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
         return current
     }
 
+    private fun fileSize(file: DocumentFile): Long {
+        if (!file.isFile) return 0L
+        val providerSize = file.length().coerceAtLeast(0L)
+        if (providerSize > 0L) return providerSize
+        return runCatching {
+            resolver.openFileDescriptor(file.uri, "r")?.use { pfd ->
+                val descriptorSize = Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
+                if (descriptorSize > 0L) descriptorSize
+                else runCatching {
+                    Os.lseek(pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_END)
+                }.getOrDefault(providerSize).coerceAtLeast(0L)
+            } ?: providerSize
+        }.getOrDefault(providerSize)
+    }
+
     fun stat(path: String): String {
         val file = resolve(path) ?: return JSONObject().put("exists", false).toString()
         return JSONObject()
             .put("exists", true)
             .put("dir", file.isDirectory)
-            .put("size", if (file.isFile) file.length().coerceAtLeast(0L) else 0L)
+            .put("size", fileSize(file))
             .put("mtime", file.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
             .put("link", false)
             .toString()
@@ -54,7 +69,7 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
             result.put(JSONObject()
                 .put("name", name)
                 .put("dir", child.isDirectory)
-                .put("size", if (child.isFile) child.length().coerceAtLeast(0L) else 0L)
+                .put("size", fileSize(child))
                 .put("mtime", child.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
                 .put("link", false)
                 .put("special", false)
@@ -64,7 +79,8 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
     }
 
     fun readAt(path: String, offset: Long, length: Int): ByteArray {
-        if (offset < 0L || length < 0 || length > MAX_READ_BYTES) throw IOException("Lecture SAF invalide")
+        if (offset < 0L || length < 0 || length > MAX_READ_BYTES ||
+            offset > Long.MAX_VALUE - length.toLong()) throw IOException("Lecture SAF invalide")
         val file = resolve(path)?.takeIf { it.isFile } ?: throw IOException("Fichier Dump introuvable")
         val pfd = resolver.openFileDescriptor(file.uri, "r") ?: throw IOException("Ouverture SAF impossible")
         return pfd.use {

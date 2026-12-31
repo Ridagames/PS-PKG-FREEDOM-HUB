@@ -68,7 +68,7 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
             zeroReads = 0
             done += count
         }
-        if (done == output.size) output else output.copyOf(done)
+        return if (done == output.size) output else output.copyOf(done)
     }
 
     private fun descriptorSize(fd: java.io.FileDescriptor): Long {

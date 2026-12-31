@@ -1264,7 +1264,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 language=menuText("🌐 Changer la Langue","🌐 Change Language","🌐 Cambiar idioma","🌐 Mudar idioma","🌐 Sprache ändern"),
                 updates=menuText("🔄 Vérifier les mises à jour","🔄 Check for updates","🔄 Buscar actualizaciones","🔄 Verificar atualizações","🔄 Nach Updates suchen"),
                 bug=menuText("🐞 Signaler un bug","🐞 Report a bug","🐞 Informar de un error","🐞 Reportar um erro","🐞 Fehler melden"),
-                about=menuText("ℹ️ À propos","ℹ️ About","ℹ️ Acerca de","ℹ️ Sobre","ℹ️ Über"),
+                about=menuText("ℹ️ À propos (v2.2.0)","ℹ️ About (v2.2.0)","ℹ️ Acerca de (v2.2.0)","ℹ️ Sobre (v2.2.0)","ℹ️ Über (v2.2.0)"),
                 modeMerge=menuText("📂 Basculer en mode fusion","📂 Switch to merge mode","📂 Cambiar al modo fusión","📂 Mudar para modo fusão","📂 In den Zusammenführen-Modus wechseln"),
                 modeSplit=menuText("📦 Basculer en mode splitter","📦 Switch to splitter mode","📦 Cambiar al modo divisor","📦 Mudar para modo divisor","📦 In den Teilen-Modus wechseln")
             ),

@@ -140,7 +140,6 @@ internal class SafDumpInPlaceEditor(
             val backup = File.createTempFile("dump-original-", ".bin", app.cacheDir)
             originalBackup = backup
             val replacementInfo = copyUriToFile(replacementUri, replacementBackup, "Lecture du remplacement")
-            if (replacementInfo.first == 0L) throw IOException("Le fichier de remplacement est vide")
             val originalInfo = copyUriToFile(target.uri, backup, "Sauvegarde du fichier original")
             try {
                 copyFileToUri(replacementBackup, target.uri, replacementInfo, "Écriture du dump")

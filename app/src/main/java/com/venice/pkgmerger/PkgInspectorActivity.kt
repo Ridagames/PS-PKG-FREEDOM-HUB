@@ -2812,6 +2812,22 @@ open class PkgInspectorHost : ConverterActivity() {
         if(removed.isEmpty()) return
         val removedPaths=removed.map { it.path }.toSet()
         treeEntries=treeEntries.filterNot { it.path in removedPaths }
+        inspection=inspection?.let { current ->
+            val remainingFiles=current.files.filterNot { file ->
+                file.path in removedPaths || removedPaths.any { path -> file.path.startsWith(path.trimEnd('/')+"/") }
+            }
+            val removedBytes=current.files.filterNot { it in remainingFiles }.sumOf { it.size.coerceAtLeast(0L) }
+            current.copy(
+                files=remainingFiles,
+                totalBytes=(current.totalBytes-removedBytes).coerceAtLeast(0L),
+                emptyDirs=current.emptyDirs.filterNot { path ->
+                    path in removedPaths || removedPaths.any { parent -> path.startsWith(parent.trimEnd('/')+"/") }
+                }
+            )
+        }
+        indexedTrophies=inspection?.files?.filter { isTrophyFile(it.path) }.orEmpty()
+        indexedActivities=inspection?.files?.filter { isActivityFile(it.path) }.orEmpty()
+        indexedExecutables=inspection?.files?.filter { isExecutableFile(it.path) }.orEmpty()
         selectedForBatch.keys.removeAll(removedPaths)
         expanded.removeAll(removedPaths)
         childrenByParent=treeEntries.groupBy { it.path.substringBeforeLast('/',"") }

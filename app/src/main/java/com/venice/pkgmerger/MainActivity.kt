@@ -1365,6 +1365,18 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             textSize = 12f
         }
         card3.addView(deleteBox, lp())
+        verifyBox.setOnCheckedChangeListener { _, checked ->
+            if (!checked && deleteBox.isChecked) {
+                deleteBox.isChecked = false
+                toast("La suppression des sources exige une vérification SHA-256.")
+            }
+        }
+        deleteBox.setOnCheckedChangeListener { _, checked ->
+            if (checked && !verifyBox.isChecked) {
+                verifyBox.isChecked = true
+                toast("Vérification SHA-256 activée avant la suppression des sources.")
+            }
+        }
 
         hashField = EditText(this).apply {
             hint = tr("hash_hint")

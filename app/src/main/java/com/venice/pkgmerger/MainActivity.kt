@@ -932,11 +932,13 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         currentTheme = selected
         prefs.edit().putString("theme", selected).apply()
         rewardChestView?.visibility = View.GONE
-        applyTheme()
-        if (prefs.getBoolean("converter_active", false)) stopMainMediaForConverter()
-        // Un univers différent doit démarrer ses propres médias depuis le début.
+        // Réinitialiser les positions AVANT applyTheme(), car celui-ci recrée
+        // immédiatement les médias et pourrait sinon appliquer l'ancienne position
+        // à la vidéo ou à la musique du nouvel univers.
         themeVideoResumePositionMs = 0
         themeMusicResumePositionMs = 0
+        applyTheme()
+        if (prefs.getBoolean("converter_active", false)) stopMainMediaForConverter()
     }
 
     private fun stopMainMediaForConverter() {
@@ -1925,6 +1927,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 currentTheme = selected
                 prefs.edit().putString("theme", currentTheme).apply()
                 rewardChestView?.visibility = View.GONE
+                // Un changement d'univers repart toujours au début de ses propres médias.
+                themeVideoResumePositionMs = 0
+                themeMusicResumePositionMs = 0
                 applyTheme()
             }
         }

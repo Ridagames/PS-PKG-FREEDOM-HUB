@@ -38,6 +38,9 @@ internal object SafNativeVolumeEditor {
                 val providerSize = replacementUri?.let { uri ->
                     androidx.documentfile.provider.DocumentFile.fromSingleUri(context.applicationContext, uri)?.length()?.coerceAtLeast(0L)
                 } ?: 0L
+                if (statSize > 0L && providerSize > 0L && statSize != providerSize) {
+                    throw IOException("Les métadonnées SAF et le descripteur indiquent deux tailles différentes pour le remplacement.")
+                }
                 val reportedSize = maxOf(statSize, providerSize)
                 if (reportedSize == 0L) {
                     val probe = ByteArray(1)

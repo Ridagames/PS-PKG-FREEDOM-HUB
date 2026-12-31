@@ -172,7 +172,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     val fileOffset = records.getLong(recordOffset + 8)
                     val fileSize = records.getLong(recordOffset + 16)
                     if (fileSize != item.size || fileOffset < table.size.toLong() ||
-                        fileOffset > totalSize - dataOffset || fileSize > totalSize - dataOffset - fileOffset) {
+                        fileOffset > totalSize - dataOffset - 0x60L || fileSize > totalSize - dataOffset - 0x60L - fileOffset) {
                         throw IOException("Disposition du fichier PS3 reconstruite invalide : ${item.path}")
                     }
                     val sourceHash = MessageDigest.getInstance("SHA-256")

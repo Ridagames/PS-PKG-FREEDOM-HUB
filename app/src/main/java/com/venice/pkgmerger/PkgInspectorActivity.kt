@@ -2892,7 +2892,9 @@ open class PkgInspectorHost : ConverterActivity() {
                     !EditorFormatSupport.isOfficialPs4Package(type)
                 }
                 "\u007fFIH" -> {
-                    // Le header FIH doit contenir les offsets utilisés ci-dessous.
+                    // Pour les PKG PS5 FIH, le marqueur officiel est le byte 0x05.
+                    // Le package_type du CNT interne suit les règles PS4 et ne doit pas
+                    // invalider un Fake PKG PS5 déjà identifié par son en-tête FIH.
                     if(header.size<0xA8 || EditorFormatSupport.isOfficialPs5Fih(header[5].toInt())) return@runCatching false
                     val cntOffset=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getLong(0x58)
                     val cntSize=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getLong(0xA0)
@@ -2901,9 +2903,7 @@ open class PkgInspectorHost : ConverterActivity() {
                         cntOffset>fileSize || cntSize>fileSize-cntOffset) return@runCatching false
                     val cnt=DumpForgeInspector.readSourceRange(this,source,ext,cntOffset,8)
                         ?: return@runCatching false
-                    if(cnt.size<8 || cnt.copyOfRange(0,4).toString(Charsets.US_ASCII)!="\u007fCNT") return@runCatching false
-                    val type=ByteBuffer.wrap(cnt).order(ByteOrder.BIG_ENDIAN).getInt(0x04)
-                    !EditorFormatSupport.isOfficialPs4Package(type)
+                    cnt.size>=8 && cnt.copyOfRange(0,4).toString(Charsets.US_ASCII)=="\u007fCNT"
                 }
                 else -> false
             }
@@ -3149,6 +3149,24 @@ open class PkgInspectorHost : ConverterActivity() {
         startActivityForResult(intent,fakePkgOutputTreePick)
     }
 
+    private fun normalizeFakePkgEdits(editsJson:String):String {
+        val input=org.json.JSONArray(editsJson)
+        val normalized=org.json.JSONArray()
+        for(index in 0 until input.length()) {
+            val edit=input.optJSONObject(index) ?: throw IOException("Modification Fake PKG invalide.")
+            if(edit.optString("op")=="replace") {
+                val path=edit.optString("to").replace('\\','/').trim('/')
+                val from=edit.optString("from")
+                if(path.isBlank() || from.isBlank()) throw IOException("Remplacement Fake PKG incomplet.")
+                normalized.put(org.json.JSONObject().put("op","delete").put("path",path))
+                normalized.put(org.json.JSONObject().put("op","add").put("from",from).put("to",path))
+            } else {
+                normalized.put(edit)
+            }
+        }
+        return normalized.toString()
+    }
+
     private fun rebuildFakePkgToTree(treeUri:Uri,editsJson:String,outputName:String,addUri:Uri?) {
         val source=selectedUri ?: throw IOException("PKG source missing")
         if(!isSelectedFakePackage(source,"pkg")) throw IOException("Le package n'est pas un Fake PKG vérifié ; retail et formats inconnus refusés.")
@@ -3165,7 +3183,8 @@ open class PkgInspectorHost : ConverterActivity() {
             val outputPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/"+finalOutputName
             val adapter=SafOutputAdapter(this,treeUri,source,false,addUri)
             try {
-                val result=NativeEngine.rebuildFakePkg(sourcePath,outputPath,editsJson,
+                val compatibleEdits=normalizeFakePkgEdits(editsJson)
+                val result=NativeEngine.rebuildFakePkg(sourcePath,outputPath,compatibleEdits,
                     object:NativeProgressCallback {
                         override fun onProgress(stage:String,done:Long,total:Long) {
                             report(done,total,stage)

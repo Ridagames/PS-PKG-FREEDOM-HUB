@@ -371,6 +371,5 @@ internal class SafDumpInPlaceEditor(
     }
 
     private companion object {
-        const val MAX_REPLACE_BYTES = 32 * 1024 * 1024
     }
 }

@@ -14,7 +14,7 @@ import java.nio.ByteOrder
 internal class ExfatInPlaceEditor(
     context: Context,
     sourceUri: Uri,
-    onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
+    private val onProgress: (doneBytes: Long, totalBytes: Long, stage: String) -> Unit = { _, _, _ -> }
 ) {
     private val app = context.applicationContext
     private val sourceUri = sourceUri

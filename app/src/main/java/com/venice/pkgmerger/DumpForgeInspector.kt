@@ -7,13 +7,13 @@ import java.io.IOException
 import java.util.Locale
 
 /** Métadonnées natives Dump Forge, partagées entre le convertisseur et Fusion/Splitter. */
-internal data class DumpForgeFile(val path: String, val size: Long, val offset: Long = 0L)
+internal data class DumpForgeFile(val path: String, val size: Long, val offset: Long = 0L, val readable: Boolean = true)
 
 private fun safeDumpInternalPath(raw: String): String? {
-    val normalized = raw.replace('\\', '/').trim().trim('/').replace(Regex("/+"), "/")
-    if (normalized.isBlank()) return null
+    val normalized = raw.replace('\\', '/').trim('/').replace(Regex("/+"), "/")
+    if (normalized.isEmpty()) return null
     val parts = normalized.split('/')
-    if (parts.any { it.isBlank() || it == "." || it == ".." || it.indexOf('\u0000') >= 0 }) return null
+    if (parts.any { it.isEmpty() || it == "." || it == ".." || it.indexOf('\u0000') >= 0 }) return null
     return normalized
 }
 
@@ -177,15 +177,20 @@ internal object DumpForgeInspector {
                 (0 until a.length()).mapNotNull { i -> a.optString(i).takeIf { it.isNotBlank() } }
             }.orEmpty()
             val files = json.optJSONArray("files")?.let { array ->
-                (0 until array.length()).mapNotNull { i ->
-                    array.optJSONObject(i)?.let { item ->
-                        val path = safeDumpInternalPath(item.optString("path"))
-                        val size = item.optLong("size", -1L)
-                        val offset = item.optLong("offset", -1L)
-                        if (path == null || size < 0L || offset < 0L || offset > Long.MAX_VALUE - size) null
-                        else DumpForgeFile(path, size, offset)
+                (0 until array.length()).map { i ->
+                    val item=array.optJSONObject(i)
+                    if(item==null) DumpForgeFile("[ENTRÉE PS3 INVALIDE #${i+1}]",0L,0L,false)
+                    else {
+                        val path=safeDumpInternalPath(item.optString("path"))
+                        val size=item.optLong("size",-1L)
+                        val offset=item.optLong("offset",-1L)
+                        val readable=size>=0L && offset>=0L && offset<=Long.MAX_VALUE-size
+                        DumpForgeFile(path ?: "[ENTRÉE PS3 SANS CHEMIN #${i+1}]",size.coerceAtLeast(0L),offset.takeIf { it>=0L } ?: 0L,readable)
                     }
                 }
+            }.orEmpty()
+            val emptyDirs=json.optJSONArray("empty_dirs")?.let { array ->
+                (0 until array.length()).map { i -> safeDumpInternalPath(array.optString(i)) ?: "[DOSSIER PS3 SANS CHEMIN #${i+1}]" }
             }.orEmpty()
             DumpForgeInfo(
                 kind = str("kind"),
@@ -203,7 +208,7 @@ internal object DumpForgeInspector {
                 details = details,
                 findings = findings,
                 files = files,
-                emptyDirs = emptyList()
+                emptyDirs = emptyDirs
             )
         } catch (_: Exception) { null }
     }
@@ -220,16 +225,19 @@ internal object DumpForgeInspector {
             val param = json.optJSONObject("param_json")
             val title = str("title_name").ifBlank { param?.optString("localizedParameters").orEmpty() }
             val files = json.optJSONArray("files")?.let { array ->
-                (0 until array.length()).mapNotNull { i ->
-                    array.optJSONObject(i)?.let { item ->
-                        val path = safeDumpInternalPath(item.optString("path"))
-                        val size = item.optLong("size", -1L)
-                        if (path == null || size < 0L) null else DumpForgeFile(path, size)
+                (0 until array.length()).map { i ->
+                    val item=array.optJSONObject(i)
+                    if(item==null) DumpForgeFile("[ENTRÉE INVALIDE #${i+1}]",0L,0L,false)
+                    else {
+                        val path=safeDumpInternalPath(item.optString("path"))
+                        val size=item.optLong("size",-1L)
+                        val readable=path!=null && size>=0L
+                        DumpForgeFile(path ?: "[ENTRÉE SANS CHEMIN #${i+1}]",size.coerceAtLeast(0L),0L,readable)
                     }
                 }
             }.orEmpty()
             val emptyDirs = json.optJSONArray("empty_dirs")?.let { array ->
-                (0 until array.length()).mapNotNull { i -> safeDumpInternalPath(array.optString(i)) }
+                (0 until array.length()).map { i -> safeDumpInternalPath(array.optString(i)) ?: "[DOSSIER SANS CHEMIN #${i+1}]" }
             }.orEmpty()
             DumpForgeInfo(
                 kind = str("kind"),

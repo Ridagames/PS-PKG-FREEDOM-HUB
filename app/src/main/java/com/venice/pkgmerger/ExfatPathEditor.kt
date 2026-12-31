@@ -650,16 +650,16 @@ internal class ExfatPathEditor(
             val value=u16(bytes,position)
             position+=2
             if(value==0xffff) {
-                // Certaines images terminent explicitement la table par l'identité
-                // du dernier code point (U+FFFF), sans compteur RLE supplémentaire.
-                // N'accepter cette forme que pour l'ultime entrée et avec checksum valide.
                 if(position+2>bytes.size) {
-                    if(codePoint==65535 && position==bytes.size) {
-                        mapping[codePoint]=codePoint
-                        codePoint++
-                    } else {
+                    if(position!=bytes.size || codePoint>=65536) {
                         throw IOException("Table up-case exFAT tronquée")
                     }
+                    // Certaines images exFAT terminent le flux RLE par 0xFFFF sans
+                    // compteur final. Le checksum du volume ayant déjà été validé,
+                    // le suffixe non encodé est traité comme une plage identité.
+                    val remaining=65536-codePoint
+                    for(index in 0 until remaining) mapping[codePoint+index]=codePoint+index
+                    codePoint=65536
                 } else {
                     val run=u16(bytes,position)
                     position+=2

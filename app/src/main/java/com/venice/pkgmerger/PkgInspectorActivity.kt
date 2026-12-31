@@ -72,7 +72,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private lateinit var inspectorScroll: ScrollView
     private var pendingTreeRows: List<Pair<TreeEntry,Int>> = emptyList()
     private var renderedTreeRows = 0
-    private val treeRenderChunkSize = 100
+    private val treeRenderChunkSize = 80
     private lateinit var treeStatus: TextView
     private var inspection: DumpForgeInfo? = null
     private var selectedUri: Uri? = null
@@ -110,7 +110,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private var indexedActivities:List<DumpForgeFile> = emptyList()
     private var indexedExecutables:List<DumpForgeFile> = emptyList()
     private var indexedTrophies:List<DumpForgeFile> = emptyList()
-    private data class TreeEntry(val path:String,val directory:Boolean,val size:Long,val rawPath:String=path,val sourceOffset:Long=0L)
+    private data class TreeEntry(val path:String,val directory:Boolean,val size:Long,val rawPath:String=path,val sourceOffset:Long=0L,val readable:Boolean=true)
     private var treeEntries:List<TreeEntry> = emptyList()
     private var childrenByParent:Map<String,List<TreeEntry>> = emptyMap()
     private var pendingExport:TreeEntry? = null
@@ -140,6 +140,9 @@ open class PkgInspectorHost : ConverterActivity() {
     private var directDumpUri:Uri?=null
     private var directDumpPath:String?=null
     private var directDumpMode:String?=null
+    private fun treeEntryKey(entry:TreeEntry):String =
+        if(entry.directory) "DIR:${entry.path}" else "FILE:${entry.path}:${entry.sourceOffset}:${entry.size}:${System.identityHashCode(entry)}"
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private data class InspectorDialogTheme(
         val bg:Int,val card:Int,val border:String,val primaryText:Int,val secondaryText:Int,val dim:Int,
@@ -1284,7 +1287,7 @@ open class PkgInspectorHost : ConverterActivity() {
             onLanguage={ chooseInspectorLanguage() },
             onUpdates={ openMainHub("open_update_check") },
             onBug={ openMainHub("open_bug_report") },
-            onAbout={ openMainHub("open_about") },
+            onAbout={ Toast.makeText(this,"PS PKG Freedom Hub v2.2.0",Toast.LENGTH_SHORT).show() },
             onModeMerge={
                 getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("app_mode","MERGE").apply()
                 inspectorReturnToConverter=false
@@ -1923,7 +1926,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 inspection=treeInfo
                 val selectedExt=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
                 treeRootAddButton?.visibility=if(
-                    result.platform=="PS3" || selectedExt !in setOf("pkg","exfat")
+                    result.platform=="PS3" || selectedExt !in setOf("pkg","exfat","ffpkg","ffpfs")
                 ) View.GONE else View.VISIBLE
                 indexedTrophies=result.files.filter { isTrophyFile(it.path) }
                 indexedActivities=result.files.filter { isActivityFile(it.path) }
@@ -1940,8 +1943,8 @@ open class PkgInspectorHost : ConverterActivity() {
                 } else if(isEncryptedPkgTree()) {
                     "INDEX INTERNE DU PKG  •  "+sourceFiles+" FICHIERS  •  APERÇU / EXTRACTION  •  MODIFICATION INTERNE NON DISPONIBLE"
                 } else {
-                    localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers uniques","unique files","archivos únicos","ficheiros únicos","eindeutige Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
-                        if(duplicateCount>0) "  •  $duplicateCount chemin(s) fusionné(s)" else ""
+                    localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers affichés","displayed files","archivos mostrados","ficheiros apresentados","angezeigte Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
+                        if(duplicateCount>0) "  •  $duplicateCount entrée(s) non affichée(s)" else ""
                 }
                 // Ouvrir toute la hiérarchie dès le chargement : aucun fichier n'est
                 // caché derrière un dossier replié. Le rendu reste progressif par lots.
@@ -2585,38 +2588,33 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
         private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> {
-        fun normalize(path:String)=path.replace('\\','/').trim().trim('/').replace(Regex("/+"),"/")
-        // Les chemins sont sensibles à la casse : ne jamais fusionner deux fichiers
-        // distincts uniquement parce que leur nom ne diffère que par les majuscules.
+        fun normalize(path:String)=path.replace('\\','/').trim('/').replace(Regex("/+"),"/")
         fun logicalPath(raw:String):String = normalize(raw)
-        val byPath=linkedMapOf<String,TreeEntry>()
+        // Conserver chaque entrée native, y compris les doublons et les fichiers de 0 octet.
+        val fileEntries=mutableListOf<TreeEntry>()
         data.files.forEach { file ->
             val raw=normalize(file.path)
             val logical=logicalPath(raw)
-            if(logical.isNotBlank()) {
-                // Une même entrée physique ne doit apparaître qu'une fois, mais les
-                // variantes de casse et Image0/Sc0 restent toutes visibles.
-                byPath.putIfAbsent(logical,TreeEntry(logical,false,file.size,raw,file.offset))
-            }
+            if(logical.isNotEmpty()) fileEntries += TreeEntry(logical,false,file.size,raw,file.offset,file.readable)
         }
         val dirsByPath=linkedMapOf<String,String>()
         fun addDirectoryAndParents(path:String) {
-            if(path.isBlank()) return
+            if(path.isEmpty()) return
             val parts=path.split('/')
             for(i in 1..parts.size) {
                 val directory=parts.take(i).joinToString("/")
                 dirsByPath.putIfAbsent(directory,directory)
             }
         }
-        byPath.values.forEach { entry ->
+        fileEntries.forEach { entry ->
             val parent=entry.path.substringBeforeLast('/',"")
-            if(parent.isNotBlank()) addDirectoryAndParents(parent)
+            if(parent.isNotEmpty()) addDirectoryAndParents(parent)
         }
         data.emptyDirs.forEach { raw ->
             val logical=logicalPath(raw)
-            if(logical.isNotBlank()) addDirectoryAndParents(logical)
+            if(logical.isNotEmpty()) addDirectoryAndParents(logical)
         }
-        val canonicalFiles=byPath.values.map { entry ->
+        val canonicalFiles=fileEntries.map { entry ->
             val parts=entry.path.split('/')
             val canonicalPath=parts.mapIndexed { index,part ->
                 if(index==parts.lastIndex) part
@@ -2625,11 +2623,10 @@ open class PkgInspectorHost : ConverterActivity() {
                     dirsByPath[parent] ?: parent
                 }
             }.joinToString("/")
-            TreeEntry(canonicalPath,false,entry.size,entry.rawPath,entry.sourceOffset)
+            TreeEntry(canonicalPath,false,entry.size,entry.rawPath,entry.sourceOffset,entry.readable)
         }
-        val entries=(dirsByPath.values.map { TreeEntry(it,true,0L,it) }+canonicalFiles)
-            .distinctBy { it.path }
-        val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) },{it.path}))
+        val entries=dirsByPath.values.map { TreeEntry(it,true,0L,it) }+canonicalFiles
+        val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) },{it.path},{it.sourceOffset},{it.readable}))
         val grouped=sorted.groupBy { it.path.substringBeforeLast('/',"") }
         return Pair(sorted,grouped)
     }
@@ -2677,7 +2674,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 setTextColor(themeColors().second)
                 typeface=Typeface.DEFAULT_BOLD
             },LinearLayout.LayoutParams(0,dp(36),1f))
-            if(inspection?.platform != "PS3" && !isEncryptedPkgTree()) {
+            if(inspection?.platform!="PS3" && selectedExtension.lowercase(Locale.ROOT).removePrefix(".") in setOf("pkg","exfat","ffpkg","ffpfs")) {
                 rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions("") },
                     LinearLayout.LayoutParams(dp(124),dp(44)))
             }
@@ -2722,11 +2719,11 @@ open class PkgInspectorHost : ConverterActivity() {
                 }
             }
             val selection=CheckBox(this).apply {
-                isChecked=selectedForBatch.containsKey(entry.path)
+                isChecked=selectedForBatch.containsKey(treeEntryKey(entry))
                 buttonTintList=android.content.res.ColorStateList.valueOf(themeColors().second)
                 contentDescription="Sélectionner "+entry.path
                 setOnCheckedChangeListener { _,checked ->
-                    if(checked) selectedForBatch[entry.path]=entry else selectedForBatch.remove(entry.path)
+                    if(checked) selectedForBatch[treeEntryKey(entry)]=entry else selectedForBatch.remove(treeEntryKey(entry))
                     treeStatus.text=localizedInspectorText("Sélection pour extraction : ")+selectedForBatch.size
                 }
             }
@@ -2765,13 +2762,9 @@ open class PkgInspectorHost : ConverterActivity() {
                 false
             }
             tree.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(5) })
-            // Les animations de centaines de lignes provoquaient une latence,
-            // particulièrement sur les gros PKG PS5.
-            if(rowIndex<18) {
-                row.alpha=0f
-                row.translationY=dp(3).toFloat()
-                row.animate().alpha(1f).translationY(0f).setStartDelay(rowIndex*8L).setDuration(110L).start()
-            }
+            // Pas d'animation par ligne : les gros PKG PS5 restent fluides.
+            row.alpha=1f
+            row.translationY=0f
         }
         renderedTreeRows=end
     }
@@ -2831,6 +2824,10 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun showFileActions(entry:TreeEntry) {
         val label=entry.path.substringAfterLast('/')+" • "+humanSize(entry.size)
+        if(!entry.readable) {
+            showStyledText("ENTRÉE INDEXÉE",label+"\nCette entrée est conservée dans l'arborescence, mais son chemin ou ses offsets ne permettent pas la lecture ou l'extraction.",false)
+            return
+        }
         val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
         val editable=inspection?.platform!="PS3" && !isEncryptedPkgTree()
         val canDelete=editable && when(extension) {
@@ -2844,7 +2841,7 @@ open class PkgInspectorHost : ConverterActivity() {
         if(canDelete) actions.add("🗑  SUPPRIMER")
         showStyledChoices(label,actions) { choice ->
             when(actions[choice]) {
-                "👁  APERÇU" -> previewFile(entry.path,entry.size)
+                "👁  APERÇU" -> previewFile(entry.path,entry.size,selectedUri,selectedExtension,inspectionGeneration,entry)
                 "📤  EXTRAIRE" -> requestSingleFileExport(entry)
                 "🗑  SUPPRIMER" -> deleteSelectedTreeFile(entry)
             }
@@ -2872,7 +2869,7 @@ open class PkgInspectorHost : ConverterActivity() {
         indexedTrophies=inspection?.files?.filter { isTrophyFile(it.path) }.orEmpty()
         indexedActivities=inspection?.files?.filter { isActivityFile(it.path) }.orEmpty()
         indexedExecutables=inspection?.files?.filter { isExecutableFile(it.path) }.orEmpty()
-        selectedForBatch.keys.removeAll(removedPaths)
+        selectedForBatch.entries.removeAll { selected -> selected.value.path in removedPaths || removedPaths.any { parent -> selected.value.path.startsWith(parent.trimEnd('/')+"/") } }
         expanded.removeAll(removedPaths)
         childrenByParent=treeEntries.groupBy { it.path.substringBeforeLast('/',"") }
         val files=treeEntries.count { !it.directory }
@@ -3193,9 +3190,11 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledText("CRÉER UN DOSSIER PFS","Indique le nom du dossier.",false)
             } else {
                 showStyledChoices("CRÉER LE DOSSIER PFS « "+normalized+" » SUR L'IMAGE SÉLECTIONNÉE ?\nL'allocateur réutilisera un inode et une étendue libérés.",listOf("ANNULER","CONFIRMER LA CRÉATION")) { selected ->
-                    if(selected==1) runDirectEditorTask("CRÉATION DOSSIER PFS") { report ->
+                    if(selected==1) runDirectEditorTask("CRÉATION DOSSIER PFS",onSuccess={
+                        onActivityResult(7412,RESULT_OK,Intent().setData(source))
+                    }) { report ->
                         PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.createDirectory(normalized)
-                        "Dossier "+normalized+" créé dans le volume PFS ; un inode et une étendue contiguë ont été alloués."
+                        "Dossier "+normalized+" créé et vérifié dans le volume PFS."
                     }
                 }
             }
@@ -3298,6 +3297,7 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun readTreeFileRange(source:Uri,extension:String,entry:TreeEntry,offset:Long,length:Int):ByteArray? {
+        if(!entry.readable) return null
         return if(inspection?.platform=="PS3") {
             DumpForgeInspector.readPs3ItemRange(this,source,extension,entry.sourceOffset,entry.size,offset,length)
         } else {
@@ -3306,6 +3306,10 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun requestSingleFileExport(entry:TreeEntry) {
+        if(!entry.readable) {
+            showStyledText("FICHIER NON LISIBLE","Cette entrée est bien présente dans le package, mais son chemin ou ses offsets sont invalides. Elle reste affichée et n'est pas exportable.",false)
+            return
+        }
         if(entry.size<0L) {
             Toast.makeText(this,localizedInspectorText("La taille du fichier est invalide."),Toast.LENGTH_SHORT).show()
             return
@@ -3441,6 +3445,11 @@ open class PkgInspectorHost : ConverterActivity() {
             }
         }
         val entries = files.values.sortedBy { it.path }
+        val unreadable=entries.firstOrNull { !it.readable }
+        if(unreadable!=null) {
+            showStyledText("SÉLECTION INCOMPLÈTE","L'entrée « "+unreadable.path+" » est affichée mais ses offsets ne permettent pas l'extraction. Décoche-la pour continuer.",false)
+            return
+        }
         if (entries.isEmpty()) {
             Toast.makeText(this, localizedInspectorText("La sélection ne contient aucun fichier."), Toast.LENGTH_SHORT).show()
             return
@@ -4473,7 +4482,11 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
-    private fun previewFile(path:String,fileSize:Long,sourceUri:Uri?=selectedUri,sourceExtension:String=selectedExtension,generation:Int=inspectionGeneration) {
+    private fun previewFile(path:String,fileSize:Long,sourceUri:Uri?=selectedUri,sourceExtension:String=selectedExtension,generation:Int=inspectionGeneration,treeEntry:TreeEntry?=null) {
+        if(treeEntry?.readable==false) {
+            showTextPreview(path,"Entrée indexée mais non lisible : chemin ou offsets invalides.")
+            return
+        }
         if(fileSize==0L) {
             showTextPreview(path,"Fichier vide (0 octet).")
             return
@@ -4484,12 +4497,15 @@ open class PkgInspectorHost : ConverterActivity() {
         val isJson=ext=="json"
         val textFile=ext in setOf("txt","xml","ini","cfg","log","md","yml","yaml")
         val isSfo=path.substringAfterLast('/').equals("param.sfo",true)
-        if(textFile) { showTextFileViewer(path,fileSize,uri,sourceExtension,generation); return }
+        if(textFile) { showTextFileViewer(path,fileSize,uri,sourceExtension,generation,treeEntry); return }
         val limit=if(image) 4*1024*1024 else if(isJson) 1024*1024 else if(isSfo) 64*1024 else 512
         val count=minOf(fileSize,limit.toLong()).toInt()
         val loading=styledLoading(path.substringAfterLast('/'),"Lecture du fichier interne…")
         worker.execute {
-            val bytes=try { readInspectorRange(uri,sourceExtension,path,0L,count) } catch (_:Exception) { null }
+            val bytes=try {
+                if(treeEntry!=null) readTreeFileRange(uri,sourceExtension,treeEntry,0L,count)
+                else readInspectorRange(uri,sourceExtension,path,0L,count)
+            } catch (_:Exception) { null }
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
@@ -4505,13 +4521,13 @@ open class PkgInspectorHost : ConverterActivity() {
                         val content=bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
                         showJsonTree(path,content,fileSize>bytes.size)
                     }
-                    else -> showHexViewer(path,fileSize,uri,sourceExtension,generation)
+                    else -> showHexViewer(path,fileSize,uri,sourceExtension,generation,treeEntry)
                 }
             }
         }
     }
 
-    private fun showTextFileViewer(path:String,fileSize:Long,uri:Uri,sourceExtension:String,generation:Int) {
+    private fun showTextFileViewer(path:String,fileSize:Long,uri:Uri,sourceExtension:String,generation:Int,treeEntry:TreeEntry?=null) {
         val pageSize=16*1024
         val dialog=Dialog(this)
         val root=LinearLayout(this).apply {
@@ -4550,7 +4566,10 @@ open class PkgInspectorHost : ConverterActivity() {
                 status.text=localizedInspectorText("Lecture ")+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                 worker.execute {
                     val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
-                    val bytes=try { readInspectorRange(uri,sourceExtension,path,requested,amount) } catch (_:Exception) { null }
+                    val bytes=try {
+                        if(treeEntry!=null) readTreeFileRange(uri,sourceExtension,treeEntry,requested,amount)
+                        else readInspectorRange(uri,sourceExtension,path,requested,amount)
+                    } catch (_:Exception) { null }
                     val rendered=bytes?.toString(Charsets.UTF_8)?.replace("\u0000","")
                     runOnUiThread {
                         busy=false
@@ -4572,7 +4591,7 @@ open class PkgInspectorHost : ConverterActivity() {
         loadPage(0L)
     }
 
-    private fun showHexViewer(path:String,fileSize:Long,uri:Uri,sourceExtension:String,generation:Int) {
+    private fun showHexViewer(path:String,fileSize:Long,uri:Uri,sourceExtension:String,generation:Int,treeEntry:TreeEntry?=null) {
         val pageSize=4096
         val dialog=Dialog(this)
         val root=LinearLayout(this).apply {
@@ -4611,7 +4630,10 @@ open class PkgInspectorHost : ConverterActivity() {
                 status.text=localizedInspectorText("Lecture ")+humanSize(requested)+" / "+humanSize(fileSize)+"…"
                 worker.execute {
                     val amount=minOf(pageSize.toLong(),(fileSize-requested).coerceAtLeast(0L)).toInt()
-                    val bytes=try { readInspectorRange(uri,sourceExtension,path,requested,amount) } catch (_:Exception) { null }
+                    val bytes=try {
+                        if(treeEntry!=null) readTreeFileRange(uri,sourceExtension,treeEntry,requested,amount)
+                        else readInspectorRange(uri,sourceExtension,path,requested,amount)
+                    } catch (_:Exception) { null }
                     val rendered=bytes?.let { data ->
                         buildString {
                             append(String.format(Locale.ROOT,"OFFSET     HEX BYTES                                           ASCII%n"))

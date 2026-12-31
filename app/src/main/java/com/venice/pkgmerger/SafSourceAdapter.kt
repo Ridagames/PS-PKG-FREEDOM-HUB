@@ -26,10 +26,15 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
     fun stat(path: String): String {
         if (path != sourcePath || source.isDirectory) return JSONObject().put("exists", false).toString()
         val providerSize = source.length().coerceAtLeast(0L)
-        val descriptorSize = runCatching {
-            descriptorSize(sourceDescriptor().fileDescriptor)
-        }.getOrDefault(0L)
+        val descriptor = sourceDescriptor().fileDescriptor
+        val descriptorSize = descriptorSize(descriptor)
         val size = maxOf(descriptorSize, providerSize)
+        if (size == 0L) {
+            val probe = ByteArray(1)
+            if (Os.pread(descriptor, probe, 0, 1, 0L) > 0) {
+                throw IOException("Le fournisseur SAF ne rapporte pas la taille du fichier source ; lecture refusée.")
+            }
+        }
         return JSONObject().put("exists", true).put("dir", false).put("size", size)
             .put("mtime", source.lastModified().takeIf { it > 0L } ?: JSONObject.NULL)
             .put("link", false).toString()

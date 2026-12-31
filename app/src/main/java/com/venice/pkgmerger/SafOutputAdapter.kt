@@ -126,11 +126,7 @@ internal class SafOutputAdapter(
 
     private fun descriptorSize(pfd: ParcelFileDescriptor, fallback: Long): Long {
         val statSize = Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
-        if (statSize > 0L) return statSize
-        val seekSize = runCatching {
-            Os.lseek(pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_END)
-        }.getOrNull()?.coerceAtLeast(0L) ?: 0L
-        return maxOf(statSize, seekSize, fallback)
+        return maxOf(statSize, fallback)
     }
 
     private fun documentSize(file: DocumentFile, path: String): Long {

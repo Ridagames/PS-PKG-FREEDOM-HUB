@@ -406,8 +406,11 @@ internal class SafOutputAdapter(
         val item = root.findFile(name) ?: return
         fun deleteTree(d: DocumentFile) {
             if (d.isDirectory) d.listFiles().forEach { deleteTree(it) }
-            d.delete()
+            if (!d.delete()) throw IOException("Suppression de sortie SAF impossible : ${d.name ?: name}")
         }
         deleteTree(item)
+        if (root.findFile(name) != null) {
+            throw IOException("La sortie partielle existe toujours après le nettoyage : $name")
+        }
     }
 }

@@ -359,26 +359,66 @@ fn convert_file(
     let active = ACTIVE_JOB.get_or_init(|| Mutex::new(None));
     if let Ok(mut slot) = active.lock() { *slot = Some((jobs, job_id)); }
 
+    // A Java callback failure must not let the native worker continue writing while
+    // Android starts deleting its partial SAF output. Cancel and drain its terminal event.
+    let cancel_and_clear = || {
+        if let Ok(slot) = active.lock() {
+            if let Some((active_jobs, active_id)) = slot.as_ref() {
+                if *active_id == job_id {
+                    active_jobs.cancel(job_id);
+                }
+            }
+        }
+        loop {
+            match receiver.recv() {
+                Ok(Event::Done { job, .. }) if job == job_id => break,
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        if let Ok(mut slot) = active.lock() {
+            if slot.as_ref().is_some_and(|(_, active_id)| *active_id == job_id) {
+                *slot = None;
+            }
+        }
+    };
+
     loop {
         match receiver.recv() {
             Ok(Event::Progress { job, stage, stage_done, stage_total, .. }) if job == job_id => {
                 // Android affiche la progression de l'étape courante, pas le cumul de tous les passages du job.
-                notify_progress(env, callback, stage, stage_done, stage_total)
-                    .map_err(|error| format!("Mise à jour de progression impossible : {error}"))?;
+                if let Err(error) = notify_progress(env, callback, stage, stage_done, stage_total) {
+                    cancel_and_clear();
+                    return Err(format!("Mise à jour de progression impossible : {error}"));
+                }
             }
             Ok(Event::Stages { job, stages }) if job == job_id => {
                 let stage = stages.first().cloned().unwrap_or_else(|| "Initialisation".to_string());
-                notify_progress(env, callback, stage, 0, 0)?;
+                if let Err(error) = notify_progress(env, callback, stage, 0, 0) {
+                    cancel_and_clear();
+                    return Err(format!("Mise à jour des étapes impossible : {error}"));
+                }
             }
             // Les journaux détaillés sont ignorés dans l'interface Android :
             // seuls les noms d'étapes normalisés alimentent le statut traduit.
             Ok(Event::Done { job, result }) if job == job_id => {
-                if let Ok(mut slot) = active.lock() { *slot = None; }
+                if let Ok(mut slot) = active.lock() {
+                    if slot.as_ref().is_some_and(|(_, active_id)| *active_id == job_id) {
+                        *slot = None;
+                    }
+                }
                 return result.map(|report| serde_json::to_string(&report)
                     .unwrap_or_else(|_| "Conversion terminée.".to_string()));
             }
             Ok(_) => {}
-            Err(error) => return Err(format!("Le moteur de conversion s'est arrêté : {error}")),
+            Err(error) => {
+                if let Ok(mut slot) = active.lock() {
+                    if slot.as_ref().is_some_and(|(_, active_id)| *active_id == job_id) {
+                        *slot = None;
+                    }
+                }
+                return Err(format!("Le moteur de conversion s'est arrêté : {error}"));
+            }
         }
     }
 }

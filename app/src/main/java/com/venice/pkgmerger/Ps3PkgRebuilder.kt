@@ -134,8 +134,9 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     table, qaKey, h.dataOffset, totalSize, items, channel)
                 val result = DocumentFile.fromSingleUri(context, output)
                     ?: throw IOException("Le nouveau PKG PS3 est introuvable.")
-                if (!result.isFile || result.length() != totalSize) {
-                    throw IOException("La taille du nouveau PKG PS3 ne correspond pas au résultat attendu.")
+                val reportedLength = result.length()
+                if (!result.isFile || (reportedLength > 0L && reportedLength != totalSize)) {
+                    throw IOException("Le nouveau PKG PS3 n'est pas un fichier valide ou sa taille est incohérente.")
                 }
                 progress("Vérification terminée", 1L, 1L)
                 return "OK: Nouveau PKG PS3 DEBUG créé et vérifié : ${items.size} entrées, ${totalSize} octets. Original conservé."

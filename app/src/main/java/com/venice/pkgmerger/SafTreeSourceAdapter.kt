@@ -11,11 +11,27 @@ import java.io.IOException
 import java.util.LinkedHashMap
 
 /** Accès SAF strictement en lecture seule à un dossier Dump sélectionné. */
-internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val rootPath: String) {
+internal class SafTreeSourceAdapter(
+    context: Context,
+    treeUri: Uri,
+    private val rootPath: String,
+    subfolderPath: String? = null
+) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
-    private val root = DocumentFile.fromTreeUri(app, treeUri)
-        ?: throw IOException("Dossier SAF inaccessible")
+    private val root = (DocumentFile.fromTreeUri(app, treeUri)
+        ?: throw IOException("Dossier SAF inaccessible")).let { base ->
+        if(subfolderPath.isNullOrBlank()) base
+        else {
+            var current=base
+            for(part in subfolderPath.replace('\\\\','/').trim('/').split('/')) {
+                if(part.isBlank() || part=="." || part=="..") throw IOException("Sous-dossier SAF invalide")
+                current=current.findFile(part) ?: throw IOException("Dossier de dump introuvable : $part")
+            }
+            if(!current.isDirectory) throw IOException("La destination sélectionnée n'est pas un dossier")
+            current
+        }
+    }
     private val descriptorLock = Any()
     private val readDescriptors = LinkedHashMap<String, ParcelFileDescriptor>(16, 0.75f, true)
 

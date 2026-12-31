@@ -1422,7 +1422,14 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                     val detail = result.removePrefix("ERROR:").trim().ifBlank { result.ifBlank { tr("err_invalid_output") } }
                     error(detail)
                 }
-                if (destinationRoot.findFile(finalOutputName) == null) error(tr("err_invalid_output"))
+                val createdOutput = destinationRoot.findFile(finalOutputName) ?: error(tr("err_invalid_output"))
+                if (targetFormat == "folder") {
+                    if (!createdOutput.isDirectory) error("Le moteur n'a pas créé le dossier de sortie attendu.")
+                } else {
+                    if (!createdOutput.isFile || PkgInspector.size(this@ConverterActivity, createdOutput.uri) <= 0L) {
+                        error("Le fichier de sortie est absent, vide ou illisible ; la conversion ne sera pas déclarée réussie.")
+                    }
+                }
                 checkConversionCancelled()
                 conversionSucceeded = true
                 runOnUiThread {

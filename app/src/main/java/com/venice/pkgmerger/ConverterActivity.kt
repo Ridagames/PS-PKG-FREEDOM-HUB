@@ -839,8 +839,6 @@ open class ConverterActivity : Activity() {
                 updates = tr("menu_updates"),
                 bug = tr("menu_bug"),
                 about = tr("menu_about"),
-                modeMerge = "📂 Basculer en mode fusion",
-                modeSplit = "📦 Basculer en mode splitter"
             ),
             includeUniverse = BuildConfig.FLAVOR != "lite",
             onMode = {
@@ -854,15 +852,7 @@ open class ConverterActivity : Activity() {
             onLanguage = { showConverterLanguagePicker() },
             onUpdates = { onConverterCheckUpdates() },
             onBug = { onConverterOpenBugReport() },
-            onAbout = { toast(tr("about_toast")) },
-            onModeMerge = {
-                prefs.edit().putString("app_mode", "MERGE").apply()
-                hideConverterScreen()
-            },
-            onModeSplit = {
-                prefs.edit().putString("app_mode", "SPLIT").apply()
-                hideConverterScreen()
-            }
+            onAbout = { toast(tr("about_toast")) }
         )
     }
 

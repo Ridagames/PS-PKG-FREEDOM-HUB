@@ -2701,7 +2701,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                                         if (now - lastPush > 250L) {
                                             lastPush = now
                                             val current = written
-                                            val pct = (current * 100L / total).toInt().coerceIn(0, 100)
+                                            val pct = (current.toDouble() * 100.0 / total.toDouble()).toInt().coerceIn(0, 100)
                                             ui.post { bar.progress = pct * 10; statusView.text = "${fmt(current)} / ${fmt(total)} ($pct%)" }
                                             if (now - lastNotifTime > 2000L || pct == 100) {
                                                 lastNotifTime = now
@@ -2859,7 +2859,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                                         val now = System.currentTimeMillis()
                                         if (now - lastPush > 250L) {
                                             lastPush = now
-                                            val pct = if (total > 0L) (done * 100L / total).toInt().coerceIn(0, 100) else 0
+                                            val pct = if (total > 0L) (done.toDouble() * 100.0 / total.toDouble()).toInt().coerceIn(0, 100) else 0
                                             val elapsed = (now - started) / 1000.0
                                             val speed = if (elapsed > 0.0) done / elapsed else 0.0
                                             val remaining = if (speed > 0.0) ((total - done) / speed).toLong() else 0L

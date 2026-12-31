@@ -426,11 +426,24 @@ internal class Ps3PkgRebuilder(private val context: Context) {
     }
 
     private fun uriSize(uri: Uri): Long {
-        context.contentResolver.openFileDescriptor(uri, "r")?.use { if (it.statSize >= 0L) return it.statSize }
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
-            if (it.moveToFirst() && !it.isNull(0)) return it.getLong(0)
+        val descriptorSize = context.contentResolver.openFileDescriptor(uri, "r")?.use {
+            it.statSize.coerceAtLeast(0L)
+        } ?: 0L
+        val documentSize = DocumentFile.fromSingleUri(context, uri)?.length()?.coerceAtLeast(0L) ?: 0L
+        val columnSize = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0).coerceAtLeast(0L) else 0L
+        } ?: 0L
+        val reported = listOf(descriptorSize, documentSize, columnSize).filter { it > 0L }.distinct()
+        if (reported.size > 1) throw IOException("Les fournisseurs SAF indiquent des tailles différentes pour le fichier ajouté.")
+        val size = reported.firstOrNull() ?: 0L
+        if (size == 0L) {
+            val probe = context.contentResolver.openInputStream(uri)
+                ?: throw IOException("Fichier ajouté illisible.")
+            probe.use {
+                if (it.read() != -1) throw IOException("Le fournisseur SAF ne rapporte pas la taille du fichier ajouté.")
+            }
         }
-        return -1L
+        return size
     }
 
     private fun validatePath(path: String) {

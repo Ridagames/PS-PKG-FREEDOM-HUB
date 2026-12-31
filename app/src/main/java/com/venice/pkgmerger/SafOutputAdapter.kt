@@ -60,8 +60,14 @@ internal class SafOutputAdapter(
             val pfd = resolver.openFileDescriptor(probe.uri, "rw")
                 ?: throw IOException("Le dossier SAF ne permet pas l'écriture aléatoire")
             pfd.use {
-                Os.pwrite(it.fileDescriptor, byteArrayOf(0x5a), 0, 1, 0)
-                Os.fsync(it.fileDescriptor)
+                val fd = it.fileDescriptor
+                val probeBytes = byteArrayOf(0x5a)
+                Os.pwrite(fd, probeBytes, 0, probeBytes.size, 0)
+                Os.fsync(fd)
+                val readBack = ByteArray(1)
+                if (Os.pread(fd, readBack, 0, readBack.size, 0) != 1 || readBack[0] != probeBytes[0]) {
+                    throw IOException("Le fournisseur SAF n'a pas conservé l'écriture aléatoire de test")
+                }
             }
             val renamed = DocumentsContract.renameDocument(resolver, probe.uri, "$probeName.renamed")
                 ?: throw IOException("Le fournisseur SAF ne permet pas le renommage requis")

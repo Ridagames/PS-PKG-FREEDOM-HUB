@@ -1343,7 +1343,6 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
             return
         }
 
-        outputCleanupError = null
         busy = true
         cancelRequested = false
         cancelConversionButton.visibility = View.VISIBLE

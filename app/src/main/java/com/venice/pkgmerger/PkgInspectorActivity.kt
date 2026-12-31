@@ -139,6 +139,12 @@ open class PkgInspectorHost : ConverterActivity() {
     private var pendingFakePkgEditsJson:String?=null
     private var pendingFakePkgOutputName:String?=null
     private var pendingFakePkgAddUri:Uri?=null
+    private var queuedPs3PkgEditsJson:String?=null
+    private var queuedPs3PkgAddUri:Uri?=null
+    private var queuedPs3PkgSource:Uri?=null
+    private var queuedFakePkgEditsJson:String?=null
+    private var queuedFakePkgAddUri:Uri?=null
+    private var queuedFakePkgSource:Uri?=null
     private var directEditorMode:String?=null
     private var directEditorPath:String?=null
     private var directDumpUri:Uri?=null
@@ -828,7 +834,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 "AJOUTER UN FICHIER DANS LE FAKE PKG" -> showAddOptions("")
                 "CRÉER UN DOSSIER DANS LE FAKE PKG" -> promptDirectPath("CHEMIN DU NOUVEAU DOSSIER") { path ->
                     showStyledChoices("CRÉER LE DOSSIER « "+path+" » DANS UN NOUVEAU FAKE PKG ?",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
-                        if(selected==1) beginFakePkgRebuild(
+                        if(selected==1) queueOrStartFakePkgEdit(
                             org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("path",path)).toString(),
                             source
                         )
@@ -837,7 +843,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 "REMPLACER UN FICHIER DANS LE FAKE PKG" -> promptDirectPath("CHEMIN INTERNE DU FICHIER À REMPLACER") { path -> pickDirectReplacement("pkg_rebuild_replace",path) }
                 "SUPPRIMER UN FICHIER DU FAKE PKG" -> promptDirectPath("CHEMIN INTERNE DU FICHIER À SUPPRIMER") { path ->
                     showStyledChoices("SUPPRESSION DU FAKE PKG : « "+path+" »\nUn nouveau package sera reconstruit ; l'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
-                        if(selected==1) beginFakePkgRebuild(
+                        if(selected==1) queueOrStartFakePkgEdit(
                             org.json.JSONArray().put(org.json.JSONObject().put("op","delete").put("path",path)).toString(),
                             source
                         )
@@ -1216,6 +1222,18 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun rebuildActionStrip() {
         actionStrip.removeAllViews()
+        queuedPs3PkgEditsJson?.let { edits ->
+            val source=queuedPs3PkgSource
+            if(source!=null) actionStrip.addView(hubButton("RECONSTRUIRE PKG PS3 (${org.json.JSONArray(edits).length()})","primary",true) {
+                beginPs3PkgRebuild(edits,source,queuedPs3PkgAddUri)
+            },LinearLayout.LayoutParams(-2,dp(44)).apply { leftMargin=dp(2); rightMargin=dp(8) })
+        }
+        queuedFakePkgEditsJson?.let { edits ->
+            val source=queuedFakePkgSource
+            if(source!=null) actionStrip.addView(hubButton("RECONSTRUIRE FAKE PKG (${org.json.JSONArray(edits).length()})","primary",true) {
+                beginFakePkgRebuild(edits,source,queuedFakePkgAddUri)
+            },LinearLayout.LayoutParams(-2,dp(44)).apply { leftMargin=dp(2); rightMargin=dp(8) })
+        }
         val actions=listOf(
             Triple("📦 EXTRAIRE SÉLECTION","primary") { requestBatchExport() },
             Triple("ℹ INFORMATIONS","secondary") { showPackageInformation() },
@@ -1777,23 +1795,17 @@ open class PkgInspectorHost : ConverterActivity() {
                 val operation=if(mode=="ps3_pkg_rebuild_add") "add" else "replace"
                 val edits=org.json.JSONArray().put(org.json.JSONObject().put("op",operation).put("to",path)).toString()
                 val title=if(operation=="add") "AJOUTER DANS UN NOUVEAU PKG PS3" else "REMPLACER DANS UN NOUVEAU PKG PS3"
-                showStyledChoices(title+"\nLe PKG original restera intact. Un nouveau fichier sera créé.",listOf("ANNULER","RECONSTRUIRE LE PKG")) { selected ->
-                    if(selected==1) beginPs3PkgRebuild(edits,source,replacement)
-                }
+                queueOrStartPs3PkgEdit(edits,source,replacement)
             } else if(mode=="pkg_rebuild_add") {
                 val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload.bin"
                 val edits=org.json.JSONArray().put(org.json.JSONObject()
                     .put("op","add").put("from",addPath).put("to",path)).toString()
-                showStyledChoices("AJOUT DANS LE FAKE PKG\nLe package original restera intact. Un nouveau .pkg sera créé dans le dossier choisi.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
-                    if(selected==1) beginFakePkgRebuild(edits,source,replacement)
-                }
+                queueOrStartFakePkgEdit(edits,source,replacement)
             } else if(mode=="pkg_rebuild_replace") {
                 val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload.bin"
                 val edits=org.json.JSONArray().put(org.json.JSONObject()
                     .put("op","replace").put("from",addPath).put("to",path)).toString()
-                showStyledChoices("REMPLACEMENT DANS LE FAKE PKG\nLe fichier sera remplacé dans un nouveau .pkg. L'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
-                    if(selected==1) beginFakePkgRebuild(edits,source,replacement)
-                }
+                queueOrStartFakePkgEdit(edits,source,replacement)
             } else if(mode=="ffpkg_add") showStyledChoices("AJOUT UFS2 DÉFINITIF — IMAGE MODIFIÉE SUR PLACE\nLes métadonnées d'allocation UFS2 seront mises à jour. Continuer ?",listOf("ANNULER","CONFIRMER L'AJOUT")) { selected ->
                 if(selected==1) runDirectEditorTask("AJOUT FFPKG") { report ->
                     val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.addFileByPath(path,replacement)
@@ -3029,9 +3041,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledText("SUPPRESSION PS3","Ce PKG PS3 retail est signé. Une reconstruction sans signature valide pourrait le rendre inutilisable.",false)
                 return
             }
-            showStyledChoices("SUPPRIMER « "+entry.path+" » DANS UN NOUVEAU PKG PS3 ?",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { choice ->
-                if(choice==1) beginPs3PkgRebuild(org.json.JSONArray().put(org.json.JSONObject().put("op","delete").put("path",entry.rawPath)).toString(),source)
-            }
+            queueOrStartPs3PkgEdit(org.json.JSONArray().put(org.json.JSONObject().put("op","delete").put("path",entry.rawPath)).toString(),source)
             return
         }
         if(isEncryptedPkgTree()) {
@@ -3062,7 +3072,7 @@ open class PkgInspectorHost : ConverterActivity() {
         showStyledChoices("SUPPRESSION DÉFINITIVE : « "+entry.path+" »\nCette opération peut corrompre le package ou rendre le jeu inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME LA SUPPRESSION")) { choice ->
             if(choice==1) {
                 if(mode=="pkg_rebuild") {
-                    beginFakePkgRebuild(
+                    queueOrStartFakePkgEdit(
                         org.json.JSONArray().put(org.json.JSONObject().put("op","delete").put("path",entry.rawPath)).toString(),
                         source
                     )
@@ -3096,9 +3106,72 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledText("CRÉER UN DOSSIER PS3","Indique le nom du dossier.",false)
             } else {
                 val source=selectedUri ?: return@promptDirectPath
-                showStyledChoices("CRÉER « $normalized » DANS UN NOUVEAU PKG PS3 ?",listOf("ANNULER","RECONSTRUIRE")) { choice ->
-                    if(choice==1) beginPs3PkgRebuild(org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("to",normalized)).toString(),source)
+                queueOrStartPs3PkgEdit(org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("to",normalized)).toString(),source)
+            }
+        }
+    }
+
+    private fun mergeEditJson(existing:String?,incoming:String):String {
+        val merged=org.json.JSONArray()
+        if(!existing.isNullOrBlank()) {
+            val old=org.json.JSONArray(existing)
+            for(i in 0 until old.length()) merged.put(old.getJSONObject(i))
+        }
+        val next=org.json.JSONArray(incoming)
+        for(i in 0 until next.length()) merged.put(next.getJSONObject(i))
+        return merged.toString()
+    }
+
+    private fun queueOrStartPs3PkgEdit(editsJson:String,source:Uri,addUri:Uri?=null) {
+        if(queuedPs3PkgSource!=null && queuedPs3PkgSource!=source) {
+            showStyledText("MODIFICATIONS PS3 EN ATTENTE","Termine ou annule les modifications en attente avant de changer de PKG.",false)
+            return
+        }
+        if(addUri!=null && queuedPs3PkgAddUri!=null) {
+            showStyledText("MODIFICATIONS PS3","Une seule opération d'ajout/remplacement avec fichier externe est actuellement autorisée par reconstruction. Reconstruis d'abord les modifications en attente.",false)
+            return
+        }
+        val combined=runCatching { mergeEditJson(queuedPs3PkgEditsJson,editsJson) }.getOrElse {
+            showStyledText("MODIFICATION PS3 INVALIDE",it.message ?: "Opération invalide.",false); return
+        }
+        val payload=addUri ?: queuedPs3PkgAddUri
+        showStyledChoices("MODIFICATION DU PKG PS3\nLe PKG original restera intact. Tu peux continuer à modifier l'arborescence avant de créer le nouveau package.",listOf("ANNULER","CONTINUER LES MODIFICATIONS","RECONSTRUIRE LE PKG")) { choice ->
+            when(choice) {
+                1 -> {
+                    queuedPs3PkgEditsJson=combined
+                    queuedPs3PkgAddUri=payload
+                    queuedPs3PkgSource=source
+                    treeStatus.text="MODIFICATIONS PS3 EN ATTENTE • ${org.json.JSONArray(combined).length()} opération(s)"
+                    rebuildActionStrip()
                 }
+                2 -> beginPs3PkgRebuild(combined,source,payload)
+            }
+        }
+    }
+
+    private fun queueOrStartFakePkgEdit(editsJson:String,source:Uri,addUri:Uri?=null) {
+        if(queuedFakePkgSource!=null && queuedFakePkgSource!=source) {
+            showStyledText("MODIFICATIONS FAKE PKG EN ATTENTE","Termine ou annule les modifications en attente avant de changer de PKG.",false)
+            return
+        }
+        if(addUri!=null && queuedFakePkgAddUri!=null) {
+            showStyledText("MODIFICATIONS FAKE PKG","Une seule opération d'ajout/remplacement avec fichier externe est actuellement autorisée par reconstruction. Reconstruis d'abord les modifications en attente.",false)
+            return
+        }
+        val combined=runCatching { mergeEditJson(queuedFakePkgEditsJson,editsJson) }.getOrElse {
+            showStyledText("MODIFICATION FAKE PKG INVALIDE",it.message ?: "Opération invalide.",false); return
+        }
+        val payload=addUri ?: queuedFakePkgAddUri
+        showStyledChoices("MODIFICATION DU FAKE PKG\nLe package original restera intact. Tu peux continuer à modifier l'arborescence avant de créer le nouveau package.",listOf("ANNULER","CONTINUER LES MODIFICATIONS","RECONSTRUIRE LE PKG")) { choice ->
+            when(choice) {
+                1 -> {
+                    queuedFakePkgEditsJson=combined
+                    queuedFakePkgAddUri=payload
+                    queuedFakePkgSource=source
+                    treeStatus.text="MODIFICATIONS FAKE PKG EN ATTENTE • ${org.json.JSONArray(combined).length()} opération(s)"
+                    rebuildActionStrip()
+                }
+                2 -> beginFakePkgRebuild(combined,source,payload)
             }
         }
     }
@@ -3376,12 +3449,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 showStyledText("CRÉER UN DOSSIER","Indique le nom du dossier.",false)
             } else {
                 val source=selectedUri ?: return@promptDirectPath
-                showStyledChoices("CRÉER LE DOSSIER « "+normalized+" » DANS UN NOUVEAU FAKE PKG ?",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
-                    if(selected==1) beginFakePkgRebuild(
-                        org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("path",normalized)).toString(),
-                        source
-                    )
-                }
+                queueOrStartFakePkgEdit(org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("path",normalized)).toString(),source)
             }
         }
     }

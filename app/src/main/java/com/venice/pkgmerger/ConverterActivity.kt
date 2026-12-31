@@ -162,10 +162,19 @@ open class ConverterActivity : Activity() {
             universeMusicPlayer?.let { player ->
                 if (converterMusicResumePositionMs > 0) {
                     val position = converterMusicResumePositionMs
-                    converterMusicResumePositionMs = 0
+                    player.setOnSeekCompleteListener { completed ->
+                        completed.setOnSeekCompleteListener(null)
+                        converterMusicResumePositionMs = 0
+                        if (converterScreenVisible) {
+                            runCatching { if (!completed.isPlaying) completed.start() }
+                        } else {
+                            runCatching { completed.pause() }
+                        }
+                    }
                     player.seekTo(position)
+                } else if (!player.isPlaying) {
+                    player.start()
                 }
-                if (!player.isPlaying) player.start()
             }
         }
     }

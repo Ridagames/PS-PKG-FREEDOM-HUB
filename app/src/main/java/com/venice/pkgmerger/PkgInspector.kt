@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.system.Os
+import java.io.IOException
 import java.util.Locale
 
 /**

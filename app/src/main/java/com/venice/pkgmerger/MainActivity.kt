@@ -60,7 +60,6 @@ import androidx.documentfile.provider.DocumentFile
 import java.lang.ref.WeakReference
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -2663,8 +2662,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 val base = original.substringBeforeLast(".", original).ifBlank { "package" }
                 val descriptor = contentResolver.openFileDescriptor(sourceUri, "r")
                     ?: throw IllegalStateException("Ouverture de la source impossible")
-                descriptor.use { sourcePfd ->
-                    FileInputStream(sourcePfd.fileDescriptor).use { input ->
+                ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
                         val channel = input.channel
                         val total = channel.size()
                         if (total <= 0L) throw IllegalStateException("Fichier source vide ou illisible")
@@ -2688,8 +2686,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                             var partWritten = 0L
                             val outPfd = contentResolver.openFileDescriptor(part.uri, "w")
                                 ?: throw IllegalStateException("Ouverture de $partName impossible")
-                            outPfd.use { pfd ->
-                                FileOutputStream(pfd.fileDescriptor).use { outputStream ->
+                            ParcelFileDescriptor.AutoCloseOutputStream(outPfd).use { outputStream ->
                                     val outChannel = outputStream.channel
                                     while (partWritten < targetSize && !cancelled) {
                                         val chunk = minOf(targetSize - partWritten, 16L * 1024L * 1024L)
@@ -2710,7 +2707,6 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                                         }
                                     }
                                     outChannel.force(true)
-                                }
                             }
                             if (cancelled) throw InterruptedException("Découpage annulé")
                             if (partWritten != targetSize) throw IllegalStateException("Taille incorrecte pour $partName")
@@ -2728,7 +2724,6 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                         }
                         if (cancelled) throw InterruptedException("Découpage annulé")
                         if (written != total) throw IllegalStateException("Découpage incomplet : $written / $total octets")
-                    }
                 }
                 if (verify) sourceHash = computeSha256(sourceUri)
                     ?: throw IllegalStateException("Calcul du SHA-256 source impossible")
@@ -2836,16 +2831,14 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 } else null
                 val outPfd = contentResolver.openFileDescriptor(out, "rwt")
                     ?: throw IllegalStateException("Ouverture de la sortie impossible")
-                outPfd.use { pfdOut ->
-                    FileOutputStream(pfdOut.fileDescriptor).use { outputStream ->
+                ParcelFileDescriptor.AutoCloseOutputStream(outPfd).use { outputStream ->
                         val outChannel = outputStream.channel
                         var outOffset = 0L
                         for (uri in list) {
                             if (cancelled) throw InterruptedException("Fusion annulée")
                             val inPfd = contentResolver.openFileDescriptor(uri, "r")
                                 ?: throw IllegalStateException("Lecture impossible : ${getFileName(uri)}")
-                            inPfd.use { pfdIn ->
-                                FileInputStream(pfdIn.fileDescriptor).use { inputStream ->
+                            ParcelFileDescriptor.AutoCloseInputStream(inPfd).use { inputStream ->
                                     val inChannel = inputStream.channel
                                     val inputSize = inChannel.size()
                                     var inputOffset = 0L
@@ -2872,12 +2865,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                                         }
                                     }
                                     if (inputOffset != inputSize) throw IllegalStateException("Fusion incomplète : ${getFileName(uri)}")
-                                }
-                            }
                         }
                         outChannel.force(true)
                         if (outChannel.size() != done) throw IllegalStateException("Taille finale du fichier incohérente")
-                    }
                 }
                 if (cancelled) throw InterruptedException("Fusion annulée")
                 if (total > 0L && done != total) throw IllegalStateException("Fusion incomplète : $done / $total octets")

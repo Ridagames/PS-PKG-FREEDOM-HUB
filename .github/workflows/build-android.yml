@@ -445,7 +445,7 @@ jobs:
                 }"""
           import re
           inode_branch = re.compile(
-              r"(?m)^                Some\\(Some\\(i\\)\\) => \\{\\n.*?^                \\}",
+              r"(?m)^                Some\(Some\(i\)\) => \{\n.*?^                \}",
               re.S,
           )
           source, inode_branch_count = inode_branch.subn(

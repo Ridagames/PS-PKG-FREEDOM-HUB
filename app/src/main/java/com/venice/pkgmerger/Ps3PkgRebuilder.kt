@@ -42,7 +42,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     "Ce PKG PS3 est un NPDRM retail signé. Sa reconstruction exige une signature Sony valide. " +
                     "Aucune modification n'a été appliquée au PKG original."
                 )
-                if (h.type != 1 || h.metaOffset < 0x80L || h.metaCount !in 1..1024 ||
+                if (h.type != 1 || h.metaOffset != 0xC0L || h.metaCount !in 1..1024 ||
                     h.headerSize !in 0x80..(4 * 1024 * 1024) || h.itemCount !in 1..500000 ||
                     h.dataOffset != h.metaOffset + h.headerSize.toLong() ||
                     h.dataOffset > channel.size() || h.dataSize > channel.size() - h.dataOffset ||
@@ -130,13 +130,55 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     stream.write(ByteArray(12))
                     stream.flush()
                 }
+                verifyOutput(output, finalHeader, headerDigest, patchedMeta, metaDigest,
+                    table, qaKey, h.dataOffset, totalSize)
                 val result = DocumentFile.fromSingleUri(context, output)
                     ?: throw IOException("Le nouveau PKG PS3 est introuvable.")
                 if (!result.isFile || result.length() != totalSize) {
                     throw IOException("La taille du nouveau PKG PS3 ne correspond pas au résultat attendu.")
                 }
                 progress("Vérification terminée", 1L, 1L)
-                return "OK: Nouveau PKG PS3 DEBUG créé : ${items.size} entrées, ${totalSize} octets. Original conservé."
+                return "OK: Nouveau PKG PS3 DEBUG créé et vérifié : ${items.size} entrées, ${totalSize} octets. Original conservé."
+            }
+        }
+    }
+
+    private fun verifyOutput(
+        output: Uri, header: ByteArray, headerDigest: ByteArray, meta: ByteArray,
+        metaDigest: ByteArray, table: ByteArray, qaKey: ByteArray, dataOffset: Long,
+        totalSize: Long
+    ) {
+        val pfd = context.contentResolver.openFileDescriptor(output, "r")
+            ?: throw IOException("Impossible de relire le PKG PS3 reconstruit.")
+        pfd.use { descriptor ->
+            java.io.FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
+                if (channel.size() != totalSize) throw IOException("Taille du PKG reconstruit incorrecte.")
+                if (!readAt(channel, 0L, header.size).contentEquals(header))
+                    throw IOException("En-tête du PKG reconstruit différent de celui attendu.")
+                if (!readAt(channel, 0x80L, headerDigest.size).contentEquals(headerDigest))
+                    throw IOException("Bloc de contrôle de l'en-tête PS3 invalide.")
+                if (!readAt(channel, 0xC0L, meta.size).contentEquals(meta))
+                    throw IOException("Métadonnées du PKG reconstruit différentes de celles attendues.")
+                if (!readAt(channel, 0xC0L + meta.size, metaDigest.size).contentEquals(metaDigest))
+                    throw IOException("Bloc de contrôle des métadonnées PS3 invalide.")
+                val encryptedTableSize = align16(table.size.toLong()).toInt()
+                val decryptedTable = cryptDebug(readAt(channel, dataOffset, encryptedTableSize), qaKey, 0L)
+                if (!decryptedTable.copyOfRange(0, table.size).contentEquals(table))
+                    throw IOException("La table des fichiers du PKG reconstruit ne passe pas la vérification.")
+                val digestOffset = totalSize - 0x20L
+                if (digestOffset < dataOffset) throw IOException("Pied de PKG PS3 invalide.")
+                val packageHash = MessageDigest.getInstance("SHA-1")
+                var position = 0L
+                while (position < digestOffset) {
+                    val count = minOf(512L * 1024L, digestOffset - position).toInt()
+                    packageHash.update(readAt(channel, position, count))
+                    position += count
+                }
+                val footer = readAt(channel, digestOffset, 0x20)
+                if (!packageHash.digest().contentEquals(footer.copyOfRange(0, 20)) ||
+                    footer.copyOfRange(20, 32).any { it.toInt() != 0 }) {
+                    throw IOException("La somme SHA-1 du PKG reconstruit est invalide.")
+                }
             }
         }
     }

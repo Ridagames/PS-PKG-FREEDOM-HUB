@@ -55,11 +55,17 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
         if (!file.isFile) return 0L
         val providerSize = file.length().coerceAtLeast(0L)
         if (providerSize > 0L) return providerSize
-        return runCatching {
-            resolver.openFileDescriptor(file.uri, "r")?.use { pfd ->
-                maxOf(Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L), providerSize)
-            } ?: providerSize
-        }.getOrDefault(providerSize)
+        val pfd = resolver.openFileDescriptor(file.uri, "r") ?: return providerSize
+        return pfd.use {
+            val size = maxOf(Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L), providerSize)
+            if (size == 0L) {
+                val probe = ByteArray(1)
+                if (Os.pread(it.fileDescriptor, probe, 0, 1, 0L) > 0) {
+                    throw IOException("Le fournisseur SAF ne rapporte pas la taille du fichier $file ; inspection refusée.")
+                }
+            }
+            size
+        }
     }
 
     fun stat(path: String): String {

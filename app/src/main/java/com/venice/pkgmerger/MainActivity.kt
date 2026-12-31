@@ -2865,6 +2865,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                                         }
                                     }
                                     if (inputOffset != inputSize) throw IllegalStateException("Fusion incomplète : ${getFileName(uri)}")
+                            }
                         }
                         outChannel.force(true)
                         if (outChannel.size() != done) throw IllegalStateException("Taille finale du fichier incohérente")

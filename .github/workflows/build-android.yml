@@ -51,7 +51,7 @@ jobs:
           set -e
           mkdir -p native
           git clone https://github.com/quer3q/ps5-dump-forge.git native/ps5-dump-forge
-          git -C native/ps5-dump-forge checkout 66e78f697279b619742f3314925b26a74b586480
+          git -C native/ps5-dump-forge checkout 431ebd649ca35a1200d2ed271ebb8d16456d2032
 
           # v0.7.3 gère nativement les reconstructions non destructives :
           # un output distinct est détecté par edit_job::elsewhere(req), sans patch du core.
@@ -62,6 +62,16 @@ jobs:
           expected = "    let in_place = rebuild && !crate::edit_job::elsewhere(req);"
           if source.count(expected) != 1:
               raise SystemExit("Dump Forge v0.7.3 : gestion native de la reconstruction non destructive absente")
+          import subprocess
+          commit = subprocess.check_output(
+              ["git", "-C", "native/ps5-dump-forge", "rev-parse", "HEAD"], text=True
+          ).strip()
+          if commit != "431ebd649ca35a1200d2ed271ebb8d16456d2032":
+              raise SystemExit(f"Révision Dump Forge inattendue : {commit}")
+          writer = Path("native/ps5-dump-forge/vendor/ps5upload-fpkg/src/ps4_pkg_write.rs").read_text()
+          for feature in ["pub chunks: usize,", "pub left_out_trophy: Option<String>,"]:
+              if writer.count(feature) != 1:
+                  raise SystemExit(f"Dump Forge v0.7.3 : fonctionnalité PS4 PlayGo/trophées absente : {feature}")
           PY
 
           # Android passe les fichiers SAF par l'adaptateur Flink local du moteur.

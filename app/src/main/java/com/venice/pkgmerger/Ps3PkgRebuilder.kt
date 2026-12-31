@@ -1,0 +1,375 @@
+package com.venice.pkgmerger
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.documentfile.provider.DocumentFile
+import org.json.JSONArray
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.security.MessageDigest
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.nio.file.Paths
+
+/**
+ * PS3 NPDRM debug/homebrew PKG rebuild. Retail PKGs are refused because changing
+ * their signed item table/content without Sony signing material invalidates them.
+ */
+internal class Ps3PkgRebuilder(private val context: Context) {
+    private data class Header(
+        val revision: Int, val type: Int, val metaOffset: Long, val metaCount: Int,
+        val itemCount: Int, val totalSize: Long, val dataOffset: Long, val dataSize: Long,
+        val qa: ByteArray
+    )
+    private data class Item(
+        val path: String, val flags: Int, val size: Long, val offset: Long = 0L,
+        val added: Uri? = null, val directory: Boolean = false
+    )
+
+    private lateinit var sourceHeader: Header
+
+    fun rebuild(source: Uri, output: Uri, editsJson: String, addedFile: Uri?,
+                progress: (String, Long, Long) -> Unit): String {
+        val pfd = context.contentResolver.openFileDescriptor(source, "r")
+            ?: throw IOException("Impossible d'ouvrir le PKG PS3 source.")
+        pfd.use { descriptor ->
+            FileChannel.open(Paths.get("/proc/self/fd/\${descriptor.fd}"),
+                java.nio.file.StandardOpenOption.READ).use { channel ->
+                val rawHeader = readAt(channel, 0L, 0x80)
+                val h = parseHeader(rawHeader)
+                sourceHeader = h
+                if (h.revision != 0) throw IOException(
+                    "Ce PKG PS3 est un NPDRM retail signé. Sa reconstruction exige une signature Sony valide. " +
+                    "Aucune modification n'a été appliquée au PKG original."
+                )
+                if (h.type != 1 || h.metaOffset != 0xC0L || h.itemCount !in 1..500000 ||
+                    h.dataOffset > channel.size() || h.dataSize > channel.size() - h.dataOffset) {
+                    throw IOException("Structure NPDRM PS3 non prise en charge.")
+                }
+                val metaLength = (h.dataOffset - h.metaOffset).toInt()
+                if (metaLength !in 128..(4 * 1024 * 1024)) throw IOException("Métadonnées PS3 hors limites.")
+                val metaBlob = readAt(channel, h.metaOffset, metaLength)
+                val meta = metaBlob.copyOfRange(0, metaBlob.size - 0x40)
+                val original = readItems(channel, h)
+                val items = applyEdits(original, JSONArray(editsJson), addedFile)
+                if (items.isEmpty()) throw IOException("Le PKG reconstruit ne peut pas être vide.")
+                val (table, dataSize) = makeTable(items)
+                val totalSize = Math.addExact(Math.addExact(h.dataOffset, dataSize), 0x60L)
+                val patchedMeta = patchMeta(meta, h, totalSize, dataSize)
+                val qaHeader = rawHeader.copyOf()
+                putInt(qaHeader, 20, items.size)
+                putLong(qaHeader, 24, totalSize)
+                putLong(qaHeader, 40, dataSize)
+                qaHeader.fill(0, 0x30, 0x80)
+
+                val qa = MessageDigest.getInstance("SHA-1")
+                val qaTotal = items.sumOf { if (it.directory) 0L else it.size }.coerceAtLeast(1L)
+                var qaDone = 0L
+                for (item in items) {
+                    if (item.directory) continue
+                    streamItem(item, channel) { bytes, count ->
+                        qa.update(bytes, 0, count)
+                        qaDone += count
+                        progress("Calcul du contrôle QA PS3", qaDone, qaTotal)
+                    }
+                }
+                qa.update(qaHeader)
+                qa.update(table)
+                val qaKey = qa.digest().copyOfRange(0, 16)
+
+                val finalHeader = rawHeader.copyOf()
+                putInt(finalHeader, 20, items.size)
+                putLong(finalHeader, 24, totalSize)
+                putLong(finalHeader, 40, dataSize)
+                System.arraycopy(qaKey, 0, finalHeader, 0x60, 16)
+                val (headerDigest, metaDigest) = debugDigestBlocks(finalHeader, patchedMeta)
+                val out = context.contentResolver.openOutputStream(output, "wt")
+                    ?: throw IOException("Impossible de créer le nouveau PKG PS3.")
+                out.use { stream ->
+                    val packageHash = MessageDigest.getInstance("SHA-1")
+                    fun emit(bytes: ByteArray) { stream.write(bytes); packageHash.update(bytes) }
+                    emit(finalHeader)
+                    emit(headerDigest)
+                    emit(patchedMeta)
+                    emit(metaDigest)
+                    var streamPosition = 0L
+                    emit(cryptDebug(table, qaKey, streamPosition))
+                    streamPosition += table.size
+                    var written = 0L
+                    val writeTotal = items.sumOf { if (it.directory) 0L else align16(it.size) }.coerceAtLeast(1L)
+                    for (item in items) {
+                        if (item.directory) continue
+                        var pending = ByteArray(0)
+                        streamItem(item, channel) { bytes, count ->
+                            val joined = ByteArray(pending.size + count)
+                            System.arraycopy(pending, 0, joined, 0, pending.size)
+                            System.arraycopy(bytes, 0, joined, pending.size, count)
+                            val complete = joined.size / 16 * 16
+                            if (complete > 0) {
+                                val block = joined.copyOfRange(0, complete)
+                                emit(cryptDebug(block, qaKey, streamPosition))
+                                streamPosition += block.size
+                            }
+                            pending = joined.copyOfRange(complete, joined.size)
+                            written += count
+                            progress("Reconstruction du PKG PS3", written, writeTotal)
+                        }
+                        if (pending.isNotEmpty()) {
+                            val padded = pending.copyOf(align16(pending.size).toInt())
+                            emit(cryptDebug(padded, qaKey, streamPosition))
+                            streamPosition += padded.size
+                        }
+                    }
+                    if (streamPosition != dataSize) throw IOException("Disposition interne PS3 incohérente.")
+                    emit(ByteArray(0x40))
+                    stream.write(packageHash.digest())
+                    stream.write(ByteArray(12))
+                    stream.flush()
+                }
+                val result = DocumentFile.fromSingleUri(context, output)
+                    ?: throw IOException("Le nouveau PKG PS3 est introuvable.")
+                if (!result.isFile || result.length() != totalSize) {
+                    throw IOException("La taille du nouveau PKG PS3 ne correspond pas au résultat attendu.")
+                }
+                progress("Vérification terminée", 1L, 1L)
+                return "OK: Nouveau PKG PS3 DEBUG créé : \${items.size} entrées, \${totalSize} octets. Original conservé."
+            }
+        }
+    }
+
+    private fun parseHeader(raw: ByteArray): Header {
+        if (raw.size != 0x80 || !raw.copyOfRange(0, 4).contentEquals(
+                byteArrayOf(0x7f, 0x50, 0x4b, 0x47))) throw IOException("Signature PS3 PKG invalide.")
+        val b = ByteBuffer.wrap(raw).order(ByteOrder.BIG_ENDIAN)
+        return Header(b.getShort(4).toInt() and 0xffff, b.getShort(6).toInt() and 0xffff,
+            b.getInt(8).toLong() and 0xffffffffL, b.getInt(12), b.getInt(20),
+            b.getLong(24), b.getLong(32), b.getLong(40), raw.copyOfRange(0x60, 0x70))
+    }
+
+    private fun readItems(channel: FileChannel, h: Header): MutableList<Item> {
+        val tableLength = Math.multiplyExact(h.itemCount.toLong(), 0x20L)
+        if (tableLength > 64L * 1024 * 1024) throw IOException("Table PS3 trop volumineuse.")
+        val table = decryptRegion(channel, h, 0L, tableLength.toInt())
+        val b = ByteBuffer.wrap(table).order(ByteOrder.BIG_ENDIAN)
+        val items = mutableListOf<Item>()
+        repeat(h.itemCount) { index ->
+            val at = index * 0x20
+            val nameOffset = b.getInt(at).toLong() and 0xffffffffL
+            val nameLength = b.getInt(at + 4)
+            val fileOffset = b.getLong(at + 8)
+            val fileSize = b.getLong(at + 16)
+            val flags = b.getInt(at + 24)
+            if (nameLength !in 1..4096 || nameOffset < tableLength || nameOffset > h.dataSize ||
+                nameLength.toLong() > h.dataSize - nameOffset || fileOffset < 0L ||
+                fileOffset > h.dataSize || fileSize < 0L || fileSize > h.dataSize - fileOffset) {
+                throw IOException("Entrée PS3 invalide : $index")
+            }
+            val name = decryptRegion(channel, h, nameOffset, nameLength)
+                .toString(Charsets.UTF_8).trimEnd('\u0000').replace('\\', '/').trim('/')
+            validatePath(name)
+            val directory = (flags and 0xff) == 4
+            items.add(Item(name, flags, if (directory) 0L else fileSize, fileOffset, directory = directory))
+        }
+        return items
+    }
+
+    private fun applyEdits(original: List<Item>, edits: JSONArray, addUri: Uri?): List<Item> {
+        val result = original.toMutableList()
+        var payloadUsed = false
+        for (i in 0 until edits.length()) {
+            val edit = edits.optJSONObject(i) ?: throw IOException("Modification PS3 invalide.")
+            val op = edit.optString("op")
+            val path = edit.optString(if (op == "delete") "path" else "to").replace('\\', '/').trim('/')
+            validatePath(path)
+            when (op) {
+                "delete" -> {
+                    val before = result.size
+                    result.removeAll { it.path == path || it.path.startsWith("$path/") }
+                    if (before == result.size) throw IOException("Chemin PS3 introuvable : $path")
+                }
+                "mkdir" -> {
+                    if (result.any { it.path == path }) throw IOException("Ce chemin existe déjà : $path")
+                    result.add(Item(path, 0x80000004.toInt(), 0L, directory = true))
+                }
+                "add", "replace" -> {
+                    if (addUri == null || payloadUsed) throw IOException("Fichier à ajouter/remplacer manquant.")
+                    val size = uriSize(addUri)
+                    if (size < 0L) throw IOException("Taille du fichier ajouté inconnue.")
+                    val index = result.indexOfFirst { it.path == path }
+                    if (op == "replace" && (index < 0 || result[index].directory)) throw IOException("Fichier à remplacer introuvable : $path")
+                    if (op == "add" && index >= 0) throw IOException("Un élément existe déjà : $path")
+                    val flags = if (index >= 0) result[index].flags else 0x80000003.toInt()
+                    val replacement = Item(path, flags, size, added = addUri)
+                    if (index >= 0) result[index] = replacement else result.add(replacement)
+                    payloadUsed = true
+                }
+                else -> throw IOException("Opération PS3 inconnue : $op")
+            }
+        }
+        return result
+    }
+
+    private fun makeTable(items: List<Item>): Pair<ByteArray, Long> {
+        var position = items.size.toLong() * 0x20L
+        val names = items.map { item ->
+            val bytes = item.path.toByteArray(Charsets.UTF_8)
+            if (bytes.size !in 1..4096) throw IOException("Nom PS3 trop long.")
+            position += align16(bytes.size.toLong())
+            bytes
+        }
+        val nameOffsets = LongArray(items.size)
+        position = items.size.toLong() * 0x20L
+        names.forEachIndexed { index, bytes ->
+            nameOffsets[index] = position
+            position += align16(bytes.size.toLong())
+        }
+        val fileOffsets = LongArray(items.size)
+        items.forEachIndexed { index, item ->
+            fileOffsets[index] = position
+            if (!item.directory) position = Math.addExact(position, align16(item.size))
+        }
+        if (position > Int.MAX_VALUE) throw IOException("Index PS3 trop volumineux.")
+        val records = ByteBuffer.allocate(items.size * 0x20).order(ByteOrder.BIG_ENDIAN)
+        items.forEachIndexed { index, item ->
+            records.putInt(nameOffsets[index].toInt())
+            records.putInt(names[index].size)
+            records.putLong(fileOffsets[index])
+            records.putLong(if (item.directory) 0L else item.size)
+            records.putInt(item.flags)
+            records.putInt(0)
+        }
+        val table = ByteArrayOutputStream()
+        table.write(records.array())
+        names.forEach { bytes ->
+            table.write(bytes)
+            repeat((align16(bytes.size.toLong()) - bytes.size).toInt()) { table.write(0) }
+        }
+        return table.toByteArray() to position
+    }
+
+    private fun patchMeta(meta: ByteArray, h: Header, total: Long, data: Long): ByteArray {
+        val copy = meta.copyOf()
+        var pos = 0
+        repeat(h.metaCount.coerceIn(0, 1024)) {
+            if (pos + 8 > copy.size) throw IOException("Métadonnées PS3 tronquées.")
+            val b = ByteBuffer.wrap(copy).order(ByteOrder.BIG_ENDIAN)
+            val id = b.getInt(pos)
+            val size = b.getInt(pos + 4)
+            if (size < 0 || pos.toLong() + 8L + size > copy.size) throw IOException("Métadonnée PS3 invalide.")
+            if (id == 4 && size == 8) {
+                val old = b.getLong(pos + 8)
+                if (old == h.totalSize) b.putLong(pos + 8, total)
+                else if (old == h.dataSize) b.putLong(pos + 8, data)
+            }
+            pos += 8 + size
+        }
+        return copy
+    }
+
+    private fun debugDigestBlocks(header: ByteArray, meta: ByteArray): Pair<ByteArray, ByteArray> {
+        val headerHash = MessageDigest.getInstance("SHA-1").digest(header).copyOfRange(3, 19)
+        val metaHash = MessageDigest.getInstance("SHA-1").digest(meta).copyOfRange(3, 19)
+        val a = debugKeystream(metaHash, 0L, 0x30)
+        val b = debugKeystream(headerHash, 0L, 0x30)
+        val headerPad = ByteArray(0x30) { (a[it].toInt() xor b[it].toInt()).toByte() }
+        return (headerHash + headerPad) to (metaHash + a)
+    }
+
+    private fun streamItem(item: Item, channel: FileChannel, consume: (ByteArray, Int) -> Unit) {
+        if (item.added != null) {
+            context.contentResolver.openInputStream(item.added)?.use { input ->
+                val buffer = ByteArray(512 * 1024)
+                var left = item.size
+                while (left > 0L) {
+                    val count = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
+                    if (count < 0) throw IOException("Le fichier ajouté a été tronqué.")
+                    if (count == 0) continue
+                    consume(buffer, count)
+                    left -= count
+                }
+                if (input.read() != -1) throw IOException("Le fichier ajouté a changé de taille.")
+            } ?: throw IOException("Fichier ajouté illisible.")
+        } else {
+            var offset = 0L
+            while (offset < item.size) {
+                val count = minOf(512L * 1024L, item.size - offset).toInt()
+                val plain = decryptRegion(channel, sourceHeader, item.offset + offset, count)
+                consume(plain, plain.size)
+                offset += plain.size
+            }
+        }
+    }
+
+    private fun decryptRegion(channel: FileChannel, h: Header, position: Long, size: Int): ByteArray {
+        if (size == 0) return ByteArray(0)
+        val aligned = position and -16L
+        val prefix = (position - aligned).toInt()
+        val length = ((prefix.toLong() + size + 15L) and -16L).toInt()
+        val encrypted = readAt(channel, h.dataOffset + aligned, length)
+        return cryptDebug(encrypted, h.qa, aligned).copyOfRange(prefix, prefix + size)
+    }
+
+    private fun cryptDebug(input: ByteArray, key: ByteArray, position: Long): ByteArray {
+        if (position % 16L != 0L || input.size % 16 != 0) throw IOException("Alignement PS3 invalide.")
+        val mask = debugKeystream(key, position / 16L, input.size)
+        return ByteArray(input.size) { (input[it].toInt() xor mask[it].toInt()).toByte() }
+    }
+
+    private fun debugKeystream(key: ByteArray, firstBlock: Long, size: Int): ByteArray {
+        val output = ByteArray(size)
+        val sha = MessageDigest.getInstance("SHA-1")
+        var block = 0
+        while (block * 16 < size) {
+            val seed = ByteArray(64)
+            System.arraycopy(key, 0, seed, 0, 8)
+            System.arraycopy(key, 0, seed, 8, 8)
+            System.arraycopy(key, 8, seed, 16, 8)
+            System.arraycopy(key, 8, seed, 24, 8)
+            ByteBuffer.wrap(seed).order(ByteOrder.BIG_ENDIAN).putLong(56, firstBlock + block)
+            val digest = sha.digest(seed)
+            System.arraycopy(digest, 0, output, block * 16, minOf(16, size - block * 16))
+            block++
+        }
+        return output
+    }
+
+    private fun readAt(channel: FileChannel, offset: Long, size: Int): ByteArray {
+        if (offset < 0L || size < 0 || offset > channel.size() || size.toLong() > channel.size() - offset) {
+            throw IOException("Lecture PS3 hors limites.")
+        }
+        val bytes = ByteArray(size)
+        val buffer = ByteBuffer.wrap(bytes)
+        var at = offset
+        while (buffer.hasRemaining()) {
+            val count = channel.read(buffer, at)
+            if (count <= 0) throw IOException("Lecture PS3 incomplète.")
+            at += count
+        }
+        return bytes
+    }
+
+    private fun uriSize(uri: Uri): Long {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { if (it.statSize >= 0L) return it.statSize }
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+            if (it.moveToFirst() && !it.isNull(0)) return it.getLong(0)
+        }
+        return -1L
+    }
+
+    private fun validatePath(path: String) {
+        if (path.isBlank() || path.length > 4096 || path.startsWith("/") ||
+            path.split('/').any { it.isBlank() || it == "." || it == ".." || it.contains('\u0000') }) {
+            throw IOException("Chemin PS3 invalide : $path")
+        }
+    }
+
+    private fun align16(value: Long): Long = Math.addExact(value, 15L) / 16L * 16L
+    private fun putInt(bytes: ByteArray, offset: Int, value: Int) {
+        ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN).putInt(offset, value)
+    }
+    private fun putLong(bytes: ByteArray, offset: Int, value: Long) {
+        ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN).putLong(offset, value)
+    }
+}

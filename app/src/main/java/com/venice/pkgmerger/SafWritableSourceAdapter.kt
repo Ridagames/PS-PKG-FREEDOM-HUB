@@ -176,6 +176,8 @@ internal class SafWritableSourceAdapter(
                             done = Math.addExact(done, read.toLong())
                         }
                     }
+                    if (backup.length() != length) throw IOException("Sauvegarde temporaire de la plage incomplète")
+                    if (backup.length() != totalLength) throw IOException("Sauvegarde temporaire des segments incomplète")
                     val originalHash = originalDigest.digest()
                     try {
                         val replacementDigest = java.security.MessageDigest.getInstance("SHA-256")
@@ -202,6 +204,7 @@ internal class SafWritableSourceAdapter(
                             onProgress(written, length * 2L, "Complément des clusters en flux")
                         }
                         Os.fsync(fd)
+                        if (Os.fstat(fd).st_size != size) throw IOException("La taille de la source a changé pendant l'écriture")
                         val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
                         var verified = 0L
                         val verifyBuffer = ByteArray(256 * 1024)
@@ -229,6 +232,7 @@ internal class SafWritableSourceAdapter(
                                 }
                             }
                             Os.fsync(fd)
+                            if (Os.fstat(fd).st_size != size) throw IOException("La taille de la source n'a pas été restaurée")
                             val restoredDigest = java.security.MessageDigest.getInstance("SHA-256")
                             var checked = 0L
                             val buffer = ByteArray(256 * 1024)
@@ -334,6 +338,7 @@ internal class SafWritableSourceAdapter(
                             if (input.length() != totalLength) throw IOException("Le fichier temporaire a changé pendant l'écriture")
                         }
                         Os.fsync(fd)
+                        if (Os.fstat(fd).st_size != sourceLength) throw IOException("La taille de la source a changé pendant le remplacement")
                         val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
                         var verified = 0L
                         val buffer = ByteArray(256 * 1024)
@@ -367,6 +372,7 @@ internal class SafWritableSourceAdapter(
                                 }
                             }
                             Os.fsync(fd)
+                            if (Os.fstat(fd).st_size != sourceLength) throw IOException("La taille de la source n'a pas été restaurée")
                             val restoredDigest = java.security.MessageDigest.getInstance("SHA-256")
                             val buffer = ByteArray(256 * 1024)
                             for (segment in ordered) {

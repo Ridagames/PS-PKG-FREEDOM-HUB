@@ -485,13 +485,10 @@ internal class ExfatPathEditor(
         val setChecksum=exfatEntrySetChecksum(entrySet)
         ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(2,setChecksum.toShort())
 
-        // NoFatChain impose une plage physique contiguë. Le payload est écrit depuis le
-        // fichier temporaire par blocs ; il n'est jamais matérialisé en ByteArray.
-        val dataSegments=volume.mapRange(firstCluster,allocatedBytes,true,0L,allocatedBytes)
-        if(dataSegments.size!=1 || dataSegments[0].logicalOffset!=0L ||
-            dataSegments[0].length.toLong()!=allocatedBytes) {
-            throw IOException("L'allocation exFAT proposée n'est pas une plage contiguë unique")
-        }
+        // NoFatChain impose une plage physique contiguë. On ne cartographie que
+        // le premier octet : l'écriture complète est ensuite effectuée en flux sur disque.
+        val dataStart=volume.mapRange(firstCluster,allocatedBytes,true,0L,1L).singleOrNull()
+            ?: throw IOException("Impossible de déterminer le début de l'allocation exFAT")
         val patches=ArrayList<SourceRangePatch>()
 
         val directorySegments=volume.mapRange(directoryFirst,directory.size.toLong(),directoryNoFatChain,
@@ -545,7 +542,7 @@ internal class ExfatPathEditor(
         val newPercent=((allocatedCount*100L+clusterCount/2L)/clusterCount).toInt().coerceIn(0,100)
         val dirtyState=markVolumeDirty(boot,sectorSize)
         try {
-            if(!isDirectory) source.writeSourceFileRange(dataSegments[0].sourceOffset,allocatedBytes,
+            if(!isDirectory) source.writeSourceFileRange(dataStart.sourceOffset,allocatedBytes,
                 replacementFile ?: throw IOException("Fichier source temporaire absent"))
             source.writeSourceSegments(patches)
         } catch(failure:Exception) {

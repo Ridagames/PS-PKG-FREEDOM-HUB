@@ -34,7 +34,8 @@ class EditorFormatSupportTest {
         val ffpkg = EditorFormatSupport.forExtension("ffpkg").associateBy { it.operation }
         assertTrue(ffpkg.getValue(EditorFormatSupport.Operation.INSPECT).enabled)
         assertTrue(ffpkg.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
-        assertFalse(ffpkg.getValue(EditorFormatSupport.Operation.ADD).enabled)
+        assertTrue(ffpkg.getValue(EditorFormatSupport.Operation.ADD).enabled)
+        assertTrue(ffpkg.getValue(EditorFormatSupport.Operation.ADD).limit.contains("allocateur par groupes de cylindres"))
         assertTrue(ffpkg.getValue(EditorFormatSupport.Operation.DELETE).enabled)
     }
 
@@ -60,7 +61,8 @@ class EditorFormatSupportTest {
         assertTrue(ufs2.getValue(EditorFormatSupport.Operation.INSPECT).enabled)
         assertTrue(ufs2.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
         assertTrue(ufs2.getValue(EditorFormatSupport.Operation.DELETE).enabled)
-        assertFalse(ufs2.getValue(EditorFormatSupport.Operation.ADD).enabled)
+        assertTrue(ufs2.getValue(EditorFormatSupport.Operation.ADD).enabled)
+        assertTrue(ufs2.getValue(EditorFormatSupport.Operation.ADD).limit.contains("allocateur par groupes de cylindres"))
 
         val pfs = EditorFormatSupport.forExtension("ffpfs").associateBy { it.operation }
         assertTrue(pfs.getValue(EditorFormatSupport.Operation.INSPECT).enabled)

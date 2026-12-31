@@ -128,6 +128,9 @@ open class PkgInspectorHost : ConverterActivity() {
     private val directDumpFilePick=7417
     private val fakePkgOutputTreePick=7419
     private val pfsRebuildOutputTreePick=7421
+    private val ps3PkgOutputTreePick=7422
+    private var pendingPs3PkgEdits:String?=null
+    private var pendingPs3PkgAdd:Uri?=null
     private val pendingPfsRebuildAdds=mutableListOf<Pair<String,Uri>>()
     private var pendingPfsRebuildSource:Uri?=null
     private var pfsRebuildNoticeShown=false
@@ -1638,6 +1641,21 @@ open class PkgInspectorHost : ConverterActivity() {
     @Deprecated("Compatibilité avec la structure actuelle du projet")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==ps3PkgOutputTreePick) {
+            val edits=pendingPs3PkgEdits
+            val addUri=pendingPs3PkgAdd
+            pendingPs3PkgEdits=null
+            pendingPs3PkgAdd=null
+            if(resultCode!=RESULT_OK || edits==null) return
+            val treeUri=data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                rebuildPs3PkgToTree(treeUri,edits,addUri)
+            } catch(error:Exception) {
+                showStyledText("RECONSTRUCTION PKG PS3",error.message ?: "Dossier de sortie inaccessible.",false)
+            }
+            return
+        }
         if(requestCode==fakePkgOutputTreePick) {
             val edits=pendingFakePkgEditsJson
             val outputName=pendingFakePkgOutputName
@@ -1687,7 +1705,14 @@ open class PkgInspectorHost : ConverterActivity() {
                 return
             }
             val source=selectedUri ?: return
-            if(mode=="pkg_rebuild_add") {
+            if(mode=="ps3_pkg_rebuild_add" || mode=="ps3_pkg_rebuild_replace") {
+                val operation=if(mode=="ps3_pkg_rebuild_add") "add" else "replace"
+                val edits=org.json.JSONArray().put(org.json.JSONObject().put("op",operation).put("to",path)).toString()
+                val title=if(operation=="add") "AJOUTER DANS UN NOUVEAU PKG PS3" else "REMPLACER DANS UN NOUVEAU PKG PS3"
+                showStyledChoices(title+"\nLe PKG original restera intact. Un nouveau fichier sera créé.",listOf("ANNULER","RECONSTRUIRE LE PKG")) { selected ->
+                    if(selected==1) beginPs3PkgRebuild(edits,source,replacement)
+                }
+            } else if(mode=="pkg_rebuild_add") {
                 val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload.bin"
                 val edits=org.json.JSONArray().put(org.json.JSONObject()
                     .put("op","add").put("from",addPath).put("to",path)).toString()
@@ -2812,6 +2837,15 @@ open class PkgInspectorHost : ConverterActivity() {
         return verified
     }
 
+    private fun isSelectedPs3DebugPackage(source:Uri):Boolean {
+        if(inspection?.platform!="PS3") return false
+        return runCatching {
+            val header=DumpForgeInspector.readSourceRange(this,source,"pkg",0L,8) ?: return@runCatching false
+            if(header.size<8 || header.copyOfRange(0,4).toString(Charsets.ISO_8859_1)!="\u007fPKG") return@runCatching false
+            ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN).getShort(4).toInt()==0
+        }.getOrDefault(false)
+    }
+
     private fun isEncryptedPkgTree():Boolean {
         val ext=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
         if(ext!="pkg" || inspection?.platform=="PS3") return false
@@ -2828,11 +2862,11 @@ open class PkgInspectorHost : ConverterActivity() {
             return
         }
         val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-        val writable=inspection?.platform!="PS3" && !isEncryptedPkgTree()
         val verifiedFakePkg=extension=="pkg" && selectedUri?.let { isSelectedFakePackage(it,"pkg") } == true
-        val canReplace=writable && (verifiedFakePkg || extension in setOf("exfat","ffpkg","ffpfs"))
-        val canDelete=writable && (verifiedFakePkg || extension in setOf("exfat","ffpkg","ffpfs"))
-        // PS3 et les PKG retail/chiffrés restent en lecture seule : aperçu et extraction seulement.
+        val ps3Rebuildable=extension=="pkg" && selectedUri?.let { isSelectedPs3DebugPackage(it) } == true
+        val writable=(inspection?.platform!="PS3" && !isEncryptedPkgTree()) || ps3Rebuildable
+        val canReplace=writable && (verifiedFakePkg || ps3Rebuildable || extension in setOf("exfat","ffpkg","ffpfs"))
+        val canDelete=writable && (verifiedFakePkg || ps3Rebuildable || extension in setOf("exfat","ffpkg","ffpfs"))
         val actions=mutableListOf("👁  APERÇU","📤  EXTRAIRE")
         if(canReplace) actions.add("♻  REMPLACER")
         if(canDelete) actions.add("🗑  SUPPRIMER")
@@ -2849,8 +2883,16 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun replaceSelectedTreeFile(entry:TreeEntry) {
         val source=selectedUri ?: return
         val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-        if(inspection?.platform=="PS3" || isEncryptedPkgTree()) {
-            showStyledText("REMPLACEMENT NON DISPONIBLE","Ce package est en lecture seule. Tu peux consulter et extraire ses fichiers, mais pas les remplacer.",false)
+        if(inspection?.platform=="PS3") {
+            if(!isSelectedPs3DebugPackage(source)) {
+                showStyledText("REMPLACEMENT PS3","Ce PKG PS3 retail est signé. Sa reconstruction sans signature valide risquerait de créer un package inutilisable.",false)
+                return
+            }
+            pickDirectReplacement("ps3_pkg_rebuild_replace",entry.rawPath)
+            return
+        }
+        if(isEncryptedPkgTree()) {
+            showStyledText("REMPLACEMENT NON DISPONIBLE","Ce package est chiffré et ne peut pas être reconstruit avec ce moteur.",false)
             return
         }
         val mode=when(extension) {
@@ -2907,12 +2949,19 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun deleteSelectedTreeFile(entry:TreeEntry) {
-        if(isEncryptedPkgTree()) {
-            showStyledText("SUPPRESSION INTERNE PS4 / PS5","Le système de fichiers interne du PKG est chiffré et signé. La suppression interne nécessite une réécriture complète du conteneur ; aucune entrée externe de même taille ne sera supprimée à sa place.",false)
+        if(inspection?.platform=="PS3") {
+            val source=selectedUri ?: return
+            if(!isSelectedPs3DebugPackage(source)) {
+                showStyledText("SUPPRESSION PS3","Ce PKG PS3 retail est signé. Une reconstruction sans signature valide pourrait le rendre inutilisable.",false)
+                return
+            }
+            showStyledChoices("SUPPRIMER « "+entry.path+" » DANS UN NOUVEAU PKG PS3 ?",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { choice ->
+                if(choice==1) beginPs3PkgRebuild(org.json.JSONArray().put(org.json.JSONObject().put("op","delete").put("path",entry.rawPath)).toString(),source)
+            }
             return
         }
-        if(inspection?.platform=="PS3") {
-            showStyledText("SUPPRESSION PS3","La suppression interne PS3 n'est pas encore prise en charge. Aucun octet du package n'a été modifié.",false)
+        if(isEncryptedPkgTree()) {
+            showStyledText("SUPPRESSION INTERNE PS4 / PS5","Le système de fichiers interne du PKG est chiffré et signé. La suppression nécessite une reconstruction complète du conteneur.",false)
             return
         }
         val source=selectedUri ?: return
@@ -2960,6 +3009,52 @@ open class PkgInspectorHost : ConverterActivity() {
                     else -> throw IOException("Format non pris en charge")
                     }
                 }
+            }
+        }
+    }
+
+    private fun createPs3PkgDirectory(targetDirectory:String) {
+        val folder=targetDirectory.replace(92.toChar(),'/').trim('/')
+        val initial=if(folder.isBlank()) "" else "$folder/"
+        promptDirectPath("CHEMIN DU NOUVEAU DOSSIER PS3",initial) { path ->
+            val normalized=path.replace(92.toChar(),'/').trim('/')
+            if(normalized.isBlank() || normalized==folder) {
+                showStyledText("CRÉER UN DOSSIER PS3","Indique le nom du dossier.",false)
+            } else {
+                val source=selectedUri ?: return@promptDirectPath
+                showStyledChoices("CRÉER « $normalized » DANS UN NOUVEAU PKG PS3 ?",listOf("ANNULER","RECONSTRUIRE")) { choice ->
+                    if(choice==1) beginPs3PkgRebuild(org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("to",normalized)).toString(),source)
+                }
+            }
+        }
+    }
+
+    private fun beginPs3PkgRebuild(editsJson:String,source:Uri,addUri:Uri?=null) {
+        if(!isSelectedPs3DebugPackage(source)) throw IOException("Seuls les PKG PS3 DEBUG/homebrew peuvent être reconstruits sans signature retail.")
+        pendingPs3PkgEdits=editsJson
+        pendingPs3PkgAdd=addUri
+        val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent,ps3PkgOutputTreePick)
+    }
+
+    private fun rebuildPs3PkgToTree(treeUri:Uri,editsJson:String,addUri:Uri?) {
+        val source=selectedUri ?: throw IOException("PKG PS3 source manquant.")
+        if(!isSelectedPs3DebugPackage(source)) throw IOException("Le PKG source n'est plus un package DEBUG PS3.")
+        val root=DocumentFile.fromTreeUri(this,treeUri) ?: throw IOException("Dossier de sortie inaccessible.")
+        val sourceName=DocumentFile.fromSingleUri(this,source)?.name ?: "package.pkg"
+        val stem=sourceName.substringBeforeLast('.',sourceName).replace(Regex("[^A-Za-z0-9._-]"),"_").take(80).ifBlank { "package" }
+        var name=stem+"_edited.pkg"
+        var suffix=2
+        while(root.findFile(name)!=null) { name=stem+"_edited_"+suffix+".pkg"; suffix++ }
+        val output=root.createFile("application/octet-stream",name) ?: throw IOException("Impossible de créer le nouveau PKG PS3.")
+        runDirectEditorTask("RECONSTRUCTION PKG PS3",onFailure={ output.delete() }) { report ->
+            try {
+                Ps3PkgRebuilder(this).rebuild(source,output.uri,editsJson,addUri) { stage,done,total -> report(done,total,stage) }
+            } catch(error:Exception) {
+                runCatching { output.delete() }
+                throw error
             }
         }
     }
@@ -3123,6 +3218,17 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun showAddOptions(targetDirectory:String = "") {
         val source=selectedUri
         val selectedExt=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+        if(inspection?.platform=="PS3") {
+            if(source==null || !isSelectedPs3DebugPackage(source)) {
+                showStyledText("AJOUT PS3","L'ajout est disponible uniquement pour les PKG PS3 DEBUG/homebrew reconstruisibles. Les PKG retail signés restent protégés.",false)
+                return
+            }
+            showStyledChoices("AJOUTER DANS "+(targetDirectory.ifBlank { "LA RACINE" })+" — NOUVEAU PKG PS3",
+                listOf("AJOUTER UN FICHIER","CRÉER UN DOSSIER")) { choice ->
+                if(choice==0) showAddFile(targetDirectory) else createPs3PkgDirectory(targetDirectory)
+            }
+            return
+        }
         val isFakePkg=selectedExt=="pkg" && source!=null && isSelectedFakePackage(source,"pkg")
         if(selectedExt=="pkg" && !isFakePkg) {
             showStyledText(
@@ -3258,7 +3364,13 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun showAddFile(targetDirectory:String = "") {
         if(inspection?.platform=="PS3") {
-            showStyledText("AJOUT PS3","Le PKG PS3 est actuellement pris en charge en lecture, aperçu et extraction uniquement.",false)
+            val source=selectedUri ?: return
+            if(!isSelectedPs3DebugPackage(source)) {
+                showStyledText("AJOUT PS3","Ce PKG PS3 retail signé ne peut pas être reconstruit sans signature valide.",false)
+                return
+            }
+            val folder=targetDirectory.replace(92.toChar(),'/').trim('/')
+            pickDirectReplacement("ps3_pkg_rebuild_add",if(folder.isBlank()) "" else "$folder/")
             return
         }
         if(isEncryptedPkgTree()) {

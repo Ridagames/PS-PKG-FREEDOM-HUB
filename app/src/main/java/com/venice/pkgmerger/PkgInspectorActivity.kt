@@ -767,8 +767,8 @@ open class PkgInspectorHost : ConverterActivity() {
             selectedExfatPartitionLength=partition.second
         }
         val isPkgContainer = ext=="pkg"
-        // SAF rebuild upstream currently renames the rebuilt image over req.source.
-        // Never expose Fake PKG write actions until the engine supports a distinct output path.
+        // Fake PKG writes are exposed only after classification; reconstruction writes a
+        // separate output package and leaves the selected original untouched.
         val fakePkgWritable = isPkgContainer && isSelectedFakePackage(source,"pkg")
         val ps3DebugWritable = inspection?.platform=="PS3" && isSelectedPs3DebugPackage(source)
         val capabilities=if(inspection?.platform=="PS3") listOf(

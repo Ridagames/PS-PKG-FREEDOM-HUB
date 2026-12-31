@@ -30,7 +30,7 @@ class ConverterForegroundService : Service() {
             ACTION_START -> {
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: "PS PKG Freedom Hub — Opération"
                 startAsForeground(title, intent.getStringExtra(EXTRA_STAGE) ?: "Préparation…", 0, "")
-                acquireOperationWakeLock()
+                runCatching { acquireOperationWakeLock() }
             }
             ACTION_UPDATE -> updateNotification(
                 intent.getStringExtra(EXTRA_TITLE) ?: "PS PKG Freedom Hub — Opération",

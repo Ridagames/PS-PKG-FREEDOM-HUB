@@ -135,7 +135,12 @@ internal class SafWritableSourceAdapter(
                         }
                     }
                 } catch (restoreFailure: Exception) {
-                    throw IOException("Échec d'écriture et restauration impossible : source à vérifier immédiatement", restoreFailure)
+                    val recovery = runCatching { persistOriginalSegments(ordered, originals) }.getOrNull()
+                    val recoveryPath = recovery?.absolutePath ?: "sauvegarde de récupération impossible"
+                    throw IOException(
+                        "Échec d'écriture et restauration impossible : source à vérifier immédiatement. Sauvegarde des octets originaux : $recoveryPath",
+                        restoreFailure
+                    )
                 }
                 throw IOException("Transaction annulée ; les octets d'origine ont été restaurés et vérifiés", failure)
             }
@@ -153,6 +158,7 @@ internal class SafWritableSourceAdapter(
             throw IOException("Plage de fichier à écrire invalide")
         }
         val backup = java.io.File.createTempFile("source-range-rollback-", ".bin", app.cacheDir)
+        var preserveBackup = false
         try {
             val descriptor = resolver.openFileDescriptor(source.uri, "rw")
                 ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en écriture")
@@ -246,14 +252,19 @@ internal class SafWritableSourceAdapter(
                                 throw IOException("La restauration de la plage source n'a pas été vérifiée")
                             }
                         } catch (rollback: Exception) {
-                            throw IOException("Échec d'écriture et restauration impossible : source à vérifier immédiatement", rollback)
+                            val recovery = retainRecoveryBackup(backup, "range")
+                            preserveBackup = true
+                            throw IOException(
+                                "Échec d'écriture et restauration impossible : source à vérifier immédiatement. Sauvegarde originale conservée : ${recovery.absolutePath}",
+                                rollback
+                            )
                         }
                         throw IOException("Écriture annulée ; la plage d'origine a été restaurée et vérifiée", failure)
                     }
                 }
             }
         } finally {
-            backup.delete()
+            if (!preserveBackup) backup.delete()
         }
     }
 
@@ -289,6 +300,7 @@ internal class SafWritableSourceAdapter(
         }
 
         val backup = java.io.File.createTempFile("source-segments-rollback-", ".bin", app.cacheDir)
+        var preserveBackup = false
         try {
             val descriptor = resolver.openFileDescriptor(source.uri, "rw")
                 ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en écriture")
@@ -389,14 +401,56 @@ internal class SafWritableSourceAdapter(
                                 throw IOException("La restauration des segments exFAT n'a pas été vérifiée")
                             }
                         } catch (rollback: Exception) {
-                            throw IOException("Échec du remplacement et restauration impossible : source à vérifier immédiatement", rollback)
+                            val recovery = retainRecoveryBackup(backup, "segments")
+                            preserveBackup = true
+                            throw IOException(
+                                "Échec du remplacement et restauration impossible : source à vérifier immédiatement. Sauvegarde originale conservée : ${recovery.absolutePath}",
+                                rollback
+                            )
                         }
                         throw IOException("Remplacement annulé ; les données originales ont été restaurées et vérifiées", failure)
                     }
                 }
             }
         } finally {
-            backup.delete()
+            if (!preserveBackup) backup.delete()
+        }
+    }
+
+    private fun retainRecoveryBackup(backup: java.io.File, kind: String): java.io.File {
+        val retained = java.io.File(
+            app.filesDir,
+            "pspkg-$kind-recovery-${System.currentTimeMillis()}-${backup.name}"
+        )
+        return if (backup.renameTo(retained)) retained else backup
+    }
+
+    private fun persistOriginalSegments(
+        patches: List<SourceRangePatch>,
+        originals: List<ByteArray>
+    ): java.io.File {
+        if (patches.size != originals.size) throw IOException("Métadonnées de sauvegarde incohérentes")
+        val recovery = java.io.File.createTempFile("pspkg-metadata-recovery-", ".bin", app.filesDir)
+        try {
+            val raw = java.io.FileOutputStream(recovery)
+            try {
+                val output = java.io.DataOutputStream(java.io.BufferedOutputStream(raw))
+                for (index in patches.indices) {
+                    val original = originals[index]
+                    output.writeLong(patches[index].offset)
+                    output.writeInt(original.size)
+                    output.write(original)
+                }
+                output.flush()
+                raw.fd.sync()
+                output.close()
+            } finally {
+                runCatching { raw.close() }
+            }
+            return recovery
+        } catch (failure: Exception) {
+            recovery.delete()
+            throw failure
         }
     }
 

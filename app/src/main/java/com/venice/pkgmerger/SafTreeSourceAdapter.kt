@@ -60,7 +60,7 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
             val size = maxOf(Os.fstat(it.fileDescriptor).st_size.coerceAtLeast(0L), providerSize)
             if (size == 0L) {
                 val probe = ByteArray(1)
-                if (Os.pread(it.fileDescriptor, probe, 0, 1, 0L) > 0) {
+                if (preadWithRetry(it.fileDescriptor, probe, 0, 1, 0L) > 0) {
                     throw IOException("Le fournisseur SAF ne rapporte pas la taille du fichier $file ; inspection refusée.")
                 }
             }

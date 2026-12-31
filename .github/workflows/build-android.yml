@@ -1341,6 +1341,7 @@ jobs:
               "unavailable: Vec<(u64, u64)>,",
               "new_inodes: BTreeSet<u32>,",
               "mark(&mut c.new_inodes, ino, budget)?;",
+              "let new_inodes = c.new_inodes;",
               "Op::Mkdir { path } => self.add_node(",
               "if new_inodes.contains(&ino) {",
               "out.push(live(at, Data::Bytes(full.to_vec())));",

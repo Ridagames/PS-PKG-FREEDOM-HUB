@@ -1656,7 +1656,16 @@ open class PkgInspectorHost : ConverterActivity() {
             val pickedName=try { contentResolver.query(replacement,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) else null } } catch (_:Exception) { null }
                 ?: replacement.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() }
                 ?: "nouveau_fichier.bin"
-            val path=if(rawPath.isBlank() || rawPath.endsWith("/")) listOf(rawPath.trim('/'),pickedName).filter { it.isNotBlank() }.joinToString("/") else rawPath
+            val safePickedName=pickedName.replace('/','_').replace('\\','_').replace(':','_').trim()
+            if(safePickedName.isBlank() || safePickedName=="." || safePickedName=="..") {
+                showStyledText("AJOUT REFUSÉ","Le nom du fichier sélectionné n'est pas valide.",false)
+                return
+            }
+            val path=if(rawPath.isBlank() || rawPath.endsWith("/")) listOf(rawPath.trim('/'),safePickedName).filter { it.isNotBlank() }.joinToString("/") else rawPath
+            if(path.split('/').any { it.isBlank() || it=="." || it==".." }) {
+                showStyledText("AJOUT REFUSÉ","Le chemin interne contient un segment invalide.",false)
+                return
+            }
             val source=selectedUri ?: return
             if(mode=="pkg_rebuild_add") {
                 val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload.bin"

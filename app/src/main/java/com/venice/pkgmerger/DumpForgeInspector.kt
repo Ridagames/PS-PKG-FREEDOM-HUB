@@ -152,7 +152,9 @@ internal object DumpForgeInspector {
         val relative = "__source__"
         val remotePath = "flink://$SAF_KEY/$relative"
         val adapter = try { SafTreeSourceAdapter(context, treeUri, relative) } catch (_: Exception) { return null }
-        return try { parse(NativeEngine.inspectRemote(remotePath, adapter)) } catch (_: Throwable) { null }
+        return try { parse(NativeEngine.inspectRemote(remotePath, adapter)) }
+        catch (_: Throwable) { null }
+        finally { adapter.close() }
     }
 
     private fun parsePs3(result: String): DumpForgeInfo? {

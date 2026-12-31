@@ -1599,7 +1599,9 @@ open class PkgInspectorHost : ConverterActivity() {
                 stopInspectorBusAnimation()
                 coverGlowAnimator?.cancel()
                 coverGlowAnimator = null
-                currentTheme = selected
+                // Ne pas pré-écrire currentTheme ici : showPkgInspectorScreen()
+                // doit comparer l'ancien thème au thème sauvegardé pour invalider
+                // canReuse et reconstruire la vidéo, la musique et le fond de l'univers.
                 inspectorScreenVisible = false
                 showPkgInspectorScreen()
                 inspectorReturnToConverter = returnToConverter

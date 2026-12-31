@@ -260,7 +260,7 @@ open class PkgInspectorHost : ConverterActivity() {
         val selectRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val sourceButtons=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_VERTICAL }
         sourceButtons.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(-1,0,1f).apply { bottomMargin=dp(4) })
-        sourceButtons.addView(hubButton("🗂  SÉLECTIONNER UN DUMP","secondary",true) { chooseDumpFolder() },LinearLayout.LayoutParams(-1,0,1f))
+        sourceButtons.addView(hubButton("🗂  "+menuText("SÉLECTIONNER UN DUMP","SELECT A DUMP","SELECCIONAR UN DUMP","SELECIONAR UM DUMP","DUMP AUSWÄHLEN"),"secondary",true) { chooseDumpFolder() },LinearLayout.LayoutParams(-1,0,1f))
         selectRow.addView(sourceButtons,LinearLayout.LayoutParams(0,dp(102),1f))
         coverFrame=FrameLayout(this).apply {
             visibility=View.GONE

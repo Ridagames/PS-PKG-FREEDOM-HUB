@@ -146,7 +146,7 @@ internal class ExfatPathEditor(
                     if(!failure.message.orEmpty().contains("restauration impossible",ignoreCase=true)) {
                         runCatching { clearVolumeDirty(dirtyState,null) }.onFailure { failure.addSuppressed(it) }
                     }
-                    throw IOException("Échec du remplacement direct exFAT.",failure)
+                    throw IOException("Échec du remplacement direct exFAT : ${failure.message ?: failure.javaClass.simpleName}",failure)
                 }
                 try { clearVolumeDirty(dirtyState,null) }
                 catch(failure:Exception) {
@@ -838,15 +838,21 @@ internal class ExfatPathEditor(
             val patches=ArrayList<SourceRangePatch>(segments.size)
             var covered=0
             for(segment in segments) {
-                if(segment.logicalOffset!=covered || segment.length<=0 || segment.logicalOffset<0 ||
-                    segment.logicalOffset>inactiveSet.size-segment.length) {
+                // mapRange preserves the absolute logical offset requested (recordOffset),
+                // while inactiveSet is a slice whose first byte is relative to that offset.
+                val relative=segment.logicalOffset-recordOffset
+                if(relative!=covered.toLong() || segment.length<=0 || relative<0L ||
+                    relative>inactiveSet.size.toLong()-segment.length ||
+                    segment.logicalOffset>directory.size.toLong()-segment.length) {
                     throw IOException("Cartographie de suppression exFAT incohérente")
                 }
+                val start=segment.logicalOffset.toInt()
+                val relativeStart=relative.toInt()
                 val expected=source.readSourceRange(segment.sourceOffset,segment.length)
                 if(expected.size!=segment.length) throw IOException("Lecture incomplète de l'entry-set exFAT")
-                val indexedBytes=directory.copyOfRange(segment.logicalOffset,segment.logicalOffset+segment.length)
+                val indexedBytes=directory.copyOfRange(start,start+segment.length)
                 if(!expected.contentEquals(indexedBytes)) throw IOException("Le répertoire exFAT a changé depuis son inspection")
-                val replacement=inactiveSet.copyOfRange(segment.logicalOffset,segment.logicalOffset+segment.length)
+                val replacement=inactiveSet.copyOfRange(relativeStart,relativeStart+segment.length)
                 patches+=SourceRangePatch(segment.sourceOffset,expected,replacement)
                 covered+=segment.length
             }

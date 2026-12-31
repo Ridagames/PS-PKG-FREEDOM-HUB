@@ -29,7 +29,15 @@ internal object SafNativeVolumeEditor {
                     ?: throw IOException("Fichier de remplacement inaccessible")
                 ensureSeekable(replacementPfd!!, "remplacement")
             }
-            val replacementLength = replacementPfd?.let { Os.fstat(it.fileDescriptor).st_size } ?: 0L
+            val replacementLength = replacementPfd?.let { pfd ->
+                val descriptor = pfd.fileDescriptor
+                val statSize = Os.fstat(descriptor).st_size.coerceAtLeast(0L)
+                val seekSize = runCatching {
+                    Os.lseek(descriptor, 0L, OsConstants.SEEK_END)
+                }.getOrNull()?.coerceAtLeast(0L) ?: 0L
+                maxOf(statSize, seekSize)
+            } ?: 0L
+            if (replacementLength < 0L) throw IOException("Taille du fichier de remplacement invalide")
             val sourceFd = sourcePfd.detachFd()
             val replacementFd = replacementPfd?.detachFd() ?: -1
             val raw = try {

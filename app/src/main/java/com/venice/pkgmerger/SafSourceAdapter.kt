@@ -52,9 +52,20 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
             throw IOException("Lecture SAF hors limites du fichier")
         val output = ByteArray(length)
         var done = 0
+        var zeroReads = 0
         while (done < length) {
             val count = Os.pread(descriptor, output, done, length - done, offset + done)
-            if (count <= 0) break
+            if (count < 0) break
+            if (count == 0) {
+                zeroReads++
+                if (zeroReads >= 8) break
+                try { Thread.sleep(10L) } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IOException("Lecture SAF interrompue", interrupted)
+                }
+                continue
+            }
+            zeroReads = 0
             done += count
         }
         if (done == output.size) output else output.copyOf(done)

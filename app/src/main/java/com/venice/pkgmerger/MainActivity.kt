@@ -2695,10 +2695,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                                     val outChannel = outputStream.channel
                                     while (partWritten < targetSize && !cancelled) {
                                         val chunk = minOf(targetSize - partWritten, 16L * 1024L * 1024L)
-                                        val n = channel.transferTo(written, chunk, outChannel)
-                                        if (n <= 0L) throw IllegalStateException("Lecture interrompue pendant $partName")
-                                        written += n
-                                        partWritten += n
+                                        val n = transferSafRange(channel, outChannel, written, partWritten, chunk)
+                                        written = Math.addExact(written, n)
+                                        partWritten = Math.addExact(partWritten, n)
                                         val now = System.currentTimeMillis()
                                         if (now - lastPush > 250L) {
                                             lastPush = now
@@ -2854,11 +2853,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                                     var inputOffset = 0L
                                     while (inputOffset < inputSize && !cancelled) {
                                         val chunk = minOf(inputSize - inputOffset, 16L * 1024L * 1024L)
-                                        val n = outChannel.transferFrom(inChannel, outOffset, chunk)
-                                        if (n <= 0L) throw IllegalStateException("Lecture interrompue : ${getFileName(uri)}")
-                                        inputOffset += n
-                                        outOffset += n
-                                        done += n
+                                        val n = transferSafRange(inChannel, outChannel, inputOffset, outOffset, chunk)
+                                        inputOffset = Math.addExact(inputOffset, n)
+                                        outOffset = Math.addExact(outOffset, n)
+                                        done = Math.addExact(done, n)
                                         val now = System.currentTimeMillis()
                                         if (now - lastPush > 250L) {
                                             lastPush = now
@@ -2951,6 +2949,56 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             if (fallback) deleted++
         }
         return deleted
+    }
+
+    /**
+     * SAF-backed FileChannels can report zero progress for transferTo/transferFrom
+     * even when data is readable. Fall back to bounded positional I/O instead of
+     * treating that provider behaviour as a truncated package.
+     */
+    private fun transferSafRange(
+        input: java.nio.channels.FileChannel,
+        output: java.nio.channels.FileChannel,
+        inputOffset: Long,
+        outputOffset: Long,
+        requested: Long
+    ): Long {
+        if (requested <= 0L) return 0L
+        if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Transfert annulé")
+        val transferred = input.transferTo(inputOffset, requested, output)
+        if (transferred > 0L) return transferred
+
+        val capacity = minOf(requested, 1024L * 1024L).toInt()
+        val buffer = java.nio.ByteBuffer.allocateDirect(capacity)
+        var readAttempts = 0
+        buffer.clear()
+        buffer.limit(capacity)
+        val read = input.read(buffer, inputOffset)
+        if (read < 0) throw IllegalStateException("Fin de fichier inattendue pendant le transfert SAF")
+        if (read == 0) {
+            readAttempts++
+            if (readAttempts > 8) throw IllegalStateException("Le fournisseur SAF ne fournit aucune donnée après plusieurs tentatives")
+            Thread.yield()
+            return transferSafRange(input, output, inputOffset, outputOffset, requested)
+        }
+        buffer.flip()
+        var written = 0
+        var writeAttempts = 0
+        while (buffer.hasRemaining()) {
+            if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Transfert annulé")
+            val count = output.write(buffer, outputOffset + written)
+            if (count < 0) throw IllegalStateException("Écriture de sortie interrompue pendant le transfert SAF")
+            if (count == 0) {
+                writeAttempts++
+                if (writeAttempts > 8) throw IllegalStateException("Le fournisseur SAF n'accepte aucune écriture après plusieurs tentatives")
+                Thread.yield()
+            } else {
+                written += count
+                writeAttempts = 0
+            }
+        }
+        output.position(outputOffset + written)
+        return written.toLong()
     }
 
     private fun size(u: Uri): Long = PkgInspector.size(this, u)

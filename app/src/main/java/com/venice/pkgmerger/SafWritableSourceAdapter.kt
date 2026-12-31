@@ -446,7 +446,11 @@ internal class SafWritableSourceAdapter(
             throw IOException("Le fournisseur SAF ne permet pas l'accès aléatoire requis", failure)
         }
         val statSize = Os.fstat(fd).st_size.coerceAtLeast(0L)
-        return maxOf(statSize, source.length().coerceAtLeast(0L))
+        val providerSize = source.length().coerceAtLeast(0L)
+        if (statSize > 0L && providerSize > 0L && statSize != providerSize) {
+            throw IOException("Les métadonnées SAF et le descripteur indiquent deux tailles différentes pour la source.")
+        }
+        return maxOf(statSize, providerSize)
     }
 
     private fun digestFile(file: java.io.File): ByteArray {

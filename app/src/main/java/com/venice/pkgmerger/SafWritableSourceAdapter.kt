@@ -184,12 +184,14 @@ internal class SafWritableSourceAdapter(
                             while (true) {
                                 val count = input.read(buffer)
                                 if (count < 0) break
+                                if (count.toLong() > length - written) throw IOException("Le fichier temporaire dépasse la plage exFAT réservée")
                                 replacementDigest.update(buffer, 0, count)
                                 writeAt(fd, buffer, count, offset + written)
                                 written = Math.addExact(written, count.toLong())
                                 onProgress(written, length * 2L, "Écriture du fichier en flux")
                             }
                         }
+                        if (written != replacementFile.length()) throw IOException("Le fichier temporaire a changé pendant l'écriture")
                         val zeroBuffer = ByteArray(256 * 1024)
                         while (written < length) {
                             val count = minOf(zeroBuffer.size.toLong(), length - written).toInt()

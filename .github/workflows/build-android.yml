@@ -87,6 +87,16 @@ jobs:
                   "if crate::net::is_network(&image) && !(req.edit_rebuild && crate::remote::is_flink(&image)) {",
                   "scan SAF Flink en reconstruction"
               ),
+              (
+                  "// A NAS or peer source is refused before it is asked anything (an offline one too).",
+                  "// NAS/FTP sources stay refused; Android SAF Flink is allowed only for a distinct rebuild.",
+                  "commentaire de garde réseau"
+              ),
+              (
+                  "// A peer's files (`flink://`) are added like this device's; a NAS's aren't.",
+                  "// Android SAF Flink is a bounded adapter; SMB/NFS/FTP remain distinct remote sources.",
+                  "commentaire Flink"
+              ),
           ]
           for old, new, label in replacements:
               if source.count(old) != 1:

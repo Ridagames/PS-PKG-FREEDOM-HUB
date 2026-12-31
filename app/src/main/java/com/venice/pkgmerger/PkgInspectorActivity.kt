@@ -835,7 +835,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     showStyledChoices("UFS2 : SUPPRESSION DÉFINITIVE\nLe système de fichiers peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION UFS2") { report ->
                             val result=FfpkgInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(path)
-                            "Entrée "+path+" retirée du répertoire UFS2. Inode "+result.targetInode+" ; compteur de liens décrémenté. L'inode et ses blocs ne sont pas libérés."
+                            "Fichier "+path+" supprimé du système de fichiers UFS2. L'inode et les blocs sont rendus disponibles pour les prochaines allocations."
                         }
                     }
                 }
@@ -854,10 +854,10 @@ open class PkgInspectorHost : ConverterActivity() {
                 }
                 "REMPLACER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS") { path -> pickDirectReplacement("ffpfs",path) }
                 "SUPPRIMER UN FICHIER PFS" -> promptDirectPath("CHEMIN INTERNE FFPFS À SUPPRIMER") { path ->
-                    showStyledChoices("PFS : SUPPRESSION DÉFINITIVE • INODE/BLOCS CONSERVÉS • CRC NON MIS À JOUR\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
+                    showStyledChoices("PFS : SUPPRESSION DÉFINITIVE • INODE/BLOCS LIBÉRÉS • CRC NON MIS À JOUR\nLe package peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION PFS") { report ->
                             val result=PfsInPlaceEditor(this,source) { done,total,stage -> report(done,total,stage) }.deleteFileByPath(path)
-                            "Entrée "+path+" retirée du répertoire PFS. "+result.directoryRecordBytes+" octets de record compactés ; lien inode restant : "+result.linkCountAfter+". L'inode et ses blocs de données ne sont pas récupérés ; CRC et manifestes externes non recalculés."
+                            "Fichier "+path+" supprimé du système de fichiers PFS. L'inode et son étendue de blocs sont rendus disponibles pour les prochaines allocations. Les CRC et manifestes externes ne sont pas recalculés."
                         }
                     }
                 }

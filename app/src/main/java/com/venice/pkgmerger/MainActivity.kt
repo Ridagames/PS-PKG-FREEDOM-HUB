@@ -882,6 +882,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     }
 
     override fun onDestroy() {
+        // Les inspections déjà lancées terminent proprement, puis leur thread est libéré.
+        runCatching { pkgInfoWorker.shutdown() }
         super.onDestroy()
         try { musicPlayer?.release() } catch (_: Exception) {}
         clickPlayer?.release()

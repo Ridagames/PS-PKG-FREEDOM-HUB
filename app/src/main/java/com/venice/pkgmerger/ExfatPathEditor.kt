@@ -563,22 +563,39 @@ internal class ExfatPathEditor(
             allocatedCount+=Integer.bitCount(value).toLong()
         }
         val newPercent=((allocatedCount*100L+clusterCount/2L)/clusterCount).toInt().coerceIn(0,100)
-        val dirtyState=markVolumeDirty(boot,sectorSize)
-        try {
-            if(!isDirectory) source.writeSourceFileRange(dataStartOffset,allocatedBytes,
-                replacementFile ?: throw IOException("Fichier source temporaire absent"))
-            source.writeSourceSegments(patches)
-        } catch(failure:Exception) {
-            if(!failure.message.orEmpty().contains("restauration impossible",ignoreCase=true)) {
-                runCatching { clearVolumeDirty(dirtyState,null) }.onFailure { failure.addSuppressed(it) }
+        // Un nouveau dossier exFAT doit commencer par une entrée de fin nulle.
+        // Ne jamais exposer les anciens octets d'un cluster libéré comme entrées de répertoire.
+        val directoryPayload = if (isDirectory) {
+            File.createTempFile("exfat-directory-", ".bin", app.cacheDir).also { zeroFile ->
+                java.io.RandomAccessFile(zeroFile, "rw").use { random ->
+                    random.setLength(allocatedBytes)
+                    random.fd.sync()
+                }
             }
-            throw IOException("Échec de l'ajout direct exFAT.",failure)
+        } else null
+        try {
+            val dirtyState=markVolumeDirty(boot,sectorSize)
+            try {
+                source.writeSourceFileRange(
+                    dataStartOffset,
+                    allocatedBytes,
+                    directoryPayload ?: replacementFile ?: throw IOException("Fichier source temporaire absent")
+                )
+                source.writeSourceSegments(patches)
+            } catch(failure:Exception) {
+                if(!failure.message.orEmpty().contains("restauration impossible",ignoreCase=true)) {
+                    runCatching { clearVolumeDirty(dirtyState,null) }.onFailure { failure.addSuppressed(it) }
+                }
+                throw IOException("Échec de l'ajout direct exFAT.",failure)
+            }
+            try { clearVolumeDirty(dirtyState,newPercent) }
+            catch(failure:Exception) {
+                throw IOException("Fichier ajouté, mais le volume exFAT reste marqué comme modifié ; une vérification est nécessaire.",failure)
+            }
+            return AddResult(internalPath,if(isDirectory) 0L else replacementLength,allocatedClusters.size)
+        } finally {
+            directoryPayload?.delete()
         }
-        try { clearVolumeDirty(dirtyState,newPercent) }
-        catch(failure:Exception) {
-            throw IOException("Fichier ajouté, mais le volume exFAT reste marqué comme modifié ; une vérification est nécessaire.",failure)
-        }
-        return AddResult(internalPath,if(isDirectory) 0L else replacementLength,allocatedClusters.size)
     }
 
     private fun copyAddSource(uri:Uri,destination:File):Long {

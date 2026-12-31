@@ -3307,7 +3307,17 @@ open class PkgInspectorHost : ConverterActivity() {
                     }
                 } ?: throw IOException("Relecture du fichier extrait impossible")
                 if(verified!=entry.size || !sourceDigest.digest().contentEquals(destinationDigest.digest())) throw IOException("Vérification SHA-256 après extraction échouée")
-            } catch(e:Exception) { failure=e.message ?: "Erreur inconnue" }
+            } catch(e:Exception) {
+                failure=e.message ?: "Erreur inconnue"
+                // The destination was created by ACTION_CREATE_DOCUMENT for this export.
+                // Never leave a truncated or hash-invalid file presented as a usable extraction.
+                val removed=runCatching {
+                    android.provider.DocumentsContract.deleteDocument(contentResolver,destination)
+                }.getOrDefault(false) || runCatching {
+                    DocumentFile.fromSingleUri(this,destination)?.delete() == true
+                }.getOrDefault(false)
+                if(!removed) failure += " (le fichier partiel n'a pas pu être supprimé)"
+            }
             progress.finish(failure==null && written==entry.size,humanSize(written)+" écrits • "+(failure ?: "SHA-256 vérifié"))
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread

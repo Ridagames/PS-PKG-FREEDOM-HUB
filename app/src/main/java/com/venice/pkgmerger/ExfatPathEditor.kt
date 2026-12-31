@@ -395,8 +395,8 @@ internal class ExfatPathEditor(
         val neededClusters=if(isDirectory) 1L else try {
             Math.addExact(replacementLength,clusterSize-1L)/clusterSize
         } catch(_:ArithmeticException) { throw IOException("Nombre de clusters nécessaires débordant") }
-        if(neededClusters<=0L || neededClusters>clusterCount || neededClusters>MAX_ADD_CLUSTERS) {
-            throw IOException("Le fichier nécessite trop de clusters contigus pour l'éditeur exFAT actuel")
+        if(neededClusters<=0L || neededClusters>clusterCount || neededClusters>1_000_000L) {
+            throw IOException("Le fichier dépasse la limite technique actuelle de 1 000 000 clusters exFAT")
         }
         if(!isDirectory && replacementFile==null) throw IOException("Fichier source temporaire absent")
         val allocatedBytes=Math.multiplyExact(neededClusters,clusterSize)
@@ -430,8 +430,20 @@ internal class ExfatPathEditor(
         }
         if(freeRun<neededClusters || freeStart<0L) throw IOException("Aucun espace contigu libre suffisant dans le volume exFAT")
         val firstCluster=freeStart+2L
-        val allocatedClusters=(0 until neededClusters.toInt()).map { firstCluster+it.toLong() }.toHashSet()
-        if(allocatedClusters.any { it in systemClusters || it in parentClusters }) {
+        val allocatedClusters: Set<Long> = object : AbstractSet<Long>() {
+            override val size: Int = neededClusters.toInt()
+            override fun contains(element: Long): Boolean =
+                element >= firstCluster && element < firstCluster + neededClusters
+            override fun iterator(): Iterator<Long> = object : Iterator<Long> {
+                private var nextCluster = firstCluster
+                override fun hasNext(): Boolean = nextCluster < firstCluster + neededClusters
+                override fun next(): Long {
+                    if (!hasNext()) throw NoSuchElementException()
+                    return nextCluster++
+                }
+            }
+        }
+        if(systemClusters.any { it in allocatedClusters } || parentClusters.any { it in allocatedClusters }) {
             throw IOException("L'allocation exFAT proposée chevauche des métadonnées ou le répertoire parent")
         }
         assertNoOtherClusterReferences(rootDirectory,rootCluster,"\u0000",allocatedClusters,volume)
@@ -485,10 +497,14 @@ internal class ExfatPathEditor(
         val setChecksum=exfatEntrySetChecksum(entrySet)
         ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(2,setChecksum.toShort())
 
-        // NoFatChain impose une plage physique contiguë. On ne cartographie que
-        // le premier octet : l'écriture complète est ensuite effectuée en flux sur disque.
-        val dataStart=volume.mapRange(firstCluster,allocatedBytes,true,0L,1L).singleOrNull()
-            ?: throw IOException("Impossible de déterminer le début de l'allocation exFAT")
+        // NoFatChain impose une plage physique contiguë. Calcule son offset sans
+        // créer de tableau contenant un élément par cluster.
+        val dataStartSector=Math.addExact(heapOffset,Math.multiplyExact(firstCluster-2L,sectorsPerCluster))
+        val dataStartOffset=Math.addExact(partitionOffset,Math.multiplyExact(dataStartSector,sectorSize))
+        val sourceLength=source.sourceSize()
+        if(dataStartOffset<0L || dataStartOffset>sourceLength || allocatedBytes>sourceLength-dataStartOffset) {
+            throw IOException("La plage contiguë exFAT dépasse la source")
+        }
         val patches=ArrayList<SourceRangePatch>()
 
         val directorySegments=volume.mapRange(directoryFirst,directory.size.toLong(),directoryNoFatChain,
@@ -508,9 +524,15 @@ internal class ExfatPathEditor(
         if(directoryCovered!=entrySetLength) throw IOException("Écriture de l'entry-set exFAT incomplète")
 
         val updatedBitmap=allocationBitmap.copyOf()
-        for(cluster in allocatedClusters) {
-            val bit=(cluster-2L).toInt()
-            updatedBitmap[bit/8]=(updatedBitmap[bit/8].toInt() or (1 shl (bit%8))).toByte()
+        var bitCursor=freeStart
+        val bitEnd=Math.addExact(freeStart,neededClusters)
+        while(bitCursor<bitEnd) {
+            val byteIndex=(bitCursor/8L).toInt()
+            val bitOffset=(bitCursor%8L).toInt()
+            val count=minOf((8-bitOffset).toLong(),bitEnd-bitCursor).toInt()
+            val mask=((1 shl count)-1) shl bitOffset
+            updatedBitmap[byteIndex]=(updatedBitmap[byteIndex].toInt() or mask).toByte()
+            bitCursor+=count.toLong()
         }
         val firstBitmapByte=(freeStart/8L).toInt()
         val lastBitmapByte=((freeStart+neededClusters-1L)/8L).toInt()
@@ -542,7 +564,7 @@ internal class ExfatPathEditor(
         val newPercent=((allocatedCount*100L+clusterCount/2L)/clusterCount).toInt().coerceIn(0,100)
         val dirtyState=markVolumeDirty(boot,sectorSize)
         try {
-            if(!isDirectory) source.writeSourceFileRange(dataStart.sourceOffset,allocatedBytes,
+            if(!isDirectory) source.writeSourceFileRange(dataStartOffset,allocatedBytes,
                 replacementFile ?: throw IOException("Fichier source temporaire absent"))
             source.writeSourceSegments(patches)
         } catch(failure:Exception) {
@@ -1156,7 +1178,6 @@ internal class ExfatPathEditor(
     private companion object {
         const val ENTRY_SIZE = 32
         const val MAX_DELETE_CLUSTERS = 100_000
-        const val MAX_ADD_CLUSTERS = 100_000L
         const val MAX_UPCASE_BYTES = 4L * 1024 * 1024
         const val MAX_TRANSACTION_BYTES = 32L * 1024 * 1024
         const val MAX_FAT_BYTES = 64L * 1024 * 1024

@@ -446,11 +446,7 @@ internal class SafWritableSourceAdapter(
             throw IOException("Le fournisseur SAF ne permet pas l'accès aléatoire requis", failure)
         }
         val statSize = Os.fstat(fd).st_size.coerceAtLeast(0L)
-        if (statSize > 0L) return statSize
-        val seekSize = runCatching {
-            Os.lseek(fd, 0L, android.system.OsConstants.SEEK_END)
-        }.getOrNull()?.coerceAtLeast(0L) ?: 0L
-        return maxOf(statSize, seekSize, source.length().coerceAtLeast(0L))
+        return maxOf(statSize, source.length().coerceAtLeast(0L))
     }
 
     private fun digestFile(file: java.io.File): ByteArray {

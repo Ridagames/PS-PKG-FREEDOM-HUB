@@ -22,7 +22,7 @@ internal class PfsInPlaceEditor(
     private val sourceUri = sourceUri
     private val source = SafWritableSourceAdapter(app, sourceUri, onProgress)
 
-    data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int, val filesystemReadOnly: Boolean, val fileReadOnly: Boolean)
+    data class ReplaceResult(val inodeNumber: Long, val length: Long, val segmentCount: Int, val filesystemReadOnly: Boolean, val fileReadOnly: Boolean)
 
     private data class Geometry(
         val blockSize: Int, val inodeCount: Long, val dataBlockCount: Long,
@@ -49,7 +49,7 @@ internal class PfsInPlaceEditor(
         val result = SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "replace", internalPath, replacementUri)
         return ReplaceResult(
             0L,
-            result.optLong("replacementLength").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            result.optLong("replacementLength"),
             result.optInt("writes"),
             false,
             false
@@ -60,7 +60,7 @@ internal class PfsInPlaceEditor(
         val result = SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "add", internalPath, replacementUri)
         return ReplaceResult(
             0L,
-            result.optLong("replacementLength").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            result.optLong("replacementLength"),
             result.optInt("writes"),
             false,
             false
@@ -255,7 +255,7 @@ internal class PfsInPlaceEditor(
         patches+=SourceRangePatch(0L,g.superblockBytes,g.superblockBytes.copyOf())
         patches+=SourceRangePatch(inode.sourceOffset,inode.rawBytes,inode.rawBytes.copyOf())
         source.writeSourceSegments(patches)
-        return ReplaceResult(inode.number, replacement.size, dataSegmentCount, g.filesystemReadOnly, (inode.flags and READ_ONLY_FLAG) != 0L)
+        return ReplaceResult(inode.number, replacement.size.toLong(), dataSegmentCount, g.filesystemReadOnly, (inode.flags and READ_ONLY_FLAG) != 0L)
     }
 
     private fun readReplacement(uri: Uri): ByteArray {

@@ -567,9 +567,14 @@ internal class ExfatPathEditor(
         // Ne jamais exposer les anciens octets d'un cluster libéré comme entrées de répertoire.
         val directoryPayload = if (isDirectory) {
             File.createTempFile("exfat-directory-", ".bin", app.cacheDir).also { zeroFile ->
-                java.io.RandomAccessFile(zeroFile, "rw").use { random ->
-                    random.setLength(allocatedBytes)
-                    random.fd.sync()
+                try {
+                    java.io.RandomAccessFile(zeroFile, "rw").use { random ->
+                        random.setLength(allocatedBytes)
+                        random.fd.sync()
+                    }
+                } catch (failure: Exception) {
+                    zeroFile.delete()
+                    throw failure
                 }
             }
         } else null

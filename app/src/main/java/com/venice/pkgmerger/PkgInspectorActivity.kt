@@ -3007,7 +3007,8 @@ open class PkgInspectorHost : ConverterActivity() {
         val sourceName=try {
             contentResolver.query(source,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) else null }
         } catch(_:Exception) { null } ?: "package.ffpfs"
-        val stem=sourceName.substringBeforeLast('.',sourceName).ifBlank { "package" }
+        val stem=sourceName.substringBeforeLast('.',sourceName)
+            .replace(Regex("[^A-Za-z0-9._-]"),"_").take(80).ifBlank { "package" }
         var outputName=stem+"_rebuilt.ffpfs"
         var suffix=2
         while(root.findFile(outputName)!=null) { outputName=stem+"_rebuilt_"+suffix+".ffpfs"; suffix++ }

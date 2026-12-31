@@ -26,6 +26,7 @@ internal class ExfatPathEditor(
     private val direct = ExfatInPlaceEditor(app, sourceUri, onProgress)
 
     fun replacePath(internalPath: String, replacementUri: Uri): ExfatInPlaceEditor.ReplaceResult {
+        if (replacementUri == sourceUri) throw IOException("L'image exFAT source ne peut pas être son propre fichier de remplacement")
         if (partitionOffset < 0L) throw IOException("Offset de partition exFAT invalide")
         val normalizedPath = internalPath.replace('\\', '/')
         val parts = normalizedPath.split('/')

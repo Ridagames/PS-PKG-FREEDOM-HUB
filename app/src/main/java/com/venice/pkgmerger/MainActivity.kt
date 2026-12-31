@@ -3026,6 +3026,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             output.position(outputOffset + written)
             written.toLong()
         } catch (fallbackFailure: Exception) {
+            if (fallbackFailure is InterruptedException) Thread.currentThread().interrupt()
             transferFailure?.let(fallbackFailure::addSuppressed)
             throw fallbackFailure
         }

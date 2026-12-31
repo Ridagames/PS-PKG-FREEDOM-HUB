@@ -650,12 +650,23 @@ internal class ExfatPathEditor(
             val value=u16(bytes,position)
             position+=2
             if(value==0xffff) {
-                if(position+2>bytes.size) throw IOException("Table up-case exFAT tronquée")
-                val run=u16(bytes,position)
-                position+=2
-                if(run<=0 || run>65536-codePoint) throw IOException("Compression de la table up-case exFAT invalide")
-                for(index in 0 until run) mapping[codePoint+index]=codePoint+index
-                codePoint+=run
+                // Certaines images terminent explicitement la table par l'identité
+                // du dernier code point (U+FFFF), sans compteur RLE supplémentaire.
+                // N'accepter cette forme que pour l'ultime entrée et avec checksum valide.
+                if(position+2>bytes.size) {
+                    if(codePoint==65535 && position==bytes.size) {
+                        mapping[codePoint]=codePoint
+                        codePoint++
+                    } else {
+                        throw IOException("Table up-case exFAT tronquée")
+                    }
+                } else {
+                    val run=u16(bytes,position)
+                    position+=2
+                    if(run<=0 || run>65536-codePoint) throw IOException("Compression de la table up-case exFAT invalide")
+                    for(index in 0 until run) mapping[codePoint+index]=codePoint+index
+                    codePoint+=run
+                }
             } else {
                 mapping[codePoint]=value
                 codePoint++

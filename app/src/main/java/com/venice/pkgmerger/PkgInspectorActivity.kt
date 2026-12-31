@@ -1277,8 +1277,6 @@ open class PkgInspectorHost : ConverterActivity() {
                 updates=menuText("🔄 Vérifier les mises à jour","🔄 Check for updates","🔄 Buscar actualizaciones","🔄 Verificar atualizações","🔄 Nach Updates suchen"),
                 bug=menuText("🐞 Signaler un bug","🐞 Report a bug","🐞 Informar de un error","🐞 Reportar um erro","🐞 Fehler melden"),
                 about=menuText("ℹ️ À propos (v2.2.0)","ℹ️ About (v2.2.0)","ℹ️ Acerca de (v2.2.0)","ℹ️ Sobre (v2.2.0)","ℹ️ Über (v2.2.0)"),
-                modeMerge=menuText("📂 Basculer en mode fusion","📂 Switch to merge mode","📂 Cambiar al modo fusión","📂 Mudar para modo fusão","📂 In den Zusammenführen-Modus wechseln"),
-                modeSplit=menuText("📦 Basculer en mode splitter","📦 Switch to splitter mode","📦 Cambiar al modo divisor","📦 Mudar para modo divisor","📦 In den Teilen-Modus wechseln")
             ),
             includeUniverse=includeUniverse,
             onMode={
@@ -1296,17 +1294,7 @@ open class PkgInspectorHost : ConverterActivity() {
             onLanguage={ chooseInspectorLanguage() },
             onUpdates={ openMainHub("open_update_check") },
             onBug={ openMainHub("open_bug_report") },
-            onAbout={ Toast.makeText(this,"PS PKG Freedom Hub v2.2.0",Toast.LENGTH_SHORT).show() },
-            onModeMerge={
-                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("app_mode","MERGE").apply()
-                inspectorReturnToConverter=false
-                closePkgInspectorScreen()
-            },
-            onModeSplit={
-                getSharedPreferences("pkg_prefs",MODE_PRIVATE).edit().putString("app_mode","SPLIT").apply()
-                inspectorReturnToConverter=false
-                closePkgInspectorScreen()
-            }
+            onAbout={ Toast.makeText(this,"PS PKG Freedom Hub v2.2.0",Toast.LENGTH_SHORT).show() }
         )
     }
     private fun checkInspectorUpdates() {

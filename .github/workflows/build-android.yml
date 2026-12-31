@@ -501,11 +501,6 @@ jobs:
           source, changed = re.subn(pattern, lambda match: match.group(1) + new, source, count=1, flags=re.S)
           if changed != 1:
               raise SystemExit("PFS Put allocation body could not be located safely")
-          needle = "                    out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));\n"
-          addition = needle + "                    let block = u32::try_from(i.block).map_err(|_| lost())?;\n                    out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));\n"
-          if source.count(needle) != 1:
-              raise SystemExit("PFS inode block-pointer write point changed")
-          source = source.replace(needle, addition, 1)
           old_doc = """/// Plans the writes that apply `ops` in order, reading only; every write is `live`. A Put
           /// overwrites a file's run, a Delete rewrites its folder and clears inodes (blocks just become
           /// unreferenced), a Rename rewrites folders within their runs. The image never grows; open and

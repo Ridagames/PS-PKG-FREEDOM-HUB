@@ -168,7 +168,7 @@ internal class ExfatPathEditor(
         throw IOException("Chemin exFAT non résolu")
     }
 
-    data class DeleteResult(val path:String,val entrySetBytes:Int,val clustersReclaimed:Boolean)
+    data class DeleteResult(val path:String,val entrySetBytes:Int,val clustersReclaimed:Long)
 
     private data class DirtyVolumeState(
         val mainOffset:Long,
@@ -917,7 +917,7 @@ internal class ExfatPathEditor(
             catch(failure:Exception) {
                 throw IOException("Suppression effectuée, mais le volume exFAT reste marqué comme modifié ; une vérification du volume est nécessaire.",failure)
             }
-            return DeleteResult(internalPath,setLength,targetClusters.isNotEmpty())
+            return DeleteResult(internalPath,setLength,targetClusters.size.toLong())
         }
         throw IOException("Chemin exFAT non résolu")
     }

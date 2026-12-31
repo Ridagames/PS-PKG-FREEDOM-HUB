@@ -62,7 +62,7 @@ internal class SafOutputAdapter(
             pfd.use {
                 val fd = it.fileDescriptor
                 val probeBytes = byteArrayOf(0x5a)
-                Os.pwrite(fd, probeBytes, 0, probeBytes.size, 0)
+                pwriteWithRetry(fd, probeBytes, 0, probeBytes.size, 0)
                 Os.fsync(fd)
                 val readBack = ByteArray(1)
                 if (Os.pread(fd, readBack, 0, readBack.size, 0) != 1 || readBack[0] != probeBytes[0]) {
@@ -180,6 +180,28 @@ internal class SafOutputAdapter(
                 .put("link", false).put("special", false).put("bad_name", false))
         }
         return result.toString()
+    }
+
+    private fun pwriteWithRetry(
+        fd: java.io.FileDescriptor,
+        buffer: ByteArray,
+        bufferOffset: Int,
+        length: Int,
+        fileOffset: Long
+    ): Int {
+        var zeroWrites = 0
+        while (true) {
+            val count = Os.pwrite(fd, buffer, bufferOffset, length, fileOffset)
+            if (count != 0) return count
+            zeroWrites++
+            if (zeroWrites >= 8) throw IOException("Écriture SAF sans progression après plusieurs tentatives")
+            try {
+                Thread.sleep(10L)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Écriture SAF interrompue", interrupted)
+            }
+        }
     }
 
     private fun readFromDescriptor(pfd: ParcelFileDescriptor, offset: Long, length: Int): ByteArray {
@@ -301,7 +323,7 @@ internal class SafOutputAdapter(
         val pfd = handle(id).pfd ?: throw IOException("Fichier SAF fermé")
         var done = 0
         while (done < bytes.size) {
-            val n = Os.pwrite(pfd.fileDescriptor, bytes, done, bytes.size - done, offset + done)
+            val n = pwriteWithRetry(pfd.fileDescriptor, bytes, done, bytes.size - done, offset + done)
             if (n <= 0) throw IOException("Écriture SAF interrompue")
             done += n
         }

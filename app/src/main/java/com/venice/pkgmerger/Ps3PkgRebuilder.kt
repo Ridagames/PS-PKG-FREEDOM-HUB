@@ -131,7 +131,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     stream.flush()
                 }
                 verifyOutput(output, finalHeader, headerDigest, patchedMeta, metaDigest,
-                    table, qaKey, h.dataOffset, totalSize)
+                    table, qaKey, h.dataOffset, totalSize, items, channel)
                 val result = DocumentFile.fromSingleUri(context, output)
                     ?: throw IOException("Le nouveau PKG PS3 est introuvable.")
                 if (!result.isFile || result.length() != totalSize) {
@@ -146,7 +146,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
     private fun verifyOutput(
         output: Uri, header: ByteArray, headerDigest: ByteArray, meta: ByteArray,
         metaDigest: ByteArray, table: ByteArray, qaKey: ByteArray, dataOffset: Long,
-        totalSize: Long
+        totalSize: Long, items: List<Item>, sourceChannel: FileChannel
     ) {
         val pfd = context.contentResolver.openFileDescriptor(output, "r")
             ?: throw IOException("Impossible de relire le PKG PS3 reconstruit.")
@@ -165,6 +165,31 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                 val decryptedTable = cryptDebug(readAt(channel, dataOffset, encryptedTableSize), qaKey, 0L)
                 if (!decryptedTable.copyOfRange(0, table.size).contentEquals(table))
                     throw IOException("La table des fichiers du PKG reconstruit ne passe pas la vérification.")
+                val records = ByteBuffer.wrap(decryptedTable).order(ByteOrder.BIG_ENDIAN)
+                items.forEachIndexed { index, item ->
+                    if (item.directory) return@forEachIndexed
+                    val recordOffset = index * 0x20
+                    val fileOffset = records.getLong(recordOffset + 8)
+                    val fileSize = records.getLong(recordOffset + 16)
+                    if (fileSize != item.size || fileOffset < table.size ||
+                        fileOffset > totalSize - dataOffset || fileSize > totalSize - dataOffset - fileOffset) {
+                        throw IOException("Disposition du fichier PS3 reconstruite invalide : ${item.path}")
+                    }
+                    val sourceHash = MessageDigest.getInstance("SHA-256")
+                    streamItem(item, sourceChannel) { bytes, count -> sourceHash.update(bytes, 0, count) }
+                    val rebuiltHash = MessageDigest.getInstance("SHA-256")
+                    var copied = 0L
+                    while (copied < fileSize) {
+                        val count = minOf(512L * 1024L, fileSize - copied).toInt()
+                        val encryptedCount = align16(count.toLong()).toInt()
+                        val encrypted = readAt(channel, dataOffset + fileOffset + copied, encryptedCount)
+                        val plain = cryptDebug(encrypted, qaKey, fileOffset + copied)
+                        rebuiltHash.update(plain, 0, count)
+                        copied += count
+                    }
+                    if (!sourceHash.digest().contentEquals(rebuiltHash.digest()))
+                        throw IOException("Vérification du contenu échouée pour : ${item.path}")
+                }
                 val digestOffset = totalSize - 0x20L
                 if (digestOffset < dataOffset) throw IOException("Pied de PKG PS3 invalide.")
                 val packageHash = MessageDigest.getInstance("SHA-1")

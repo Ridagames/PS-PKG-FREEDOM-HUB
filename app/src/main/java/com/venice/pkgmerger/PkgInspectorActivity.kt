@@ -2769,8 +2769,8 @@ open class PkgInspectorHost : ConverterActivity() {
                     if(header.size<0xA8 || EditorFormatSupport.isOfficialPs5Fih(header[5].toInt())) return@runCatching false
                     val cntOffset=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getLong(0x58)
                     val cntSize=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getLong(0xA0)
-                    val fileSize=DocumentFile.fromSingleUri(this,source)?.length() ?: -1L
-                    if(cntOffset<0x10000L || cntSize<0x1000L || fileSize<0L ||
+                    val fileSize=PkgInspector.size(this,source)
+                    if(cntOffset<0x10000L || cntSize<0x1000L || fileSize<=0L ||
                         cntOffset>fileSize || cntSize>fileSize-cntOffset) return@runCatching false
                     val cnt=DumpForgeInspector.readSourceRange(this,source,ext,cntOffset,8)
                         ?: return@runCatching false

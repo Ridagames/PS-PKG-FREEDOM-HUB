@@ -355,7 +355,6 @@ internal class SafDumpInPlaceEditor(
                     onProgress(expectedLength.coerceAtMost(if (expectedSize >= 0L) expectedSize else expectedLength),
                         progressTotal, "Ajout du fichier dans le dump")
                 }
-                if (expectedLength == 0L) throw IOException("Le fichier à ajouter est vide")
                 outputStream.flush()
             }
         }

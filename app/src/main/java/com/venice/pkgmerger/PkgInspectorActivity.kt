@@ -1145,17 +1145,11 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun runDirectEditorTask(title:String,onSuccess:(()->Unit)?=null,onFailure:((String)->Unit)?=null,operation:(report:(Long,Long,String)->Unit)->String) {
         val progress=beginInspectorProgress(title,1L)
-        ConverterForegroundService.startOperation(this,title,"Préparation du système de fichiers")
-        ConverterForegroundService.updateOperation(this,title,"Préparation du système de fichiers",-1,"Mesure du transfert en cours")
         worker.execute {
             val result=try {
-                try {
-                    "OK\n"+operation { done,total,stage -> progress.update(done,stage,total) }
-                } catch(error:Exception) {
-                    "ÉCHEC\n"+(error.message ?: error.javaClass.simpleName)
-                }
-            } finally {
-                ConverterForegroundService.finishOperation(applicationContext)
+                "OK\n"+operation { done,total,stage -> progress.update(done,stage,total) }
+            } catch(error:Exception) {
+                "ÉCHEC\n"+(error.message ?: error.javaClass.simpleName)
             }
             val success=result.startsWith("OK\n")
             progress.finish(success,result.substringAfter('\n').take(180))

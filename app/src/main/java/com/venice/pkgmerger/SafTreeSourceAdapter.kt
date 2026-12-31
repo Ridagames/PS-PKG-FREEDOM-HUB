@@ -113,23 +113,32 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
             val descriptor = readDescriptor(file).fileDescriptor
             val output = ByteArray(length)
             var done = 0
-            var zeroReads = 0
             while (done < length) {
-                val count = Os.pread(descriptor, output, done, length - done, offset + done)
+                val count = preadWithRetry(descriptor, output, done, length - done, offset + done)
                 if (count < 0) break
-                if (count == 0) {
-                    zeroReads++
-                    if (zeroReads >= 8) break
-                    try { Thread.sleep(10L) } catch (interrupted: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        throw IOException("Lecture SAF interrompue", interrupted)
-                    }
-                    continue
-                }
-                zeroReads = 0
                 done += count
             }
             if (done == output.size) output else output.copyOf(done)
+        }
+    }
+
+    private fun preadWithRetry(
+        descriptor: java.io.FileDescriptor,
+        buffer: ByteArray,
+        bufferOffset: Int,
+        length: Int,
+        fileOffset: Long
+    ): Int {
+        var zeroReads = 0
+        while (true) {
+            val count = Os.pread(descriptor, buffer, bufferOffset, length, fileOffset)
+            if (count != 0) return count
+            zeroReads++
+            if (zeroReads >= 8) throw IOException("Le fournisseur SAF ne fournit aucune donnée après plusieurs tentatives")
+            try { Thread.sleep(10L) } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Lecture SAF interrompue", interrupted)
+            }
         }
     }
 

@@ -103,15 +103,17 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
         if (offset < 0L || length < 0 || length > MAX_READ_BYTES ||
             offset > Long.MAX_VALUE - length.toLong()) throw IOException("Lecture SAF invalide")
         val file = resolve(path)?.takeIf { it.isFile } ?: throw IOException("Fichier Dump introuvable")
-        val descriptor = readDescriptor(file).fileDescriptor
-        val output = ByteArray(length)
-        var done = 0
-        while (done < length) {
-            val count = Os.pread(descriptor, output, done, length - done, offset + done)
-            if (count <= 0) break
-            done += count
+        return synchronized(descriptorLock) {
+            val descriptor = readDescriptor(file).fileDescriptor
+            val output = ByteArray(length)
+            var done = 0
+            while (done < length) {
+                val count = Os.pread(descriptor, output, done, length - done, offset + done)
+                if (count <= 0) break
+                done += count
+            }
+            if (done == output.size) output else output.copyOf(done)
         }
-        if (done == output.size) output else output.copyOf(done)
     }
 
     fun mkdir(path: String): Unit = throw IOException("Source en lecture seule")

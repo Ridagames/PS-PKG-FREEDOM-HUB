@@ -2799,15 +2799,13 @@ open class PkgInspectorHost : ConverterActivity() {
         val label=entry.path.substringAfterLast('/')+" • "+humanSize(entry.size)
         val editable=inspection?.platform!="PS3" && !isEncryptedPkgTree()
         val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-        val canEdit=editable && extension in setOf("pkg","exfat","ffpkg","ffpfs")
-        val actions=mutableListOf("📤  EXTRAIRE")
-        if(canEdit) { actions.add("♻  REMPLACER"); actions.add("🗑  SUPPRIMER") }
-        showStyledChoices(label,actions) { choice ->
-            when(actions[choice]) {
-                "📤  EXTRAIRE" -> requestSingleFileExport(entry)
-                "♻  REMPLACER" -> replaceSelectedTreeFile(entry)
-                "🗑  SUPPRIMER" -> deleteSelectedTreeFile(entry)
-            }
+        val canDelete=editable && extension in setOf("pkg","exfat","ffpkg","ffpfs")
+        if(!canDelete) {
+            showStyledText("FICHIER SÉLECTIONNÉ",label+"\nCe format est en lecture seule depuis l'arborescence. Utilise « Extraire la sélection » pour exporter ce fichier.",false)
+            return
+        }
+        showStyledChoices(label,listOf("🗑  SUPPRIMER")) { choice ->
+            if(choice==0) deleteSelectedTreeFile(entry)
         }
     }
 

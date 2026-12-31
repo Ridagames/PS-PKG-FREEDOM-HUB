@@ -2824,7 +2824,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun showFileActions(entry:TreeEntry) {
         val label=entry.path.substringAfterLast('/')+" • "+humanSize(entry.size)
         if(!entry.readable) {
-            showStyledText("ENTRÉE INDEXÉE",label+"\\nCette entrée est conservée dans l'arborescence, mais son chemin ou ses offsets ne permettent pas la lecture ou l'extraction.",false)
+            showStyledText("ENTRÉE INDEXÉE",label+"\nCette entrée est conservée dans l'arborescence, mais son chemin ou ses offsets ne permettent pas la lecture ou l'extraction.",false)
             return
         }
         val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")

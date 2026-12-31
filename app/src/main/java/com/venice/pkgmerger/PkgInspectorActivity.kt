@@ -2934,6 +2934,11 @@ open class PkgInspectorHost : ConverterActivity() {
                         }
                     },adapter)
                 if(!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
+                val createdPackage=outputRoot.findFile(finalOutputName)
+                    ?: throw IOException("Le moteur annonce une reconstruction réussie mais le nouveau PKG est introuvable.")
+                if(!createdPackage.isFile || PkgInspector.size(this,createdPackage.uri)<=0L) {
+                    throw IOException("Le nouveau PKG est vide ou illisible ; la reconstruction ne sera pas déclarée réussie.")
+                }
                 adapter.closeSources()
                 "Nouveau package créé : "+finalOutputName+"\nOriginal conservé sans modification.\n"+result.removePrefix("OK:").trim()
             } catch(failure:Exception) {
@@ -3017,6 +3022,11 @@ open class PkgInspectorHost : ConverterActivity() {
                         override fun onProgress(stage:String,done:Long,total:Long) { report(done,total,stage) }
                     },adapter)
                 if(!result.startsWith("OK:")) throw IOException(result.removePrefix("ERROR: ").ifBlank { result })
+                val createdImage=root.findFile(outputName)
+                    ?: throw IOException("Le moteur annonce une reconstruction réussie mais la nouvelle image FFPFS est introuvable.")
+                if(!createdImage.isFile || PkgInspector.size(this,createdImage.uri)<=0L) {
+                    throw IOException("La nouvelle image FFPFS est vide ou illisible ; la reconstruction ne sera pas déclarée réussie.")
+                }
                 adapter.closeSources()
                 "Nouvelle image créée : $outputName\nOriginal conservé intact.\n"+result.removePrefix("OK:").trim()
             } catch(failure:Exception) {

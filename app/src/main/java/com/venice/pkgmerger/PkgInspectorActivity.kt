@@ -3308,7 +3308,7 @@ open class PkgInspectorHost : ConverterActivity() {
                         verified=Math.addExact(verified,count.toLong())
                         if(verified>entry.size) throw IOException("La destination contient plus de données que prévu")
                         destinationDigest.update(buffer,0,count)
-                        progress.update(written+verified,"Vérification SHA-256")
+                        progress.update(safeProgressAdd(written,verified),"Vérification SHA-256")
                     }
                 } ?: throw IOException("Relecture du fichier extrait impossible")
                 if(verified!=entry.size || !sourceDigest.digest().contentEquals(destinationDigest.digest())) throw IOException("Vérification SHA-256 après extraction échouée")

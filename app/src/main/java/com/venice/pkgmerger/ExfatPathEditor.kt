@@ -649,24 +649,18 @@ internal class ExfatPathEditor(
         while(position+2<=bytes.size && codePoint<65536) {
             val value=u16(bytes,position)
             position+=2
-            if(value==0xffff) {
-                if(position+2>bytes.size) {
-                    if(position!=bytes.size || codePoint>=65536) {
-                        throw IOException("Table up-case exFAT tronquée")
-                    }
-                    // Certaines images exFAT terminent le flux RLE par 0xFFFF sans
-                    // compteur final. Le checksum du volume ayant déjà été validé,
-                    // le suffixe non encodé est traité comme une plage identité.
-                    val remaining=65536-codePoint
-                    for(index in 0 until remaining) mapping[codePoint+index]=codePoint+index
-                    codePoint=65536
-                } else {
-                    val run=u16(bytes,position)
-                    position+=2
-                    if(run<=0 || run>65536-codePoint) throw IOException("Compression de la table up-case exFAT invalide")
-                    for(index in 0 until run) mapping[codePoint+index]=codePoint+index
-                    codePoint+=run
-                }
+            if(value==codePoint) {
+                // U+FFFF peut être une entrée d'identité normale au dernier index.
+                // Le marqueur RLE 0xFFFF n'est spécial que si la valeur diffère de l'index.
+                mapping[codePoint]=codePoint
+                codePoint++
+            } else if(value==0xffff) {
+                if(position+2>bytes.size) throw IOException("Table up-case exFAT tronquée")
+                val run=u16(bytes,position)
+                position+=2
+                if(run<=0 || run>65536-codePoint) throw IOException("Compression de la table up-case exFAT invalide")
+                for(index in 0 until run) mapping[codePoint+index]=codePoint+index
+                codePoint+=run
             } else {
                 mapping[codePoint]=value
                 codePoint++

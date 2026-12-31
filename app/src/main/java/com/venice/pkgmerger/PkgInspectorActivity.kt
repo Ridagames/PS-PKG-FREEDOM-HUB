@@ -770,11 +770,12 @@ open class PkgInspectorHost : ConverterActivity() {
         // SAF rebuild upstream currently renames the rebuilt image over req.source.
         // Never expose Fake PKG write actions until the engine supports a distinct output path.
         val fakePkgWritable = isPkgContainer && isSelectedFakePackage(source,"pkg")
+        val ps3DebugWritable = inspection?.platform=="PS3" && isSelectedPs3DebugPackage(source)
         val capabilities=if(inspection?.platform=="PS3") listOf(
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"PKG PS3 NPDRM : métadonnées, arborescence, aperçu et extraction."),
-            EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Réécriture interne PS3 non implémentée."),
-            EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,false,"Réécriture interne PS3 non implémentée."),
-            EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,false,"Réécriture interne PS3 non implémentée.")
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,ps3DebugWritable,if(ps3DebugWritable) "Ajout par reconstruction d'un nouveau PKG DEBUG ; original conservé." else "PKG retail signé : signature Sony requise pour reconstruire."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.DELETE,ps3DebugWritable,if(ps3DebugWritable) "Suppression par reconstruction d'un nouveau PKG DEBUG ; original conservé." else "PKG retail signé : signature Sony requise pour reconstruire."),
+            EditorFormatSupport.Capability(EditorFormatSupport.Operation.REPLACE,ps3DebugWritable,if(ps3DebugWritable) "Remplacement par reconstruction d'un nouveau PKG DEBUG ; original conservé." else "PKG retail signé : signature Sony requise pour reconstruire.")
         ) else if(isPkgContainer && !fakePkgWritable) listOf(
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.INSPECT,true,"Lecture seule : package retail officiel, format inconnu ou classification non vérifiable."),
             EditorFormatSupport.Capability(EditorFormatSupport.Operation.ADD,false,"Seuls les PKG fake (.pkg) vérifiés peuvent être modifiés."),
@@ -791,6 +792,10 @@ open class PkgInspectorHost : ConverterActivity() {
             label+" : "+(if(c.enabled) "DISPONIBLE" else "NON DISPONIBLE")+"\n"+c.limit
         }
         val options=mutableListOf<String>()
+        if(ps3DebugWritable) {
+            options.add("AJOUTER UN FICHIER DANS LE PKG PS3")
+            options.add("CRÉER UN DOSSIER DANS LE PKG PS3")
+        }
         if(fakePkgWritable) {
             options.add("AJOUTER UN FICHIER DANS LE FAKE PKG")
             options.add("CRÉER UN DOSSIER DANS LE FAKE PKG")
@@ -814,6 +819,8 @@ open class PkgInspectorHost : ConverterActivity() {
         options.add("CAPACITÉS ET LIMITES")
         showStyledChoices("ÉDITEUR DIRECT",options) { choice ->
             when(options[choice]) {
+                "AJOUTER UN FICHIER DANS LE PKG PS3" -> showAddOptions("")
+                "CRÉER UN DOSSIER DANS LE PKG PS3" -> createPs3PkgDirectory("")
                 "AJOUTER UN FICHIER DANS LE FAKE PKG" -> showAddOptions("")
                 "CRÉER UN DOSSIER DANS LE FAKE PKG" -> promptDirectPath("CHEMIN DU NOUVEAU DOSSIER") { path ->
                     showStyledChoices("CRÉER LE DOSSIER « "+path+" » DANS UN NOUVEAU FAKE PKG ?",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
@@ -1949,8 +1956,9 @@ open class PkgInspectorHost : ConverterActivity() {
                 }
                 inspection=treeInfo
                 val selectedExt=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+                val ps3CanRebuild=selectedUri?.let { isSelectedPs3DebugPackage(it) }==true
                 treeRootAddButton?.visibility=if(
-                    result.platform=="PS3" || selectedExt !in setOf("pkg","exfat","ffpkg","ffpfs")
+                    selectedExt !in setOf("pkg","exfat","ffpkg","ffpfs") || (result.platform=="PS3" && !ps3CanRebuild)
                 ) View.GONE else View.VISIBLE
                 indexedTrophies=result.files.filter { isTrophyFile(it.path) }
                 indexedActivities=result.files.filter { isActivityFile(it.path) }
@@ -1962,7 +1970,8 @@ open class PkgInspectorHost : ConverterActivity() {
                 val sourceFiles=result.files.size
                 val duplicateCount=(sourceFiles-indexedFiles).coerceAtLeast(0)
                 treeStatus.text=if(result.platform=="PS3") {
-                    if(sourceFiles>0) "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  APERÇU / EXTRACTION  •  MODIFICATION DÉSACTIVÉE"
+                    if(sourceFiles>0 && ps3CanRebuild) "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  RECONSTRUCTION DEBUG DISPONIBLE"
+                    else if(sourceFiles>0) "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  RETAIL SIGNÉ : LECTURE / EXTRACTION"
                     else "INDEX PS3 INDISPONIBLE  •  MÉTADONNÉES UNIQUEMENT  •  EXTRACTION INDISPONIBLE"
                 } else if(isEncryptedPkgTree()) {
                     "INDEX INTERNE DU PKG  •  "+sourceFiles+" FICHIERS  •  APERÇU / EXTRACTION  •  MODIFICATION INTERNE NON DISPONIBLE"
@@ -2698,7 +2707,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 setTextColor(themeColors().second)
                 typeface=Typeface.DEFAULT_BOLD
             },LinearLayout.LayoutParams(0,dp(36),1f))
-            if(inspection?.platform!="PS3" && selectedExtension.lowercase(Locale.ROOT).removePrefix(".") in setOf("pkg","exfat","ffpkg","ffpfs")) {
+            if((inspection?.platform!="PS3" || selectedUri?.let { isSelectedPs3DebugPackage(it) }==true) && selectedExtension.lowercase(Locale.ROOT).removePrefix(".") in setOf("pkg","exfat","ffpkg","ffpfs")) {
                 rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions("") },
                     LinearLayout.LayoutParams(dp(124),dp(44)))
             }
@@ -2770,7 +2779,7 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
             val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
             val supportsAdd=extension in setOf("pkg","exfat","ffpkg","ffpfs")
-            if(isDir && supportsAdd && inspection?.platform!="PS3") {
+            if(isDir && supportsAdd && (inspection?.platform!="PS3" || selectedUri?.let { isSelectedPs3DebugPackage(it) }==true)) {
                 row.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions(entry.path) },
                     LinearLayout.LayoutParams(dp(124),dp(44)).apply { leftMargin=dp(6) })
             }

@@ -2980,43 +2980,54 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     ): Long {
         if (requested <= 0L) return 0L
         if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Transfert annulé")
-        val transferred = input.transferTo(inputOffset, requested, output)
+        var transferFailure: IOException? = null
+        val transferred = try {
+            input.transferTo(inputOffset, requested, output)
+        } catch (failure: IOException) {
+            transferFailure = failure
+            0L
+        }
         if (transferred > 0L) return transferred
 
-        val capacity = minOf(requested, 1024L * 1024L).toInt()
-        val buffer = java.nio.ByteBuffer.allocateDirect(capacity)
-        var read = 0
-        var readAttempts = 0
-        while (read == 0) {
-            if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Transfert annulé")
-            buffer.clear()
-            buffer.limit(capacity)
-            read = input.read(buffer, inputOffset)
-            if (read < 0) throw IllegalStateException("Fin de fichier inattendue pendant le transfert SAF")
-            if (read == 0) {
-                readAttempts++
-                if (readAttempts >= 8) throw IllegalStateException("Le fournisseur SAF ne fournit aucune donnée après plusieurs tentatives")
-                Thread.yield()
+        try {
+            val capacity = minOf(requested, 1024L * 1024L).toInt()
+            val buffer = java.nio.ByteBuffer.allocateDirect(capacity)
+            var read = 0
+            var readAttempts = 0
+            while (read == 0) {
+                if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Transfert annulé")
+                buffer.clear()
+                buffer.limit(capacity)
+                read = input.read(buffer, inputOffset)
+                if (read < 0) throw IllegalStateException("Fin de fichier inattendue pendant le transfert SAF")
+                if (read == 0) {
+                    readAttempts++
+                    if (readAttempts >= 8) throw IllegalStateException("Le fournisseur SAF ne fournit aucune donnée après plusieurs tentatives")
+                    Thread.sleep(10L)
+                }
             }
-        }
-        buffer.flip()
-        var written = 0
-        var writeAttempts = 0
-        while (buffer.hasRemaining()) {
-            if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Transfert annulé")
-            val count = output.write(buffer, outputOffset + written)
-            if (count < 0) throw IllegalStateException("Écriture de sortie interrompue pendant le transfert SAF")
-            if (count == 0) {
-                writeAttempts++
-                if (writeAttempts >= 8) throw IllegalStateException("Le fournisseur SAF n'accepte aucune écriture après plusieurs tentatives")
-                Thread.yield()
-            } else {
-                written += count
-                writeAttempts = 0
+            buffer.flip()
+            var written = 0
+            var writeAttempts = 0
+            while (buffer.hasRemaining()) {
+                if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Transfert annulé")
+                val count = output.write(buffer, outputOffset + written)
+                if (count < 0) throw IllegalStateException("Écriture de sortie interrompue pendant le transfert SAF")
+                if (count == 0) {
+                    writeAttempts++
+                    if (writeAttempts >= 8) throw IllegalStateException("Le fournisseur SAF n'accepte aucune écriture après plusieurs tentatives")
+                    Thread.sleep(10L)
+                } else {
+                    written += count
+                    writeAttempts = 0
+                }
             }
+            output.position(outputOffset + written)
+            written.toLong()
+        } catch (fallbackFailure: Exception) {
+            transferFailure?.let(fallbackFailure::addSuppressed)
+            throw fallbackFailure
         }
-        output.position(outputOffset + written)
-        return written.toLong()
     }
 
     private fun size(u: Uri): Long = PkgInspector.size(this, u)

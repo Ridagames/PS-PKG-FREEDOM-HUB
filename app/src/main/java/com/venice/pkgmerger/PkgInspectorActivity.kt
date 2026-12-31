@@ -723,7 +723,7 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         content.background=normalBg
         content.addView(TextView(this).apply {
-            text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=if(label.contains("MENU")) 12.5f else 11f
+            text=localizedInspectorText(label); setTextColor(Color.WHITE); textSize=if(label.contains("MENU",ignoreCase=true)) 13f else 11f
             setShadowLayer(dp(5).toFloat(),0f,0f,Color.argb(110,255,255,255))
             setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
             maxLines=1

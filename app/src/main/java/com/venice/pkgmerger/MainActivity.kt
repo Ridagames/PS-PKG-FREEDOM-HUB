@@ -2665,8 +2665,12 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                     ?: throw IllegalStateException("Ouverture de la source impossible")
                 ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
                         val channel = input.channel
-                        val total = channel.size()
-                        if (total <= 0L) throw IllegalStateException("Fichier source vide ou illisible")
+                        val total = size(sourceUri)
+                        if (total <= 0L) throw IllegalStateException("Taille de la source indisponible ou fichier vide")
+                        val descriptorSize = channel.size()
+                        if (descriptorSize > 0L && descriptorSize != total) {
+                            throw IllegalStateException("La taille du descripteur ne correspond pas aux métadonnées du fichier source")
+                        }
                         val maxPartSize = 3_900_000_000L
                         var written = 0L
                         var index = 0
@@ -2841,7 +2845,12 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                                 ?: throw IllegalStateException("Lecture impossible : ${getFileName(uri)}")
                             ParcelFileDescriptor.AutoCloseInputStream(inPfd).use { inputStream ->
                                     val inChannel = inputStream.channel
-                                    val inputSize = inChannel.size()
+                                    val inputSize = size(uri)
+                                    if (inputSize <= 0L) throw IllegalStateException("Taille source indisponible : ${getFileName(uri)}")
+                                    val descriptorSize = inChannel.size()
+                                    if (descriptorSize > 0L && descriptorSize != inputSize) {
+                                        throw IllegalStateException("La taille du descripteur ne correspond pas aux métadonnées : ${getFileName(uri)}")
+                                    }
                                     var inputOffset = 0L
                                     while (inputOffset < inputSize && !cancelled) {
                                         val chunk = minOf(inputSize - inputOffset, 16L * 1024L * 1024L)
@@ -2869,7 +2878,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                             }
                         }
                         outChannel.force(true)
-                        if (outChannel.size() != done) throw IllegalStateException("Taille finale du fichier incohérente")
+                        val reportedOutputSize = size(out)
+                        if (reportedOutputSize > 0L && reportedOutputSize != done) {
+                            throw IllegalStateException("Taille finale du fichier incohérente : $reportedOutputSize / $done octets")
+                        }
                 }
                 if (cancelled) throw InterruptedException("Fusion annulée")
                 if (total > 0L && done != total) throw IllegalStateException("Fusion incomplète : $done / $total octets")

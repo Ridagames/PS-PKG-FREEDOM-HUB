@@ -3040,7 +3040,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         if (transferred > 0L) return transferred
 
         return try {
-            val capacity = minOf(requested, 1024L * 1024L).toInt
+            val capacity = minOf(requested, 1024L * 1024L).toInt()
             val buffer = java.nio.ByteBuffer.allocateDirect(capacity)
             var read = 0
             var readAttempts = 0

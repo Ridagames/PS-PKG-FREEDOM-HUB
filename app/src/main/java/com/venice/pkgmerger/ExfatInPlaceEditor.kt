@@ -141,9 +141,20 @@ internal class ExfatInPlaceEditor(
         input.use { stream ->
             destination.outputStream().buffered(256 * 1024).use { output ->
                 val buffer = ByteArray(256 * 1024)
+                var zeroReads = 0
                 while (true) {
                     val count = stream.read(buffer)
                     if (count < 0) break
+                    if (count == 0) {
+                        zeroReads++
+                        if (zeroReads >= 8) throw IOException("Le fournisseur SAF ne fournit aucune donnée pendant la préparation exFAT.")
+                        try { Thread.sleep(10L) } catch (interrupted: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            throw interrupted
+                        }
+                        continue
+                    }
+                    zeroReads = 0
                     length = Math.addExact(length, count.toLong())
                     output.write(buffer, 0, count)
                     onProgress(length, 0L, "Préparation du remplacement exFAT")

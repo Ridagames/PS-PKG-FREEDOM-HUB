@@ -1466,10 +1466,18 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
 
     private fun copyCancellable(input: java.io.InputStream, output: java.io.OutputStream) {
         val buffer = ByteArray(1024 * 1024)
+        var zeroReads = 0
         while (true) {
             checkConversionCancelled()
             val count = input.read(buffer)
             if (count < 0) break
+            if (count == 0) {
+                zeroReads++
+                if (zeroReads >= 8) throw IOException("Le fournisseur SAF ne fournit aucune donnée pendant la copie.")
+                Thread.sleep(10L)
+                continue
+            }
+            zeroReads = 0
             output.write(buffer, 0, count)
         }
         output.flush()

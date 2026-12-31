@@ -44,6 +44,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                 )
                 if (h.type != 1 || h.metaOffset != 0xC0L || h.metaCount !in 1..1024 ||
                     h.headerSize !in 0x80..(4 * 1024 * 1024) || h.itemCount !in 1..500000 ||
+                    h.dataOffset < 0L || h.dataSize < 0L || h.totalSize <= 0L ||
                     h.dataOffset != h.metaOffset + h.headerSize.toLong() ||
                     h.dataOffset > channel.size() || h.dataSize > channel.size() - h.dataOffset ||
                     h.totalSize != h.dataOffset + h.dataSize + 0x60L ||

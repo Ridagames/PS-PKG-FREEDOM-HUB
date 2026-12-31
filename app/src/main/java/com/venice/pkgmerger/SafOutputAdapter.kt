@@ -297,6 +297,7 @@ internal class SafOutputAdapter(
     }
 
     private fun rename(from: String, to: String, replace: Boolean) {
+        if (from == to) return
         outputPath(from)
         outputPath(to)
         val fromParentPath = from.substringBeforeLast('/', "")
@@ -356,9 +357,15 @@ internal class SafOutputAdapter(
 
     fun remove(path: String) {
         outputPath(path)
-        val d = document(path)
+        val parentPath = path.substringBeforeLast('/', "")
+        val name = path.substringAfterLast('/')
+        val parent = document(parentPath)
+        val d = parent.findFile(name) ?: throw java.io.FileNotFoundException(path)
         val uri = d.uri
         if (!d.delete()) throw IOException("Suppression SAF impossible : $path")
+        if (parent.findFile(name) != null) {
+            throw IOException("Le fournisseur SAF a signalé la suppression, mais l'entrée existe toujours : $path")
+        }
         handles.entries.removeIf { entry ->
             if (entry.value.uri == uri) {
                 runCatching { entry.value.pfd?.close() }

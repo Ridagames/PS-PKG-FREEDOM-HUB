@@ -2738,7 +2738,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 val leftovers = created.filterNot { runCatching { it.delete() }.getOrDefault(false) }
                     .mapNotNull { it.name }
                 if (leftovers.isNotEmpty()) {
-                    failure += " • Nettoyage incomplet, fichiers restants : " + leftovers.joinToString(", ")
+                    failure = (failure ?: "Échec du découpage") + " • Nettoyage incomplet, fichiers restants : " + leftovers.joinToString(", ")
                 }
             }
             val deletedSourceCount = if (success && deleteSourcesAfterSuccess) deleteSourceDocuments(listOf(sourceUri)) else 0
@@ -2899,7 +2899,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 }.getOrDefault(false) || runCatching {
                     DocumentFile.fromSingleUri(this, out)?.delete() == true
                 }.getOrDefault(false)
-                if (!removed) failure += " • Le fichier de fusion incomplet n'a pas pu être supprimé."
+                if (!removed) failure = (failure ?: "Échec de la fusion") + " • Le fichier de fusion incomplet n'a pas pu être supprimé."
             }
             val deletedSourceCount = if (success && deleteSourcesAfterSuccess) deleteSourceDocuments(list) else 0
             ui.post {

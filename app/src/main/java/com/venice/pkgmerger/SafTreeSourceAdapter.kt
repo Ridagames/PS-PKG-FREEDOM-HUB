@@ -2,11 +2,13 @@ package com.venice.pkgmerger
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.system.Os
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.LinkedHashMap
 
 /** Accès SAF strictement en lecture seule à un dossier Dump sélectionné. */
 internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val rootPath: String) {
@@ -14,6 +16,29 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
     private val resolver = app.contentResolver
     private val root = DocumentFile.fromTreeUri(app, treeUri)
         ?: throw IOException("Dossier SAF inaccessible")
+    private val descriptorLock = Any()
+    private val readDescriptors = LinkedHashMap<String, ParcelFileDescriptor>(16, 0.75f, true)
+
+    private fun readDescriptor(file: DocumentFile): ParcelFileDescriptor = synchronized(descriptorLock) {
+        val key = file.uri.toString()
+        readDescriptors[key]?.let { return@synchronized it }
+        val opened = resolver.openFileDescriptor(file.uri, "r")
+            ?: throw IOException("Ouverture SAF impossible")
+        readDescriptors[key] = opened
+        while (readDescriptors.size > 16) {
+            val eldest = readDescriptors.entries.iterator().next()
+            readDescriptors.remove(eldest.key)
+            runCatching { eldest.value.close() }
+        }
+        opened
+    }
+
+    fun close() {
+        synchronized(descriptorLock) {
+            readDescriptors.values.forEach { runCatching { it.close() } }
+            readDescriptors.clear()
+        }
+    }
 
     private fun resolve(path: String): DocumentFile? {
         val normalized = path.trimStart('/').trimEnd('/')
@@ -78,17 +103,15 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
         if (offset < 0L || length < 0 || length > MAX_READ_BYTES ||
             offset > Long.MAX_VALUE - length.toLong()) throw IOException("Lecture SAF invalide")
         val file = resolve(path)?.takeIf { it.isFile } ?: throw IOException("Fichier Dump introuvable")
-        val pfd = resolver.openFileDescriptor(file.uri, "r") ?: throw IOException("Ouverture SAF impossible")
-        return pfd.use {
-            val output = ByteArray(length)
-            var done = 0
-            while (done < length) {
-                val count = Os.pread(it.fileDescriptor, output, done, length - done, offset + done)
-                if (count <= 0) break
-                done += count
-            }
-            if (done == output.size) output else output.copyOf(done)
+        val descriptor = readDescriptor(file).fileDescriptor
+        val output = ByteArray(length)
+        var done = 0
+        while (done < length) {
+            val count = Os.pread(descriptor, output, done, length - done, offset + done)
+            if (count <= 0) break
+            done += count
         }
+        if (done == output.size) output else output.copyOf(done)
     }
 
     fun mkdir(path: String): Unit = throw IOException("Source en lecture seule")

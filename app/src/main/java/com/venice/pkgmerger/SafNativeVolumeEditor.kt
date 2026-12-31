@@ -44,7 +44,7 @@ internal object SafNativeVolumeEditor {
                 val reportedSize = maxOf(statSize, providerSize)
                 if (reportedSize == 0L) {
                     val probe = ByteArray(1)
-                    if (Os.pread(descriptor, probe, 0, 1, 0L) > 0) {
+                    if (preadWithRetry(descriptor, probe) > 0) {
                         throw IOException("Le fournisseur SAF ne rapporte pas la taille du fichier de remplacement ; opération refusée pour éviter un fichier tronqué.")
                     }
                 }
@@ -75,6 +75,20 @@ internal object SafNativeVolumeEditor {
         } finally {
             try { replacementPfd?.close() } catch (_: Exception) {}
             try { sourcePfd.close() } catch (_: Exception) {}
+        }
+    }
+
+    private fun preadWithRetry(fd: java.io.FileDescriptor, buffer: ByteArray): Int {
+        var zeroReads = 0
+        while (true) {
+            val count = Os.pread(fd, buffer, 0, buffer.size, 0L)
+            if (count != 0) return count
+            zeroReads++
+            if (zeroReads >= 8) throw IOException("Le fournisseur SAF ne permet pas de mesurer le fichier de remplacement.")
+            try { Thread.sleep(10L) } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Mesure du fichier de remplacement interrompue.", interrupted)
+            }
         }
     }
 

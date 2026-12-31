@@ -844,9 +844,9 @@ open class PkgInspectorHost : ConverterActivity() {
                     showStyledChoices("exFAT : SUPPRESSION DÉFINITIVE\nLe volume peut devenir inutilisable. Continuer ?",listOf("ANNULER","JE CONFIRME")) { selected ->
                         if(selected==1) runDirectEditorTask("SUPPRESSION exFAT") { report ->
                             val result=ExfatPathEditor(this,source,selectedExfatPartitionOffset,selectedExfatPartitionLength) { done,total,stage -> report(done,total,stage) }.deletePath(path)
-                            val reclamationMessage = when (result.clustersReclaimed) {
-                                true -> "Clusters de données et entrées FAT/bitmap libérés dans la même transaction."
-                                false -> "Aucun cluster de données n'était alloué."
+                            val reclamationMessage = when {
+                                result.clustersReclaimed > 0L -> "Clusters de données et entrées FAT/bitmap libérés dans la même transaction."
+                                else -> "Aucun cluster de données n'était alloué."
                             }
                             "Entrée $path supprimée directement dans le volume. ${result.entrySetBytes} octets d'entry-set traités ; $reclamationMessage"
                         }

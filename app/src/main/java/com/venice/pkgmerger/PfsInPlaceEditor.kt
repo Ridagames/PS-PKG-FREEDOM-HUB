@@ -68,7 +68,25 @@ internal class PfsInPlaceEditor(
     }
 
     fun createDirectory(internalPath: String) {
-        SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "mkdir", internalPath)
+        val normalized=internalPath.replace('\\','/').trim('/')
+        if(normalized.isBlank() || normalized.split('/').any { it.isBlank() || it=="." || it==".." }) {
+            throw IOException("Chemin de dossier PFS invalide")
+        }
+        SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "mkdir", normalized)
+        // Ne jamais annoncer une création réussie sans relire le nouvel inode
+        // et confirmer qu'il est réellement référencé comme dossier.
+        verifyDirectoryExists(normalized)
+    }
+
+    fun verifyDirectoryExists(internalPath:String) {
+        val g=loadGeometry()
+        var current=readInode(g,g.superRoot)
+        for(part in internalPath.replace('\\','/').trim('/').split('/')) {
+            if(part.isBlank() || part=="." || part=="..") throw IOException("Chemin de dossier PFS invalide")
+            if(!current.isDirectory()) throw IOException("Un composant du chemin PFS n'est pas un dossier : $part")
+            current=readInode(g,findChild(g,current,part))
+        }
+        if(!current.isDirectory()) throw IOException("L'entrée PFS existe, mais ce n'est pas un dossier : $internalPath")
     }
 
     private fun loadGeometry(): Geometry {

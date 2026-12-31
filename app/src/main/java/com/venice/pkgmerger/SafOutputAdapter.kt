@@ -182,7 +182,9 @@ internal class SafOutputAdapter(
     }
 
     fun readAt(path: String, offset: Long, length: Int): ByteArray {
-        if (offset < 0 || length < 0) throw IOException("Lecture SAF invalide")
+        if (offset < 0 || length < 0 || offset > Long.MAX_VALUE - length.toLong()) {
+            throw IOException("Lecture SAF invalide")
+        }
         val d = document(path)
         if (isInputPath(path)) {
             return synchronized(sourceReadLock) {
@@ -232,7 +234,9 @@ internal class SafOutputAdapter(
     private fun handle(id: Long): Handle = handles[id] ?: throw IOException("Handle SAF inconnu")
 
     fun writeAt(id: Long, offset: Long, bytes: ByteArray) {
-        if (offset < 0) throw IOException("Position d'écriture invalide")
+        if (offset < 0 || offset > Long.MAX_VALUE - bytes.size.toLong()) {
+            throw IOException("Position d'écriture invalide")
+        }
         val pfd = handle(id).pfd ?: throw IOException("Fichier SAF fermé")
         var done = 0
         while (done < bytes.size) {

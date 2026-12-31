@@ -18,6 +18,9 @@ internal object SafNativeVolumeEditor {
         internalPath: String,
         replacementUri: Uri? = null
     ): JSONObject {
+        if (replacementUri != null && replacementUri == sourceUri) {
+            throw IOException("Le fichier de remplacement ne peut pas être l'image source elle-même")
+        }
         val resolver = context.applicationContext.contentResolver
         val sourcePfd = resolver.openFileDescriptor(sourceUri, "rw")
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en lecture/écriture")

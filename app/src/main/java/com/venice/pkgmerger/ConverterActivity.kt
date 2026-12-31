@@ -135,7 +135,7 @@ open class ConverterActivity : Activity() {
                 converterScreenBuilt = true
                 scheduleUniverseBus()
             }
-            themeChanged || languageChanged -> rebuildForUniverseChange()
+            themeChanged || languageChanged -> rebuildForUniverseChange(preserveMediaPosition = !themeChanged)
             else -> {
                 showToolView(rootFrame)
                 resumeConverterMedia()
@@ -550,12 +550,19 @@ open class ConverterActivity : Activity() {
     }
 
 
-    private fun rebuildForUniverseChange() {
+    private fun rebuildForUniverseChange(preserveMediaPosition: Boolean = true) {
         // Conserver la position lors d'une reconstruction du même univers (ex. langue).
-        val currentVideoPosition = runCatching { universeVideo?.currentPosition ?: 0 }.getOrDefault(0)
-        val currentMusicPosition = runCatching { universeMusicPlayer?.currentPosition ?: 0 }.getOrDefault(0)
-        if (currentVideoPosition > 0) converterVideoResumePositionMs = currentVideoPosition
-        if (currentMusicPosition > 0) converterMusicResumePositionMs = currentMusicPosition
+        // Un changement réel d'univers doit repartir du début et ne jamais réutiliser
+        // la position de lecture de la vidéo ou de la musique de l'ancien univers.
+        if (preserveMediaPosition) {
+            val currentVideoPosition = runCatching { universeVideo?.currentPosition ?: 0 }.getOrDefault(0)
+            val currentMusicPosition = runCatching { universeMusicPlayer?.currentPosition ?: 0 }.getOrDefault(0)
+            if (currentVideoPosition > 0) converterVideoResumePositionMs = currentVideoPosition
+            if (currentMusicPosition > 0) converterMusicResumePositionMs = currentMusicPosition
+        } else {
+            converterVideoResumePositionMs = 0
+            converterMusicResumePositionMs = 0
+        }
         // Détruire complètement les médias et animations de l'ancien univers.
         universeHandler.removeCallbacksAndMessages(null)
         coverGlowAnimator?.cancel()
@@ -856,7 +863,7 @@ open class ConverterActivity : Activity() {
                 getSharedPreferences("pkg_prefs", MODE_PRIVATE).edit().putString("theme", selected).apply()
                 (this as? MainActivity)?.applyThemeFromConverterInSameActivity(selected)
                 theme = resolveTheme(selected)
-                rebuildForUniverseChange()
+                rebuildForUniverseChange(preserveMediaPosition = false)
                 toast(tr("universe_changed") + selected)
             }
         }

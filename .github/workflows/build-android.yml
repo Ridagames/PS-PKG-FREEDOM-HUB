@@ -64,6 +64,38 @@ jobs:
               raise SystemExit("Dump Forge v0.7.3 : gestion native de la reconstruction non destructive absente")
           PY
 
+          # Android passe les fichiers SAF par l'adaptateur Flink local du moteur.
+          # Une reconstruction non destructive peut lire cette source et écrire sa sortie
+          # via SafOutputAdapter ; seuls SMB/NFS/FTP restent bloqués comme sources/sorties réseau.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/edit_job.rs")
+          source = path.read_text()
+          replacements = [
+              (
+                  "if elsewhere(req) && crate::remote::is_remote(&req.output) {",
+                  "if elsewhere(req) && crate::remote::is_remote(&req.output) && !crate::remote::is_flink(&req.output) {",
+                  "sortie SAF Flink distincte"
+              ),
+              (
+                  "if crate::net::is_network(&req.source) {",
+                  "if crate::net::is_network(&req.source) && !(req.edit_rebuild && crate::remote::is_flink(&req.source)) {",
+                  "source SAF Flink en reconstruction"
+              ),
+              (
+                  "if crate::net::is_network(&image) {",
+                  "if crate::net::is_network(&image) && !(req.edit_rebuild && crate::remote::is_flink(&image)) {",
+                  "scan SAF Flink en reconstruction"
+              ),
+          ]
+          for old, new, label in replacements:
+              if source.count(old) != 1:
+                  raise SystemExit(f"Patch Android SAF {label}: ancre attendue une fois, trouvée {source.count(old)}")
+              source = source.replace(old, new, 1)
+          path.write_text(source)
+          print("Dump Forge Android : reconstruction SAF Flink non destructive autorisée ; SMB/NFS/FTP restent bloqués.")
+          PY
+
           # Précontrôle : vérifie tous les points d'insertion sur la source vierge avant le moindre patch.
           python3 - <<'PY'
           from pathlib import Path

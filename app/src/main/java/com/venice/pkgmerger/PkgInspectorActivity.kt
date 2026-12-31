@@ -226,17 +226,17 @@ open class PkgInspectorHost : ConverterActivity() {
             orientation=LinearLayout.VERTICAL
             clipChildren=false
             clipToPadding=false
-            setPadding(dp(12),dp(12),dp(12),dp(12))
+            setPadding(dp(16),dp(16),dp(16),dp(24))
             setBackgroundColor(if(currentTheme=="CLASSIC") cfg.first else Color.TRANSPARENT)
             elevation=dp(1).toFloat()
         }
         val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(4),0,dp(10)); clipChildren=false; clipToPadding=false }
-        val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false; setLayerType(View.LAYER_TYPE_SOFTWARE,null) }
-        titleView=TextView(this).apply { text="✦  PKG\n    INSPECTOR"; textSize=18f; maxLines=2; includeFontPadding=false; setLineSpacing(dp(1).toFloat(),1.0f); setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD); letterSpacing=.045f; setPadding(dp(28),dp(22),dp(32),dp(22)); setLayerType(View.LAYER_TYPE_SOFTWARE,null); setShadowLayer(dp(20).toFloat(),0f,0f,cfg.second) }
+        val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false;  }
+        titleView=TextView(this).apply { text="✦  PKG\n    INSPECTOR"; textSize=18f; maxLines=2; includeFontPadding=false; setLineSpacing(dp(1).toFloat(),1.0f); setTextColor(cfg.third); typeface=Typeface.create("sans-serif-black",Typeface.BOLD); letterSpacing=.045f; setPadding(dp(20),dp(10),dp(20),dp(10)); setShadowLayer(dp(20).toFloat(),0f,0f,cfg.second) }
         heading.addView(titleView)
         heading.addView(TextView(this).apply { text="PS PKG FREEDOM HUB  •  ADVANCED PACKAGE EXPLORER"; textSize=8.5f; letterSpacing=.12f; setTextColor(cfg.second); typeface=Typeface.DEFAULT_BOLD })
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(hubButton("⚙ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(dp(132),dp(52)).apply { leftMargin=dp(8) })
+        header.addView(hubButton("⚙️ MENU", "secondary",true) { showInspectorMenu() },LinearLayout.LayoutParams(-2,-2).apply { leftMargin=dp(8) })
         inspectorScroll=ScrollView(this).apply {
             isFillViewport=false
             overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -706,10 +706,12 @@ open class PkgInspectorHost : ConverterActivity() {
             gravity=Gravity.CENTER_VERTICAL
             setPadding(0,dp(2),0,dp(2))
         }
+        val isMenu=label.contains("MENU",ignoreCase=true)
         val content=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
             gravity=Gravity.CENTER
-            setPadding(dp(11),dp(8),dp(11),dp(8))
+            setPadding(if(isMenu) dp(16) else dp(11),if(isMenu) dp(14) else dp(8),
+                if(isMenu) dp(16) else dp(11),if(isMenu) dp(14) else dp(8))
         }
         val normalBg=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.parseColor(bgHex),Color.parseColor(p.press))).apply {
             cornerRadius=dp(10).toFloat()
@@ -726,7 +728,7 @@ open class PkgInspectorHost : ConverterActivity() {
             setTypeface(null,Typeface.BOLD); gravity=Gravity.CENTER
             maxLines=1
         },LinearLayout.LayoutParams(-2,-2))
-        container.addView(content,LinearLayout.LayoutParams(-2,dp(36)))
+        container.addView(content,LinearLayout.LayoutParams(-2,-2))
         container.isClickable=true
         container.isFocusable=true
         container.setOnClickListener {

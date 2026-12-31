@@ -124,17 +124,26 @@ internal class SafOutputAdapter(
         return current
     }
 
+    private fun descriptorSize(pfd: ParcelFileDescriptor, fallback: Long): Long {
+        val statSize = Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
+        if (statSize > 0L) return statSize
+        val seekSize = runCatching {
+            Os.lseek(pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_END)
+        }.getOrNull()?.coerceAtLeast(0L) ?: 0L
+        return maxOf(statSize, seekSize, fallback)
+    }
+
     private fun documentSize(file: DocumentFile, path: String): Long {
         if (file.isDirectory) return 0L
         val providerSize = file.length().coerceAtLeast(0L)
-        if (!isInputPath(path)) return providerSize
         return try {
-            synchronized(sourceReadLock) {
-                val pfd = cachedSourceDescriptor(path, file.uri)
-                val statSize = Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
-                if (statSize > 0L) statSize
-                else runCatching { Os.lseek(pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_END) }
-                    .getOrDefault(providerSize).coerceAtLeast(0L).takeIf { it > 0L } ?: providerSize
+            if (isInputPath(path)) {
+                synchronized(sourceReadLock) {
+                    descriptorSize(cachedSourceDescriptor(path, file.uri), providerSize)
+                }
+            } else {
+                resolver.openFileDescriptor(file.uri, "r")?.use { descriptorSize(it, providerSize) }
+                    ?: providerSize
             }
         } catch (_: Exception) { providerSize }
     }

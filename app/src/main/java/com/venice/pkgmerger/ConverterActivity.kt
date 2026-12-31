@@ -1654,6 +1654,8 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
         universeBus?.animate()?.cancel()
         runCatching { universeBusPlayer?.stop(); universeBusPlayer?.release() }
         universeBusPlayer = null
+        runCatching { universeMusicPlayer?.stop(); universeMusicPlayer?.release() }
+        universeMusicPlayer = null
         coverGlowAnimator?.cancel()
         coverGlowAnimator = null
         runCatching { clickPlayer?.release() }

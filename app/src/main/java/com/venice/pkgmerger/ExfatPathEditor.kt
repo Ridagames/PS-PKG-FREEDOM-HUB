@@ -3,6 +3,7 @@ package com.venice.pkgmerger
 import android.content.Context
 import android.net.Uri
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -238,7 +239,7 @@ internal class ExfatPathEditor(
     }
 
 
-    data class AddResult(val path:String,val bytes:Int,val clusters:Int)
+    data class AddResult(val path:String,val bytes:Long,val clusters:Int)
 
     /**
      * Ajoute un fichier dans un répertoire existant du volume sélectionné.
@@ -247,13 +248,20 @@ internal class ExfatPathEditor(
      */
     fun addPath(internalPath:String,replacementUri:Uri):AddResult {
         if(replacementUri==sourceUri) throw IOException("La source exFAT ne peut pas être son propre fichier à ajouter")
-        return addEntry(internalPath,readAddSource(replacementUri),false)
+        val staged = File.createTempFile("exfat-add-", ".bin", app.cacheDir)
+        try {
+            val replacementLength = copyAddSource(replacementUri, staged)
+            if (replacementLength <= 0L) throw IOException("Le fichier à ajouter est vide")
+            return addEntry(internalPath,staged,replacementLength,false)
+        } finally {
+            staged.delete()
+        }
     }
 
     /** Crée un dossier exFAT vide dans un répertoire existant avec un cluster initial alloué. */
-    fun createDirectory(internalPath:String):AddResult = addEntry(internalPath,ByteArray(0),true)
+    fun createDirectory(internalPath:String):AddResult = addEntry(internalPath,null,0L,true)
 
-    private fun addEntry(internalPath:String,replacement:ByteArray,isDirectory:Boolean):AddResult {
+    private fun addEntry(internalPath:String,replacementFile:File?,replacementLength:Long,isDirectory:Boolean):AddResult {
         if(partitionOffset<0L) throw IOException("Offset de partition exFAT invalide")
         val normalized=internalPath.replace('\\','/')
         val parts=normalized.split('/')
@@ -385,18 +393,16 @@ internal class ExfatPathEditor(
             throw IOException("Le répertoire parent chevauche les métadonnées système exFAT")
         }
         val neededClusters=if(isDirectory) 1L else try {
-            Math.addExact(replacement.size.toLong(),clusterSize-1L)/clusterSize
+            Math.addExact(replacementLength,clusterSize-1L)/clusterSize
         } catch(_:ArithmeticException) { throw IOException("Nombre de clusters nécessaires débordant") }
         if(neededClusters<=0L || neededClusters>clusterCount || neededClusters>MAX_ADD_CLUSTERS) {
-            throw IOException("Nombre de clusters requis non pris en charge")
+            throw IOException("Le fichier nécessite trop de clusters contigus pour l'éditeur exFAT actuel")
         }
+        if(!isDirectory && replacementFile==null) throw IOException("Fichier source temporaire absent")
         val allocatedBytes=Math.multiplyExact(neededClusters,clusterSize)
         val filenameEntries=(nameUnits.size+14)/15
         val secondaryCount=1+filenameEntries
         val entrySetLength=(secondaryCount+1)*ENTRY_SIZE
-        if(allocatedBytes>Int.MAX_VALUE || allocatedBytes+entrySetLength.toLong()+((neededClusters+7L)/8L)>MAX_TRANSACTION_BYTES) {
-            throw IOException("Fichier trop volumineux pour une transaction exFAT directe de 32 Mio")
-        }
 
         var freeStart=-1L
         var freeRun=0L
@@ -461,9 +467,9 @@ internal class ExfatPathEditor(
         entrySet[streamAt+3]=nameUnits.size.toByte()
         val nameHash=exfatNameHash(nameUnits,upcase)
         ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(streamAt+4,nameHash.toShort())
-        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putLong(streamAt+8,if(isDirectory) allocatedBytes else replacement.size.toLong())
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putLong(streamAt+8,if(isDirectory) allocatedBytes else replacementLength)
         ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putInt(streamAt+20,firstCluster.toInt())
-        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putLong(streamAt+24,if(isDirectory) allocatedBytes else replacement.size.toLong())
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putLong(streamAt+24,if(isDirectory) allocatedBytes else replacementLength)
         for(index in 0 until filenameEntries) {
             val at=(2+index)*ENTRY_SIZE
             entrySet[at]=0xC1.toByte()
@@ -479,20 +485,14 @@ internal class ExfatPathEditor(
         val setChecksum=exfatEntrySetChecksum(entrySet)
         ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(2,setChecksum.toShort())
 
-        val paddedData=ByteArray(allocatedBytes.toInt())
-        replacement.copyInto(paddedData)
+        // NoFatChain impose une plage physique contiguë. Le payload est écrit depuis le
+        // fichier temporaire par blocs ; il n'est jamais matérialisé en ByteArray.
         val dataSegments=volume.mapRange(firstCluster,allocatedBytes,true,0L,allocatedBytes)
-        val patches=ArrayList<SourceRangePatch>()
-        var dataCovered=0
-        for(segment in dataSegments) {
-            if(segment.logicalOffset!=dataCovered || segment.length<=0 ||
-                segment.logicalOffset>paddedData.size-segment.length) throw IOException("Cartographie des nouveaux clusters exFAT incohérente")
-            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
-            val replacementPart=paddedData.copyOfRange(segment.logicalOffset,segment.logicalOffset+segment.length)
-            patches+=SourceRangePatch(segment.sourceOffset,expected,replacementPart)
-            dataCovered+=segment.length
+        if(dataSegments.size!=1 || dataSegments[0].logicalOffset!=0L ||
+            dataSegments[0].length.toLong()!=allocatedBytes) {
+            throw IOException("L'allocation exFAT proposée n'est pas une plage contiguë unique")
         }
-        if(dataCovered!=paddedData.size) throw IOException("Cartographie des données exFAT incomplète")
+        val patches=ArrayList<SourceRangePatch>()
 
         val directorySegments=volume.mapRange(directoryFirst,directory.size.toLong(),directoryNoFatChain,
             directoryEntryOffset.toLong(),entrySetLength.toLong())
@@ -533,7 +533,7 @@ internal class ExfatPathEditor(
         }
         if(bitmapCovered!=bitmapReplacement.size) throw IOException("Mise à jour du bitmap exFAT incomplète")
         val transactionBytes=patches.sumOf { it.replacement.size.toLong() }
-        if(transactionBytes>MAX_TRANSACTION_BYTES) throw IOException("Transaction exFAT supérieure à 32 Mio")
+        if(transactionBytes>MAX_TRANSACTION_BYTES) throw IOException("Métadonnées de transaction exFAT trop volumineuses")
 
         var allocatedCount=0L
         for(index in updatedBitmap.indices) {
@@ -545,6 +545,8 @@ internal class ExfatPathEditor(
         val newPercent=((allocatedCount*100L+clusterCount/2L)/clusterCount).toInt().coerceIn(0,100)
         val dirtyState=markVolumeDirty(boot,sectorSize)
         try {
+            if(!isDirectory) source.writeSourceFileRange(dataSegments[0].sourceOffset,allocatedBytes,
+                replacementFile ?: throw IOException("Fichier source temporaire absent"))
             source.writeSourceSegments(patches)
         } catch(failure:Exception) {
             if(!failure.message.orEmpty().contains("restauration impossible",ignoreCase=true)) {
@@ -556,23 +558,26 @@ internal class ExfatPathEditor(
         catch(failure:Exception) {
             throw IOException("Fichier ajouté, mais le volume exFAT reste marqué comme modifié ; une vérification est nécessaire.",failure)
         }
-        return AddResult(internalPath,if(isDirectory) 0 else replacement.size,allocatedClusters.size)
+        return AddResult(internalPath,if(isDirectory) 0L else replacementLength,allocatedClusters.size)
     }
 
-    private fun readAddSource(uri:Uri):ByteArray {
+    private fun copyAddSource(uri:Uri,destination:File):Long {
         val input=app.contentResolver.openInputStream(uri) ?: throw IOException("Fichier à ajouter inaccessible")
+        var length=0L
         input.use { stream ->
-            val output=java.io.ByteArrayOutputStream()
-            val buffer=ByteArray(32*1024)
-            while(true) {
-                val count=stream.read(buffer)
-                if(count<0) break
-                if(output.size()+count>MAX_ADD_FILE_BYTES) throw IOException("Fichier supérieur à 32 Mio : ajout refusé")
-                output.write(buffer,0,count)
+            destination.outputStream().buffered(256*1024).use { output ->
+                val buffer=ByteArray(256*1024)
+                while(true) {
+                    val count=stream.read(buffer)
+                    if(count<0) break
+                    length=Math.addExact(length,count.toLong())
+                    output.write(buffer,0,count)
+                    onProgress(length,0L,"Préparation du fichier exFAT")
+                }
+                output.flush()
             }
-            if(output.size()==0) throw IOException("Le fichier à ajouter est vide")
-            return output.toByteArray()
         }
+        return length
     }
 
     private fun findEntryWithUpcase(bytes:ByteArray,name:String,upcase:IntArray):JSONObject? {
@@ -1155,7 +1160,6 @@ internal class ExfatPathEditor(
         const val ENTRY_SIZE = 32
         const val MAX_DELETE_CLUSTERS = 100_000
         const val MAX_ADD_CLUSTERS = 100_000L
-        const val MAX_ADD_FILE_BYTES = 32 * 1024 * 1024
         const val MAX_UPCASE_BYTES = 4L * 1024 * 1024
         const val MAX_TRANSACTION_BYTES = 32L * 1024 * 1024
         const val MAX_FAT_BYTES = 64L * 1024 * 1024

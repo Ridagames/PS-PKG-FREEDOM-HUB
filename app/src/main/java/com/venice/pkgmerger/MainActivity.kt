@@ -2981,10 +2981,10 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     ): Long {
         if (requested <= 0L) return 0L
         if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Transfert annulé")
-        var transferFailure: IOException? = null
+        var transferFailure: Exception? = null
         val transferred = try {
             input.transferTo(inputOffset, requested, output)
-        } catch (failure: IOException) {
+        } catch (failure: Exception) {
             transferFailure = failure
             0L
         }

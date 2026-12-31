@@ -263,15 +263,47 @@ internal class SafOutputAdapter(
             ?: throw java.io.FileNotFoundException(from)
         val targetName = to.substringAfterLast('/')
         val target = parent.findFile(targetName)
-        if (target != null) {
-            if (!replace || target.isDirectory || !target.delete())
-                throw IOException("La destination existe déjà : $to")
+        if (target != null && (!replace || target.isDirectory)) {
+            throw IOException("La destination existe déjà : $to")
         }
         val sourceUri = source.uri
-        val renamed = DocumentsContract.renameDocument(resolver, sourceUri, targetName)
-            ?: throw IOException("Le fournisseur SAF refuse le renommage final")
+        var backupUri: Uri? = null
+        if (target != null) {
+            // Preserve the previous destination until the new file has actually been renamed.
+            var backupName = ".$targetName.pspkg-backup-${System.nanoTime()}"
+            var suffix = 0
+            while (parent.findFile(backupName) != null) {
+                suffix++
+                backupName = ".$targetName.pspkg-backup-${System.nanoTime()}-$suffix"
+            }
+            backupUri = DocumentsContract.renameDocument(resolver, target.uri, backupName)
+                ?: throw IOException("Impossible de protéger la destination existante avant remplacement")
+        }
+        try {
+            DocumentsContract.renameDocument(resolver, sourceUri, targetName)
+                ?: throw IOException("Le fournisseur SAF refuse le renommage final")
+        } catch (failure: Exception) {
+            val backup = backupUri
+            if (backup != null) {
+                try {
+                    DocumentsContract.renameDocument(resolver, backup, targetName)
+                        ?: throw IOException("Le fournisseur SAF refuse la restauration de l'ancienne destination")
+                } catch (restoreFailure: Exception) {
+                    failure.addSuppressed(restoreFailure)
+                    throw IOException("Échec du renommage final et restauration de l'ancienne destination impossible ; sauvegarde conservée.", failure)
+                }
+            }
+            throw failure
+        }
         handles.entries.removeIf { entry ->
             if (entry.value.uri == sourceUri && entry.value.pfd == null) true else false
+        }
+        backupUri?.let { backup ->
+            val removed = runCatching { DocumentsContract.deleteDocument(resolver, backup) }.getOrDefault(false) ||
+                runCatching { DocumentFile.fromSingleUri(app, backup)?.delete() == true }.getOrDefault(false)
+            if (!removed) {
+                throw IOException("Le nouveau fichier est en place, mais la sauvegarde de l'ancienne destination n'a pas pu être supprimée.")
+            }
         }
     }
 

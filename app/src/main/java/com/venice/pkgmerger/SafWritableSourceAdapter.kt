@@ -80,7 +80,7 @@ internal class SafWritableSourceAdapter(
             // Android Os does not expose flock on all supported API levels.
             // Expected-range preflight and post-write verification protect each transaction.
             synchronized(WRITE_LOCK) {
-            val size = Os.fstat(fd).st_size
+            val size = descriptorSize(fd)
             val originals = ordered.map { patch ->
                 if (patch.offset > size || patch.expected.size.toLong() > size - patch.offset) {
                     throw IOException("Écriture refusée : une plage dépasse la taille actuelle de la source")
@@ -123,7 +123,7 @@ internal class SafWritableSourceAdapter(
                         writeFully(fd, originals[index], ordered[index].offset)
                     }
                     Os.fsync(fd)
-                    val restoredSize = Os.fstat(fd).st_size
+                    val restoredSize = descriptorSize(fd)
                     if (restoredSize != size) {
                         throw IOException("La taille de la source n'a pas été restaurée")
                     }

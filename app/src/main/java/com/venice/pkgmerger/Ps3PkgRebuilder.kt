@@ -295,35 +295,42 @@ internal class Ps3PkgRebuilder(private val context: Context) {
     }
 
     private fun makeTable(items: List<Item>): Pair<ByteArray, Long> {
-        var position = items.size.toLong() * 0x20L
+        val recordsLength = Math.multiplyExact(items.size.toLong(), 0x20L)
         val names = items.map { item ->
             val bytes = item.path.toByteArray(Charsets.UTF_8)
             if (bytes.size !in 1..4096) throw IOException("Nom PS3 trop long.")
-            position += align16(bytes.size.toLong())
             bytes
         }
-        val nameOffsets = LongArray(items.size)
-        position = items.size.toLong() * 0x20L
-        names.forEachIndexed { index, bytes ->
-            nameOffsets[index] = position
-            position += align16(bytes.size.toLong())
+        var namesLength = 0L
+        for (bytes in names) namesLength = Math.addExact(namesLength, align16(bytes.size.toLong()))
+        // The encrypted index (records + names) is an in-memory table; file payload
+        // offsets and total package data may legitimately exceed 2 GiB.
+        val indexLength = Math.addExact(recordsLength, namesLength)
+        if (indexLength > 64L * 1024 * 1024) {
+            throw IOException("Index PS3 trop volumineux (plus de 64 Mio de métadonnées).")
         }
+        val nameOffsets = LongArray(items.size)
+        var namesPosition = recordsLength
+        names.forEachIndexed { index, bytes ->
+            nameOffsets[index] = namesPosition
+            namesPosition = Math.addExact(namesPosition, align16(bytes.size.toLong()))
+        }
+        var position = indexLength
         val fileOffsets = LongArray(items.size)
         items.forEachIndexed { index, item ->
             fileOffsets[index] = position
             if (!item.directory) position = Math.addExact(position, align16(item.size))
         }
-        if (position > Int.MAX_VALUE) throw IOException("Index PS3 trop volumineux.")
-        val records = ByteBuffer.allocate(items.size * 0x20).order(ByteOrder.BIG_ENDIAN)
+        val records = ByteBuffer.allocate(Math.toIntExact(recordsLength)).order(ByteOrder.BIG_ENDIAN)
         items.forEachIndexed { index, item ->
-            records.putInt(nameOffsets[index].toInt())
+            records.putInt(Math.toIntExact(nameOffsets[index]))
             records.putInt(names[index].size)
             records.putLong(fileOffsets[index])
             records.putLong(if (item.directory) 0L else item.size)
             records.putInt(item.flags)
             records.putInt(0)
         }
-        val table = ByteArrayOutputStream()
+        val table = ByteArrayOutputStream(Math.toIntExact(indexLength))
         table.write(records.array())
         names.forEach { bytes ->
             table.write(bytes)

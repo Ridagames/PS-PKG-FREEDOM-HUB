@@ -3300,10 +3300,17 @@ open class PkgInspectorHost : ConverterActivity() {
                 val destinationDigest=java.security.MessageDigest.getInstance("SHA-256")
                 contentResolver.openInputStream(destination)?.use { input ->
                     val buffer=ByteArray(1024*1024)
+                    var zeroReads=0
                     while(true) {
                         val count=input.read(buffer)
                         if(count<0) break
-                        if(count==0) continue
+                        if(count==0) {
+                            zeroReads++
+                            if(zeroReads>=8) throw IOException("Le fournisseur SAF ne fournit aucune donnée pendant la vérification de l'extraction")
+                            Thread.sleep(10L)
+                            continue
+                        }
+                        zeroReads=0
                         verified=Math.addExact(verified,count.toLong())
                         if(verified>entry.size) throw IOException("La destination contient plus de données que prévu")
                         destinationDigest.update(buffer,0,count)
@@ -3432,10 +3439,17 @@ open class PkgInspectorHost : ConverterActivity() {
                         var verified=0L
                         contentResolver.openInputStream(destination.uri)?.use { input ->
                             val buffer=ByteArray(1024*1024)
+                            var zeroReads=0
                             while(true) {
                                 val count=input.read(buffer)
                                 if(count<0) break
-                                if(count==0) continue
+                                if(count==0) {
+                                    zeroReads++
+                                    if(zeroReads>=8) throw IOException("Le fournisseur SAF ne fournit aucune donnée pendant la vérification de l'extraction")
+                                    Thread.sleep(10L)
+                                    continue
+                                }
+                                zeroReads=0
                                 verified=Math.addExact(verified,count.toLong())
                                 if(verified>entry.size) throw IOException("La destination contient plus de données que prévu : "+entry.path)
                                 destinationDigest.update(buffer,0,count)

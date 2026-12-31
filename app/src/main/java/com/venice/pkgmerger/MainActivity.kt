@@ -2970,16 +2970,19 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
         val capacity = minOf(requested, 1024L * 1024L).toInt()
         val buffer = java.nio.ByteBuffer.allocateDirect(capacity)
+        var read = 0
         var readAttempts = 0
-        buffer.clear()
-        buffer.limit(capacity)
-        val read = input.read(buffer, inputOffset)
-        if (read < 0) throw IllegalStateException("Fin de fichier inattendue pendant le transfert SAF")
-        if (read == 0) {
-            readAttempts++
-            if (readAttempts > 8) throw IllegalStateException("Le fournisseur SAF ne fournit aucune donnée après plusieurs tentatives")
-            Thread.yield()
-            return transferSafRange(input, output, inputOffset, outputOffset, requested)
+        while (read == 0) {
+            if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Transfert annulé")
+            buffer.clear()
+            buffer.limit(capacity)
+            read = input.read(buffer, inputOffset)
+            if (read < 0) throw IllegalStateException("Fin de fichier inattendue pendant le transfert SAF")
+            if (read == 0) {
+                readAttempts++
+                if (readAttempts >= 8) throw IllegalStateException("Le fournisseur SAF ne fournit aucune donnée après plusieurs tentatives")
+                Thread.yield()
+            }
         }
         buffer.flip()
         var written = 0
@@ -2990,7 +2993,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             if (count < 0) throw IllegalStateException("Écriture de sortie interrompue pendant le transfert SAF")
             if (count == 0) {
                 writeAttempts++
-                if (writeAttempts > 8) throw IllegalStateException("Le fournisseur SAF n'accepte aucune écriture après plusieurs tentatives")
+                if (writeAttempts >= 8) throw IllegalStateException("Le fournisseur SAF n'accepte aucune écriture après plusieurs tentatives")
                 Thread.yield()
             } else {
                 written += count

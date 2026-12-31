@@ -231,13 +231,29 @@ internal class SafDumpInPlaceEditor(
         }
     }
 
+    private fun readChunk(input: java.io.InputStream, buffer: ByteArray): Int {
+        var zeroReads = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count != 0) return count
+            zeroReads++
+            if (zeroReads >= 8) throw IOException("Le fournisseur SAF ne fournit aucune donnée après plusieurs tentatives.")
+            try {
+                Thread.sleep(10L)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw interrupted
+            }
+        }
+    }
+
     private fun readUriBounded(uri: Uri, maxBytes: Int): ByteArray {
         val input = resolver.openInputStream(uri) ?: throw IOException("Fichier inaccessible pour vérification")
         input.use { stream ->
             val output = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(32 * 1024)
             while (true) {
-                val count = stream.read(buffer)
+                val count = readChunk(stream, buffer)
                 if (count < 0) break
                 if (output.size() + count > maxBytes) throw IOException("Fichier supérieur à la limite de sécurité autorisée")
                 output.write(buffer, 0, count)
@@ -256,7 +272,7 @@ internal class SafDumpInPlaceEditor(
             input.use { source ->
                 val buffer = ByteArray(256 * 1024)
                 while (true) {
-                    val count = source.read(buffer)
+                    val count = readChunk(source, buffer)
                     if (count < 0) break
                     if (count == 0) continue
                     length = Math.addExact(length, count.toLong())
@@ -281,7 +297,7 @@ internal class SafDumpInPlaceEditor(
         file.inputStream().buffered(256 * 1024).use { input ->
             val buffer = ByteArray(256 * 1024)
             while (true) {
-                val count = input.read(buffer)
+                val count = readChunk(input, buffer)
                 if (count < 0) break
                 if (count == 0) continue
                 actualDigest.update(buffer, 0, count)
@@ -300,7 +316,7 @@ internal class SafDumpInPlaceEditor(
             output.buffered(256 * 1024).use { destination ->
                 val buffer = ByteArray(256 * 1024)
                 while (true) {
-                    val count = input.read(buffer)
+                    val count = readChunk(input, buffer)
                     if (count < 0) break
                     destination.write(buffer, 0, count)
                     written = Math.addExact(written, count.toLong())
@@ -319,7 +335,7 @@ internal class SafDumpInPlaceEditor(
         input.use { stream ->
             val buffer = ByteArray(256 * 1024)
             while (true) {
-                val count = stream.read(buffer)
+                val count = readChunk(stream, buffer)
                 if (count < 0) break
                 length = Math.addExact(length, count.toLong())
                 digest.update(buffer, 0, count)
@@ -346,7 +362,7 @@ internal class SafDumpInPlaceEditor(
             output.use { outputStream ->
                 val buffer = ByteArray(256 * 1024)
                 while (true) {
-                    val count = inputStream.read(buffer)
+                    val count = readChunk(inputStream, buffer)
                     if (count < 0) break
                     expectedLength = Math.addExact(expectedLength, count.toLong())
                     expectedDigest.update(buffer, 0, count)
@@ -365,7 +381,7 @@ internal class SafDumpInPlaceEditor(
         verification.use { stream ->
             val buffer = ByteArray(256 * 1024)
             while (true) {
-                val count = stream.read(buffer)
+                val count = readChunk(stream, buffer)
                 if (count < 0) break
                 actualLength = Math.addExact(actualLength, count.toLong())
                 actualDigest.update(buffer, 0, count)

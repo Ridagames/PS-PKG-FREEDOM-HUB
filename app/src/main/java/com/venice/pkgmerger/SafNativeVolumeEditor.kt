@@ -39,7 +39,7 @@ internal object SafNativeVolumeEditor {
                     Os.lseek(descriptor, 0L, OsConstants.SEEK_END)
                 }.getOrNull()?.coerceAtLeast(0L) ?: 0L
                 val providerSize = replacementUri?.let { uri ->
-                    androidx.documentfile.provider.DocumentFile.fromSingleUri(app, uri)?.length()?.coerceAtLeast(0L)
+                    androidx.documentfile.provider.DocumentFile.fromSingleUri(context.applicationContext, uri)?.length()?.coerceAtLeast(0L)
                 } ?: 0L
                 maxOf(statSize, seekSize, providerSize)
             } ?: 0L

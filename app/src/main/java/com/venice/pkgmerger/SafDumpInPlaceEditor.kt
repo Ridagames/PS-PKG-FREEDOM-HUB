@@ -249,23 +249,20 @@ internal class SafDumpInPlaceEditor(
         val output = resolver.openOutputStream(target, "wt")
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'écriture directe dans cette entrée")
         val expectedDigest = java.security.MessageDigest.getInstance("SHA-256")
-        val expectedSize = DocumentFile.fromSingleUri(app, input)?.length()?.takeIf { it > 0L }
-            ?: MAX_REPLACE_BYTES.toLong()
-        val progressTotal = Math.multiplyExact(expectedSize, 2L)
+        val expectedSize = DocumentFile.fromSingleUri(app, input)?.length()?.takeIf { it >= 0L } ?: -1L
+        val progressTotal = if (expectedSize >= 0L) Math.multiplyExact(expectedSize, 2L) else 0L
         var expectedLength = 0L
         source.use { inputStream ->
             output.use { outputStream ->
-                val buffer = ByteArray(64 * 1024)
+                val buffer = ByteArray(256 * 1024)
                 while (true) {
                     val count = inputStream.read(buffer)
                     if (count < 0) break
                     expectedLength = Math.addExact(expectedLength, count.toLong())
-                    if (expectedLength > MAX_REPLACE_BYTES) {
-                        throw IOException("Fichier supérieur à 32 Mio : ajout refusé")
-                    }
                     expectedDigest.update(buffer, 0, count)
                     outputStream.write(buffer, 0, count)
-                    onProgress(expectedLength.coerceAtMost(expectedSize), progressTotal, "Ajout du fichier dans le dump")
+                    onProgress(expectedLength.coerceAtMost(if (expectedSize >= 0L) expectedSize else expectedLength),
+                        progressTotal, "Ajout du fichier dans le dump")
                 }
                 if (expectedLength == 0L) throw IOException("Le fichier à ajouter est vide")
                 outputStream.flush()
@@ -277,14 +274,11 @@ internal class SafDumpInPlaceEditor(
         val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
         var actualLength = 0L
         verification.use { stream ->
-            val buffer = ByteArray(64 * 1024)
+            val buffer = ByteArray(256 * 1024)
             while (true) {
                 val count = stream.read(buffer)
                 if (count < 0) break
                 actualLength = Math.addExact(actualLength, count.toLong())
-                if (actualLength > MAX_REPLACE_BYTES) {
-                    throw IOException("Le fichier ajouté dépasse la limite autorisée lors de la vérification")
-                }
                 actualDigest.update(buffer, 0, count)
                 onProgress(expectedLength + actualLength, progressTotal, "Vérification du fichier ajouté")
             }

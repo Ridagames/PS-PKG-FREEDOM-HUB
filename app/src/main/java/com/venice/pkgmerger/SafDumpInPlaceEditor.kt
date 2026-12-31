@@ -178,9 +178,11 @@ internal class SafDumpInPlaceEditor(
         if (target.isDirectory && target.listFiles().isNotEmpty()) {
             throw IOException("Suppression d'un dossier non vide refusée : supprime d'abord son contenu explicitement")
         }
-        if (!target.delete()) throw IOException("Le fournisseur SAF refuse la suppression directe")
+        // Le résultat booléen de certains fournisseurs SAF n'est pas fiable :
+        // la présence réelle de l'entrée après l'opération fait foi.
+        target.delete()
         if (parent.listFiles().any { it.name?.equals(name,ignoreCase=true)==true }) {
-            throw IOException("Le fournisseur SAF a signalé la suppression, mais l'entrée existe toujours. Vérifie le dump avant de continuer.")
+            throw IOException("L'entrée existe toujours après la tentative de suppression. Vérifie le dump avant de continuer.")
         }
         if (target.isDirectory && target.listFiles().isNotEmpty()) {
             throw IOException("Le dossier n'est pas vide après la tentative de suppression. Vérifie le dump avant de continuer.")

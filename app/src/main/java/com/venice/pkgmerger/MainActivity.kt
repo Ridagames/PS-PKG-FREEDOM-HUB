@@ -2361,6 +2361,24 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             ui.post { if (!isFinishing && !isDestroyed && uris.any { it.toString() == key }) refresh() }
         }
     }
+    private fun applyPkgIconBitmap(bitmap:Bitmap) {
+        val ps3Landscape=bitmap.width>bitmap.height && bitmap.width.toFloat()/bitmap.height.toFloat()>1.5f
+        pkgIconView.setImageBitmap(bitmap)
+        val frameWidth=if(ps3Landscape) dp(120) else dp(80)
+        val frameHeight=if(ps3Landscape) dp(70) else dp(80)
+        val frameParams=pkgIconFrame.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(frameWidth,frameHeight)
+        frameParams.width=frameWidth
+        frameParams.height=frameHeight
+        pkgIconFrame.layoutParams=frameParams
+        pkgIconView.layoutParams=FrameLayout.LayoutParams(
+            if(ps3Landscape) dp(112) else dp(72),
+            if(ps3Landscape) dp(62) else dp(72),
+            Gravity.CENTER
+        )
+        pkgIconView.scaleType=ImageView.ScaleType.FIT_CENTER
+    }
+
     private fun requestPkgIcon(uri: Uri, target: ImageView) {
         val key = uri.toString()
         var cached: Bitmap? = null
@@ -2374,7 +2392,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             }
         }
         if (cached != null) {
-            target.setImageBitmap(cached)
+            if(target===pkgIconView) applyPkgIconBitmap(cached) else target.setImageBitmap(cached)
             return
         }
         if (!startLoading) return
@@ -2388,7 +2406,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             ui.post {
                 if (bitmap != null) {
                     targets.forEach { imageView ->
-                        if (imageView.parent != null) imageView.setImageBitmap(bitmap)
+                        if (imageView.parent != null) { if(imageView===pkgIconView) applyPkgIconBitmap(bitmap) else imageView.setImageBitmap(bitmap) }
                     }
                 }
             }

@@ -60,9 +60,20 @@ internal object PkgInspector {
 
                 val header = ByteArray(0x1000)
                 var read = 0
+                var zeroReads = 0
                 while (read < header.size) {
                     val count = Os.pread(fd, header, read, header.size - read, read.toLong())
-                    if (count <= 0) break
+                    if (count < 0) break
+                    if (count == 0) {
+                        zeroReads++
+                        if (zeroReads >= 8) break
+                        try { Thread.sleep(10L) } catch (interrupted: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            throw IOException("Lecture du header PKG interrompue", interrupted)
+                        }
+                        continue
+                    }
+                    zeroReads = 0
                     read += count
                 }
                 if (read < 128) return@use Info(false, "Inconnu", "", "Inconnue", totalSize)

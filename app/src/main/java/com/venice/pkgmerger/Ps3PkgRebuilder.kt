@@ -167,6 +167,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                 if (!decryptedTable.copyOfRange(0, table.size).contentEquals(table))
                     throw IOException("La table des fichiers du PKG reconstruit ne passe pas la vérification.")
                 val records = ByteBuffer.wrap(decryptedTable).order(ByteOrder.BIG_ENDIAN)
+                val qaCheck = MessageDigest.getInstance("SHA-1")
                 items.forEachIndexed { index, item ->
                     if (item.directory) return@forEachIndexed
                     val recordOffset = index * 0x20
@@ -186,11 +187,17 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                         val encrypted = readAt(channel, dataOffset + fileOffset + copied, encryptedCount)
                         val plain = cryptDebug(encrypted, qaKey, fileOffset + copied)
                         rebuiltHash.update(plain, 0, count)
+                        qaCheck.update(plain, 0, count)
                         copied += count
                     }
                     if (!sourceHash.digest().contentEquals(rebuiltHash.digest()))
                         throw IOException("Vérification du contenu échouée pour : ${item.path}")
                 }
+                val qaHeader = header.copyOf().apply { fill(0, 0x30, 0x80) }
+                qaCheck.update(qaHeader)
+                qaCheck.update(table)
+                if (!qaCheck.digest().copyOfRange(0, 16).contentEquals(qaKey))
+                    throw IOException("Le contrôle QA NPDRM du PKG reconstruit est invalide.")
                 val digestOffset = totalSize - 0x20L
                 if (digestOffset < dataOffset) throw IOException("Pied de PKG PS3 invalide.")
                 val packageHash = MessageDigest.getInstance("SHA-1")

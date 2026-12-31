@@ -32,6 +32,7 @@ import android.util.Base64
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.concurrent.Executors

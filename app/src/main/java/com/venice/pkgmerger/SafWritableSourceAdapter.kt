@@ -26,7 +26,7 @@ internal class SafWritableSourceAdapter(
     fun sourceSize(): Long {
         val descriptor = resolver.openFileDescriptor(source.uri, "rw")
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en lecture/écriture")
-        descriptor.use { return Os.fstat(it.fileDescriptor).st_size }
+        descriptor.use { return descriptorSize(it.fileDescriptor) }
     }
 
     fun readSourceRange(offset: Long, length: Int): ByteArray {
@@ -37,7 +37,7 @@ internal class SafWritableSourceAdapter(
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en lecture/écriture")
         descriptor.use { pfd ->
             val fd = pfd.fileDescriptor
-            val size = Os.fstat(fd).st_size
+            val size = descriptorSize(fd)
             if (offset > size || length.toLong() > size - offset) {
                 throw IOException("Lecture refusée : la plage dépasse la taille de la source")
             }
@@ -102,7 +102,7 @@ internal class SafWritableSourceAdapter(
                     }
                 }
                 Os.fsync(fd)
-                val sizeAfterWrite = Os.fstat(fd).st_size
+                val sizeAfterWrite = descriptorSize(fd)
                 if (sizeAfterWrite != size) {
                     throw IOException("La taille de la source a changé pendant l'édition directe")
                 }
@@ -165,7 +165,7 @@ internal class SafWritableSourceAdapter(
             descriptor.use { pfd ->
                 val fd = pfd.fileDescriptor
                 synchronized(WRITE_LOCK) {
-                    val size = Os.fstat(fd).st_size
+                    val size = descriptorSize(fd)
                     if (offset > size || length > size - offset) {
                         throw IOException("La plage à écrire dépasse la taille actuelle de la source")
                     }
@@ -218,7 +218,7 @@ internal class SafWritableSourceAdapter(
                             onProgress(written, length * 2L, "Complément des clusters en flux")
                         }
                         Os.fsync(fd)
-                        if (Os.fstat(fd).st_size != size) throw IOException("La taille de la source a changé pendant l'écriture")
+                        if (descriptorSize(fd) != size) throw IOException("La taille de la source a changé pendant l'écriture")
                         val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
                         var verified = 0L
                         val verifyBuffer = ByteArray(256 * 1024)
@@ -246,7 +246,7 @@ internal class SafWritableSourceAdapter(
                                 }
                             }
                             Os.fsync(fd)
-                            if (Os.fstat(fd).st_size != size) throw IOException("La taille de la source n'a pas été restaurée")
+                            if (descriptorSize(fd) != size) throw IOException("La taille de la source n'a pas été restaurée")
                             val restoredDigest = java.security.MessageDigest.getInstance("SHA-256")
                             var checked = 0L
                             val buffer = ByteArray(256 * 1024)
@@ -316,7 +316,7 @@ internal class SafWritableSourceAdapter(
             descriptor.use { pfd ->
                 val fd = pfd.fileDescriptor
                 synchronized(WRITE_LOCK) {
-                    val sourceLength = Os.fstat(fd).st_size
+                    val sourceLength = descriptorSize(fd)
                     ordered.forEach { segment ->
                         if (segment.sourceOffset > sourceLength || segment.length > sourceLength - segment.sourceOffset) {
                             throw IOException("Un segment du remplacement dépasse la source")
@@ -368,7 +368,7 @@ internal class SafWritableSourceAdapter(
                             if (input.length() != totalLength) throw IOException("Le fichier temporaire a changé pendant l'écriture")
                         }
                         Os.fsync(fd)
-                        if (Os.fstat(fd).st_size != sourceLength) throw IOException("La taille de la source a changé pendant le remplacement")
+                        if (descriptorSize(fd) != sourceLength) throw IOException("La taille de la source a changé pendant le remplacement")
                         val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
                         var verified = 0L
                         val buffer = ByteArray(256 * 1024)
@@ -402,7 +402,7 @@ internal class SafWritableSourceAdapter(
                                 }
                             }
                             Os.fsync(fd)
-                            if (Os.fstat(fd).st_size != sourceLength) throw IOException("La taille de la source n'a pas été restaurée")
+                            if (descriptorSize(fd) != sourceLength) throw IOException("La taille de la source n'a pas été restaurée")
                             val restoredDigest = java.security.MessageDigest.getInstance("SHA-256")
                             val buffer = ByteArray(256 * 1024)
                             for (segment in ordered) {
@@ -433,6 +433,20 @@ internal class SafWritableSourceAdapter(
         } finally {
             if (!preserveBackup) backup.delete()
         }
+    }
+
+    private fun descriptorSize(fd: java.io.FileDescriptor): Long {
+        try {
+            Os.lseek(fd, 0L, android.system.OsConstants.SEEK_CUR)
+        } catch (failure: Exception) {
+            throw IOException("Le fournisseur SAF ne permet pas l'accès aléatoire requis", failure)
+        }
+        val statSize = Os.fstat(fd).st_size.coerceAtLeast(0L)
+        if (statSize > 0L) return statSize
+        val seekSize = runCatching {
+            Os.lseek(fd, 0L, android.system.OsConstants.SEEK_END)
+        }.getOrNull()?.coerceAtLeast(0L) ?: 0L
+        return maxOf(statSize, seekSize, source.length().coerceAtLeast(0L))
     }
 
     private fun digestFile(file: java.io.File): ByteArray {

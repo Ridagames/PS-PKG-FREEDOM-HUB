@@ -833,21 +833,17 @@ open class PkgInspectorHost : ConverterActivity() {
                 "CRÉER UN DOSSIER DANS LE PKG PS3" -> createPs3PkgDirectory("")
                 "AJOUTER UN FICHIER DANS LE FAKE PKG" -> showAddOptions("")
                 "CRÉER UN DOSSIER DANS LE FAKE PKG" -> promptDirectPath("CHEMIN DU NOUVEAU DOSSIER") { path ->
-                    showStyledChoices("CRÉER LE DOSSIER « "+path+" » DANS UN NOUVEAU FAKE PKG ?",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
-                        if(selected==1) queueOrStartFakePkgEdit(
-                            org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("path",path)).toString(),
-                            source
-                        )
-                    }
+                    queueOrStartFakePkgEdit(
+                        org.json.JSONArray().put(org.json.JSONObject().put("op","mkdir").put("path",path)).toString(),
+                        source
+                    )
                 }
                 "REMPLACER UN FICHIER DANS LE FAKE PKG" -> promptDirectPath("CHEMIN INTERNE DU FICHIER À REMPLACER") { path -> pickDirectReplacement("pkg_rebuild_replace",path) }
                 "SUPPRIMER UN FICHIER DU FAKE PKG" -> promptDirectPath("CHEMIN INTERNE DU FICHIER À SUPPRIMER") { path ->
-                    showStyledChoices("SUPPRESSION DU FAKE PKG : « "+path+" »\nUn nouveau package sera reconstruit ; l'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
-                        if(selected==1) queueOrStartFakePkgEdit(
-                            org.json.JSONArray().put(org.json.JSONObject().put("op","delete").put("path",path)).toString(),
-                            source
-                        )
-                    }
+                    queueOrStartFakePkgEdit(
+                        org.json.JSONArray().put(org.json.JSONObject().put("op","delete").put("path",path)).toString(),
+                        source
+                    )
                 }
                 "AJOUTER UN FICHIER exFAT" -> showAddOptions("")
                 "REMPLACER UN FICHIER UFS2" -> promptDirectPath("CHEMIN INTERNE FFPKG") { path -> pickDirectReplacement("ffpkg",path) }
@@ -3196,7 +3192,12 @@ open class PkgInspectorHost : ConverterActivity() {
         var suffix=2
         while(root.findFile(name)!=null) { name=stem+"_edited_"+suffix+".pkg"; suffix++ }
         val output=root.createFile("application/octet-stream",name) ?: throw IOException("Impossible de créer le nouveau PKG PS3.")
-        runDirectEditorTask("RECONSTRUCTION PKG PS3") { report ->
+        runDirectEditorTask("RECONSTRUCTION PKG PS3",onSuccess={
+            queuedPs3PkgEditsJson=null
+            queuedPs3PkgAddUri=null
+            queuedPs3PkgSource=null
+            rebuildActionStrip()
+        }) { report ->
             try {
                 Ps3PkgRebuilder(this).rebuild(source,output.uri,editsJson,addUri) { stage,done,total -> report(done,total,stage) }
             } catch(error:Exception) {
@@ -3251,7 +3252,12 @@ open class PkgInspectorHost : ConverterActivity() {
             finalOutputName=stem+"_"+suffix+".pkg"
             suffix++
         }
-        runDirectEditorTask("RECONSTRUCTION FAKE PKG") { report ->
+        runDirectEditorTask("RECONSTRUCTION FAKE PKG",onSuccess={
+            queuedFakePkgEditsJson=null
+            queuedFakePkgAddUri=null
+            queuedFakePkgSource=null
+            rebuildActionStrip()
+        }) { report ->
             val sourcePath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.pkg"
             val outputPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/"+finalOutputName
             val adapter=SafOutputAdapter(this,treeUri,source,false,addUri)

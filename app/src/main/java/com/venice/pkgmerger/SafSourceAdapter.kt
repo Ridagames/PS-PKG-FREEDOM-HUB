@@ -3,6 +3,7 @@ package com.venice.pkgmerger
 import android.content.Context
 import android.net.Uri
 import android.system.Os
+import android.os.ParcelFileDescriptor
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,12 +15,19 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
     private val resolver = app.contentResolver
     private val source = DocumentFile.fromSingleUri(app, sourceUri)
         ?: throw IOException("Source SAF inaccessible")
+    private val descriptorLock = Any()
+    @Volatile private var cachedDescriptor: ParcelFileDescriptor? = null
+
+    private fun sourceDescriptor(): ParcelFileDescriptor = synchronized(descriptorLock) {
+        cachedDescriptor ?: (resolver.openFileDescriptor(source.uri, "r")
+            ?: throw IOException("Ouverture SAF de la source impossible")).also { cachedDescriptor = it }
+    }
 
     fun stat(path: String): String {
         if (path != sourcePath || source.isDirectory) return JSONObject().put("exists", false).toString()
         val providerSize = source.length().coerceAtLeast(0L)
         val descriptorSize = runCatching {
-            resolver.openFileDescriptor(source.uri, "r")?.use { descriptorSize(it.fileDescriptor) } ?: 0L
+            descriptorSize(sourceDescriptor().fileDescriptor)
         }.getOrDefault(0L)
         val size = maxOf(descriptorSize, providerSize)
         return JSONObject().put("exists", true).put("dir", false).put("size", size)
@@ -33,21 +41,18 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
         if (path != sourcePath || offset < 0L || length < 0 || length > MAX_READ_BYTES ||
             offset > Long.MAX_VALUE - length.toLong())
             throw IOException("Lecture SAF invalide")
-        val pfd = resolver.openFileDescriptor(source.uri, "r")
-            ?: throw IOException("Ouverture SAF de la source impossible")
-        return pfd.use {
-            val actualSize = descriptorSize(it.fileDescriptor)
-            if (actualSize > 0L && (offset > actualSize || length.toLong() > actualSize - offset))
-                throw IOException("Lecture SAF hors limites du fichier")
-            val output = ByteArray(length)
-            var done = 0
-            while (done < length) {
-                val count = Os.pread(it.fileDescriptor, output, done, length - done, offset + done)
-                if (count <= 0) break
-                done += count
-            }
-            if (done == output.size) output else output.copyOf(done)
+        val descriptor = sourceDescriptor().fileDescriptor
+        val actualSize = descriptorSize(descriptor)
+        if (actualSize > 0L && (offset > actualSize || length.toLong() > actualSize - offset))
+            throw IOException("Lecture SAF hors limites du fichier")
+        val output = ByteArray(length)
+        var done = 0
+        while (done < length) {
+            val count = Os.pread(descriptor, output, done, length - done, offset + done)
+            if (count <= 0) break
+            done += count
         }
+        if (done == output.size) output else output.copyOf(done)
     }
 
     private fun descriptorSize(fd: java.io.FileDescriptor): Long {
@@ -71,7 +76,12 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
     fun renameReplace(from: String, to: String): Unit = throw IOException("Source en lecture seule")
     fun remove(path: String): Unit = throw IOException("Source en lecture seule")
     fun freeSpace(path: String): Long = 0L
-    fun close() = Unit
+    fun close() {
+        synchronized(descriptorLock) {
+            runCatching { cachedDescriptor?.close() }
+            cachedDescriptor = null
+        }
+    }
 
     private companion object { const val MAX_READ_BYTES = 4 * 1024 * 1024 }
 }

@@ -12,6 +12,8 @@ internal class OtherFormatInspector(context: Context, sourceUri: Uri) {
     private val sourcePath = sourceUri.toString()
     private val source = SafSourceAdapter(context.applicationContext, sourceUri, sourcePath)
 
+    fun close() = source.close()
+
     private fun sourceSize(): Long {
         val stat = org.json.JSONObject(source.stat(sourcePath))
         if (stat.optBoolean("exists", false).not()) throw IOException("Source image inaccessible")

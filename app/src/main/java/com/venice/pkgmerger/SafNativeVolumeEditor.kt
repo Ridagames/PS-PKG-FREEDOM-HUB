@@ -51,7 +51,7 @@ internal object SafNativeVolumeEditor {
                     sourceFd, replacementFd, context.filesDir.absolutePath, sourceUri.toString(),
                     format, operation, internalPath, replacementLength
                 )
-            } catch (failure: UnsatisfiedLinkError) {
+            } catch (failure: LinkageError) {
                 closeDetached(sourceFd)
                 closeDetached(replacementFd)
                 throw failure

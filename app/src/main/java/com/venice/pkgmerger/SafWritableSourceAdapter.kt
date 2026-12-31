@@ -264,7 +264,7 @@ internal class SafWritableSourceAdapter(
                             val recovery = retainRecoveryBackup(backup, "range")
                             preserveBackup = true
                             throw IOException(
-                                "Échec d'écriture et restauration impossible : source à vérifier immédiatement. Sauvegarde originale conservée : ${recovery.absolutePath}",
+                                "Échec d'écriture et restauration impossible : source à vérifier immédiatement. Sauvegarde originale conservée : ${recovery.absolutePath} (offset $offset, longueur $length).",
                                 rollback
                             )
                         }
@@ -421,8 +421,12 @@ internal class SafWritableSourceAdapter(
                         } catch (rollback: Exception) {
                             val recovery = retainRecoveryBackup(backup, "segments")
                             preserveBackup = true
+                            val manifest = runCatching {
+                                persistSegmentManifest(recovery, ordered, totalLength)
+                            }.getOrNull()
+                            val manifestPath = manifest?.absolutePath ?: "carte des segments non créée"
                             throw IOException(
-                                "Échec du remplacement et restauration impossible : source à vérifier immédiatement. Sauvegarde originale conservée : ${recovery.absolutePath}",
+                                "Échec du remplacement et restauration impossible : source à vérifier immédiatement. Sauvegarde originale : ${recovery.absolutePath} ; carte de restauration : $manifestPath",
                                 rollback
                             )
                         }
@@ -471,6 +475,39 @@ internal class SafWritableSourceAdapter(
         return if (backup.renameTo(retained)) retained else backup
     }
 
+    private fun persistSegmentManifest(
+        backup: java.io.File,
+        segments: List<SourceFileSegment>,
+        totalLength: Long
+    ): java.io.File {
+        val manifest = java.io.File.createTempFile("pspkg-segments-recovery-", ".map", app.filesDir)
+        try {
+            val raw = java.io.FileOutputStream(manifest)
+            try {
+                val output = java.io.DataOutputStream(java.io.BufferedOutputStream(raw))
+                output.writeInt(0x50535053)
+                output.writeInt(1)
+                output.writeLong(totalLength)
+                output.writeUTF(backup.absolutePath)
+                output.writeInt(segments.size)
+                segments.forEach { segment ->
+                    output.writeLong(segment.sourceOffset)
+                    output.writeLong(segment.logicalOffset)
+                    output.writeLong(segment.length)
+                }
+                output.flush()
+                raw.fd.sync()
+                output.close()
+            } finally {
+                runCatching { raw.close() }
+            }
+            return manifest
+        } catch (failure: Exception) {
+            manifest.delete()
+            throw failure
+        }
+    }
+
     private fun persistOriginalSegments(
         patches: List<SourceRangePatch>,
         originals: List<ByteArray>
@@ -481,6 +518,9 @@ internal class SafWritableSourceAdapter(
             val raw = java.io.FileOutputStream(recovery)
             try {
                 val output = java.io.DataOutputStream(java.io.BufferedOutputStream(raw))
+                output.writeInt(0x5053504B)
+                output.writeInt(1)
+                output.writeInt(patches.size)
                 for (index in patches.indices) {
                     val original = originals[index]
                     output.writeLong(patches[index].offset)

@@ -232,7 +232,11 @@ internal class SafOutputAdapter(
         }
         val created = parent.createDirectory(name)
             ?: throw IOException("Création du dossier impossible : $path")
-        val matches = parent.listFiles().filter { it.name == name }
+        val matches = try { parent.listFiles().filter { it.name == name } }
+            catch (failure: Exception) {
+                runCatching { created.delete() }
+                throw failure
+            }
         if (!created.isDirectory || matches.size != 1 || matches.singleOrNull()?.uri != created.uri) {
             runCatching { created.delete() }
             throw IOException("Le dossier créé n'est pas unique ou visible : $path")
@@ -247,7 +251,11 @@ internal class SafOutputAdapter(
         if (!parent.isDirectory || parent.findFile(name) != null) throw IOException("Fichier déjà présent : $path")
         val created = parent.createFile("application/octet-stream", name)
             ?: throw IOException("Création du fichier impossible : $path")
-        val matches = parent.listFiles().filter { it.name == name }
+        val matches = try { parent.listFiles().filter { it.name == name } }
+            catch (failure: Exception) {
+                runCatching { created.delete() }
+                throw failure
+            }
         if (created.isDirectory || matches.size != 1 || matches.singleOrNull()?.uri != created.uri) {
             runCatching { created.delete() }
             throw IOException("Le fichier créé n'est pas unique ou visible : $path")

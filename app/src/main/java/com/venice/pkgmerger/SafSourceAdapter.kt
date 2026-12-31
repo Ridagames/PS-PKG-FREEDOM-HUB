@@ -78,7 +78,11 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
             throw IOException("Le fournisseur SAF ne permet pas la lecture aléatoire requise", failure)
         }
         val statSize = Os.fstat(fd).st_size.coerceAtLeast(0L)
-        return maxOf(statSize, source.length().coerceAtLeast(0L))
+        val providerSize = source.length().coerceAtLeast(0L)
+        if (statSize > 0L && providerSize > 0L && statSize != providerSize) {
+            throw IOException("Les métadonnées SAF et le descripteur indiquent deux tailles différentes pour la source.")
+        }
+        return maxOf(statSize, providerSize)
     }
 
     // L'aperçu ne peut jamais modifier la source.

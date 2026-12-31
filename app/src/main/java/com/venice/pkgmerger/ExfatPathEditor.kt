@@ -86,11 +86,13 @@ internal class ExfatPathEditor(
         if(bitmapLength!=(clusterCount+7L)/8L || bitmapFirst<2L || bitmapFirst>=clusterCount+2L) {
             throw IOException("Métadonnées du bitmap d'allocation exFAT incohérentes")
         }
-        val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
+        // exFAT system files (allocation bitmap and up-case table) are contiguous streams;
+        // their directory entries do not carry a NoFatChain flag and must not be followed through FAT.
+        val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,true)
         if(allocationBitmap.size.toLong()!=bitmapLength) throw IOException("Lecture incomplète du bitmap exFAT")
         validateAllocationBitmap(allocationBitmap,clusterCount)
         val rootClusters=volume.fileClusters(rootCluster,rootDirectory.size.toLong(),false).toHashSet()
-        val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
+        val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,true).toHashSet()
         val upcaseClusters=HashSet<Long>()
         var systemOffset=0
         while(systemOffset+ENTRY_SIZE<=directory.size) {
@@ -100,7 +102,7 @@ internal class ExfatPathEditor(
                 val first=u32(directory,systemOffset+20)
                 val length=u64(directory,systemOffset+24)
                 if(first<2L || first>=clusterCount+2L || length<=0L) throw IOException("Entrée de table up-case exFAT invalide")
-                upcaseClusters.addAll(volume.fileClusters(first,length,false))
+                upcaseClusters.addAll(volume.fileClusters(first,length,true))
             }
             systemOffset+=ENTRY_SIZE
         }
@@ -318,10 +320,10 @@ internal class ExfatPathEditor(
         if(bitmapLength!=(clusterCount+7L)/8L || bitmapFirst<2L || bitmapFirst>=clusterCount+2L) {
             throw IOException("Métadonnées du bitmap d'allocation exFAT incohérentes")
         }
-        val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
+        val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,true)
         if(allocationBitmap.size.toLong()!=bitmapLength) throw IOException("Lecture incomplète du bitmap exFAT")
         validateAllocationBitmap(allocationBitmap,clusterCount)
-        val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
+        val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,true).toHashSet()
 
         var upcaseFirst=-1L
         var upcaseLength=-1L
@@ -342,10 +344,10 @@ internal class ExfatPathEditor(
             upcaseLength>MAX_UPCASE_BYTES || upcaseLength>Int.MAX_VALUE) {
             throw IOException("Table up-case exFAT absente ou trop volumineuse")
         }
-        val upcaseBytes=volume.readDirectory(upcaseFirst,upcaseLength,false)
+        val upcaseBytes=volume.readDirectory(upcaseFirst,upcaseLength,true)
         if(upcaseBytes.size.toLong()!=upcaseLength) throw IOException("Lecture incomplète de la table up-case exFAT")
         val upcase=decodeUpcaseTable(upcaseBytes,upcaseChecksum)
-        val upcaseClusters=volume.fileClusters(upcaseFirst,upcaseLength,false).toHashSet()
+        val upcaseClusters=volume.fileClusters(upcaseFirst,upcaseLength,true).toHashSet()
         val systemClusters=HashSet<Long>().apply {
             addAll(rootClusters); addAll(bitmapClusters); addAll(upcaseClusters)
         }
@@ -516,7 +518,7 @@ internal class ExfatPathEditor(
         val firstBitmapByte=(freeStart/8L).toInt()
         val lastBitmapByte=((freeStart+neededClusters-1L)/8L).toInt()
         val bitmapReplacement=updatedBitmap.copyOfRange(firstBitmapByte,lastBitmapByte+1)
-        val bitmapSegments=volume.mapRange(bitmapFirst,bitmapLength,false,firstBitmapByte.toLong(),bitmapReplacement.size.toLong())
+        val bitmapSegments=volume.mapRange(bitmapFirst,bitmapLength,true,firstBitmapByte.toLong(),bitmapReplacement.size.toLong())
         var bitmapCovered=0
         for(segment in bitmapSegments) {
             val relative=segment.logicalOffset-firstBitmapByte
@@ -706,12 +708,12 @@ internal class ExfatPathEditor(
         if(bitmapLength!=expectedBitmapLength || bitmapFirst<2L || bitmapFirst>=clusterCount+2L) {
             throw IOException("Métadonnées du bitmap d'allocation exFAT incohérentes")
         }
-        val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
+        val allocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,true)
         if(allocationBitmap.size.toLong()!=bitmapLength) {
             throw IOException("Lecture incomplète du bitmap d'allocation exFAT")
         }
         validateAllocationBitmap(allocationBitmap,clusterCount)
-        ensureClustersAllocated(allocationBitmap,rootClusters+volume.fileClusters(bitmapFirst,bitmapLength,false))
+        ensureClustersAllocated(allocationBitmap,rootClusters+volume.fileClusters(bitmapFirst,bitmapLength,true))
         for(index in parts.indices) {
             val item=findEntry(directory,parts[index])
                 ?: throw IOException("Entrée exFAT introuvable : "+parts[index])
@@ -733,7 +735,7 @@ internal class ExfatPathEditor(
                 throw IOException("Suppression exFAT trop volumineuse pour la transaction sécurisée actuelle")
             }
             ensureClustersAllocated(allocationBitmap,targetClusters)
-            val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,false).toHashSet()
+            val bitmapClusters=volume.fileClusters(bitmapFirst,bitmapLength,true).toHashSet()
             val parentClusters=volume.fileClusters(directoryFirst,directory.size.toLong(),directoryNoFatChain).toHashSet()
             ensureClustersAllocated(allocationBitmap,parentClusters)
             val upcaseClusters=HashSet<Long>()
@@ -748,7 +750,7 @@ internal class ExfatPathEditor(
                     if(first<2L || first>=clusterCount+2L || length<=0L) {
                         throw IOException("Entrée de table up-case exFAT invalide")
                     }
-                    upcaseClusters.addAll(volume.fileClusters(first,length,false))
+                    upcaseClusters.addAll(volume.fileClusters(first,length,true))
                 }
                 systemOffset+=ENTRY_SIZE
             }
@@ -781,7 +783,7 @@ internal class ExfatPathEditor(
                     .fold(0) { value, cluster -> value or (1 shl (((cluster-2L)%8L).toInt())) }
                 val expectedByte=allocationBitmap[byteIndex]
                 val replacementByte=(expectedByte.toInt() and mask.inv()).toByte()
-                val bitmapSegments=volume.mapRange(bitmapFirst,bitmapLength,false,byteIndex.toLong(),1L)
+                val bitmapSegments=volume.mapRange(bitmapFirst,bitmapLength,true,byteIndex.toLong(),1L)
                 if(bitmapSegments.size!=1 || bitmapSegments[0].length!=1) {
                     throw IOException("Cartographie du bitmap exFAT incohérente")
                 }
@@ -866,7 +868,7 @@ internal class ExfatPathEditor(
                 }
                 throw IOException("Échec de suppression directe exFAT.",failure)
             }
-            val updatedAllocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,false)
+            val updatedAllocationBitmap=volume.readDirectory(bitmapFirst,bitmapLength,true)
             if(updatedAllocationBitmap.size.toLong()!=bitmapLength) {
                 throw IOException("Relecture du bitmap exFAT incomplète après suppression")
             }

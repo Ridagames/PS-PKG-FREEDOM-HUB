@@ -1479,7 +1479,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 language = tr("menu_lang"),
                 updates = tr("menu_update"),
                 bug = tr("menu_bug"),
-                about = tr("menu_about")
+                about = tr("menu_about"),
+                modeMerge = "📂 Basculer en mode fusion",
+                modeSplit = "📦 Basculer en mode splitter"
             ),
             includeUniverse = BuildConfig.FLAVOR != "lite",
             onMode = {
@@ -1507,7 +1509,27 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             onLanguage = { showLanguageDialog() },
             onUpdates = { checkForUpdates() },
             onBug = { showBugReportDialog() },
-            onAbout = { toast("PS PKG Freedom Hub v2.2.0") }
+            onAbout = { toast("PS PKG Freedom Hub v2.2.0") },
+            onModeMerge = {
+                appMode = "MERGE"
+                prefs.edit().putString("app_mode", appMode).apply()
+                titleView.text = tr("app_title")
+                section1Title.text = tr("sec1")
+                statusView.text = tr("status_ready")
+                output = null
+                outView.text = tr("out_lbl")
+                rebuildButtons()
+            },
+            onModeSplit = {
+                appMode = "SPLIT"
+                prefs.edit().putString("app_mode", appMode).apply()
+                titleView.text = "⚡ PKG SPLITTER"
+                section1Title.text = tr("sec1_split")
+                statusView.text = tr("status_split_ready")
+                output = null
+                outView.text = tr("out_lbl")
+                rebuildButtons()
+            }
         )
     }
 

@@ -2809,39 +2809,6 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
-    private fun replaceSelectedTreeFile(entry:TreeEntry) {
-        if(isEncryptedPkgTree()) {
-            showStyledText("REMPLACEMENT INTERNE PS4 / PS5","Le système de fichiers interne du PKG est chiffré et signé. Le remplacement de fichiers internes nécessite une réécriture complète du conteneur ; aucune écriture partielle ne sera tentée.",false)
-            return
-        }
-        if(inspection?.platform=="PS3") {
-            showStyledText("REMPLACEMENT PS3","Le moteur ne prend pas encore en charge la réécriture interne sécurisée des PKG PS3.",false)
-            return
-        }
-        val mode=when(selectedExtension.lowercase(Locale.ROOT).removePrefix(".")) {
-            "pkg" -> if(selectedUri?.let { isSelectedFakePackage(it,"pkg") }==true) "pkg_rebuild_replace" else null
-            "ffpkg" -> "ffpkg"
-            "exfat" -> "exfat"
-            "ffpfs" -> "ffpfs"
-            else -> null
-        }
-        if(mode==null) {
-            showStyledText("REMPLACEMENT","Ce format ne permet pas le remplacement depuis l'arborescence.",false)
-            return
-        }
-        val source=selectedUri ?: return
-        if(mode=="exfat") {
-            val partition=detectExfatPartition(source,selectedExtension)
-            if(partition==null) {
-                showStyledText("REMPLACEMENT","Aucun volume exFAT valide n'a été détecté.",false)
-                return
-            }
-            selectedExfatPartitionOffset=partition.first
-            selectedExfatPartitionLength=partition.second
-        }
-        pickDirectReplacement(mode,entry.rawPath)
-    }
-
     private fun removeTreeEntryFromUi(entry:TreeEntry) {
         val removed=treeEntries.filter { it.path==entry.path || it.path.startsWith(entry.path.trimEnd('/')+"/") }
         if(removed.isEmpty()) return

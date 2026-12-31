@@ -258,6 +258,14 @@ internal class Ps3PkgRebuilder(private val context: Context) {
             val op = edit.optString("op")
             val path = edit.optString(if (op == "delete") "path" else "to").replace('\\', '/').trim('/')
             validatePath(path)
+            var ancestor = ""
+            val components = path.split('/')
+            for (component in components.dropLast(1)) {
+                ancestor = if (ancestor.isEmpty()) component else "$ancestor/$component"
+                if (result.any { it.path == ancestor && !it.directory }) {
+                    throw IOException("Un fichier empêche la création du chemin PS3 : $ancestor")
+                }
+            }
             when (op) {
                 "delete" -> {
                     val before = result.size

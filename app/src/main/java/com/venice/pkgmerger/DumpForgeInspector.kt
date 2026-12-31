@@ -9,6 +9,14 @@ import java.util.Locale
 /** Métadonnées natives Dump Forge, partagées entre le convertisseur et Fusion/Splitter. */
 internal data class DumpForgeFile(val path: String, val size: Long, val offset: Long = 0L)
 
+private fun safeDumpInternalPath(raw: String): String? {
+    val normalized = raw.replace('\\', '/').trim().trim('/').replace(Regex("/+"), "/")
+    if (normalized.isBlank()) return null
+    val parts = normalized.split('/')
+    if (parts.any { it.isBlank() || it == "." || it == ".." || it.indexOf('\u0000') >= 0 }) return null
+    return normalized
+}
+
 internal data class DumpForgeInfo(
     val kind: String,
     val title: String,
@@ -171,8 +179,11 @@ internal object DumpForgeInspector {
             val files = json.optJSONArray("files")?.let { array ->
                 (0 until array.length()).mapNotNull { i ->
                     array.optJSONObject(i)?.let { item ->
-                        val path = item.optString("path")
-                        if (path.isBlank()) null else DumpForgeFile(path, item.optLong("size", 0L), item.optLong("offset", 0L))
+                        val path = safeDumpInternalPath(item.optString("path"))
+                        val size = item.optLong("size", -1L)
+                        val offset = item.optLong("offset", -1L)
+                        if (path == null || size < 0L || offset < 0L || offset > Long.MAX_VALUE - size) null
+                        else DumpForgeFile(path, size, offset)
                     }
                 }
             }.orEmpty()
@@ -184,8 +195,8 @@ internal object DumpForgeInspector {
                 version = str("version"),
                 firmware = "",
                 sdk = "",
-                totalBytes = json.optLong("total_bytes", 0L),
-                sourceBytes = json.optLong("file_bytes", 0L),
+                totalBytes = json.optLong("total_bytes", 0L).coerceAtLeast(0L),
+                sourceBytes = json.optLong("file_bytes", 0L).coerceAtLeast(0L),
                 ps4Kind = "",
                 entitlementKey = "",
                 coverDataUrl = "",
@@ -211,13 +222,14 @@ internal object DumpForgeInspector {
             val files = json.optJSONArray("files")?.let { array ->
                 (0 until array.length()).mapNotNull { i ->
                     array.optJSONObject(i)?.let { item ->
-                        val path = item.optString("path")
-                        if (path.isBlank()) null else DumpForgeFile(path, item.optLong("size", 0L))
+                        val path = safeDumpInternalPath(item.optString("path"))
+                        val size = item.optLong("size", -1L)
+                        if (path == null || size < 0L) null else DumpForgeFile(path, size)
                     }
                 }
             }.orEmpty()
             val emptyDirs = json.optJSONArray("empty_dirs")?.let { array ->
-                (0 until array.length()).mapNotNull { i -> array.optString(i).takeIf { it.isNotBlank() } }
+                (0 until array.length()).mapNotNull { i -> safeDumpInternalPath(array.optString(i)) }
             }.orEmpty()
             DumpForgeInfo(
                 kind = str("kind"),
@@ -227,8 +239,8 @@ internal object DumpForgeInspector {
                 version = str("version"),
                 firmware = str("firmware"),
                 sdk = str("sdk"),
-                totalBytes = json.optLong("total_bytes", 0L),
-                sourceBytes = json.optLong("file_bytes", 0L),
+                totalBytes = json.optLong("total_bytes", 0L).coerceAtLeast(0L),
+                sourceBytes = json.optLong("file_bytes", 0L).coerceAtLeast(0L),
                 ps4Kind = str("ps4_kind"),
                 entitlementKey = str("entitlement_key"),
                 coverDataUrl = str("cover"),

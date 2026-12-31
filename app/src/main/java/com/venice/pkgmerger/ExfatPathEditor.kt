@@ -244,7 +244,7 @@ internal class ExfatPathEditor(
     /**
      * Ajoute un fichier dans un répertoire existant du volume sélectionné.
      * L'allocation utilise un run contigu et NoFatChain ; aucun cluster existant
-     * n'est déplacé et aucune image temporaire n'est créée.
+     * n'est déplacé et aucune copie complète de l'image n'est créée.
      */
     fun addPath(internalPath:String,replacementUri:Uri):AddResult {
         if(replacementUri==sourceUri) throw IOException("La source exFAT ne peut pas être son propre fichier à ajouter")

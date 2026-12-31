@@ -165,6 +165,16 @@ internal object DumpForgeInspector {
         finally { adapter.close() }
     }
 
+    fun readFolderRange(context: Context, treeUri: Uri, internalPath: String, offset: Long, length: Int): ByteArray? {
+        if (offset < 0L || length < 0 || length > 4 * 1024 * 1024) return null
+        val relative = "__source__"
+        val remotePath = "flink://$SAF_KEY/$relative"
+        val adapter = try { SafTreeSourceAdapter(context, treeUri, relative) } catch (_: Exception) { return null }
+        return try { NativeEngine.readFileRange(remotePath, adapter, internalPath, offset, length) }
+        catch (_: Throwable) { null }
+        finally { adapter.close() }
+    }
+
     private fun parsePs3(result: String): DumpForgeInfo? {
         if (!result.startsWith("OK:")) return null
         return try {

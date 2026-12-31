@@ -354,9 +354,11 @@ internal class SafOutputAdapter(
         backupUri?.let { backup ->
             val removed = runCatching { DocumentsContract.deleteDocument(resolver, backup) }.getOrDefault(false) ||
                 runCatching { DocumentFile.fromSingleUri(app, backup)?.delete() == true }.getOrDefault(false)
-            // The replacement is already committed. Keep the uniquely named backup if
-            // this provider refuses deletion; reporting failure here would make callers
-            // delete the valid new output during their failure cleanup.
+            if (!removed) {
+                // The replacement is already committed. Keep the uniquely named backup if
+                // this provider refuses deletion; reporting failure here would make callers
+                // delete the valid new output during their failure cleanup.
+            }
         }
     }
 

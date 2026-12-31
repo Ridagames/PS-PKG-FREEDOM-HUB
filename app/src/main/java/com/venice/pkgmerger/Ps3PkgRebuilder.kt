@@ -132,7 +132,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     throw IOException("La taille du nouveau PKG PS3 ne correspond pas au résultat attendu.")
                 }
                 progress("Vérification terminée", 1L, 1L)
-                return "OK: Nouveau PKG PS3 DEBUG créé : \${items.size} entrées, \${totalSize} octets. Original conservé."
+                return "OK: Nouveau PKG PS3 DEBUG créé : ${items.size} entrées, ${totalSize} octets. Original conservé."
             }
         }
     }

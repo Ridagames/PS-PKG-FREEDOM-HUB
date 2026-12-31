@@ -185,9 +185,20 @@ internal class SafOutputAdapter(
     private fun readFromDescriptor(pfd: ParcelFileDescriptor, offset: Long, length: Int): ByteArray {
         val out = ByteArray(length)
         var done = 0
+        var zeroReads = 0
         while (done < length) {
             val n = Os.pread(pfd.fileDescriptor, out, done, length - done, offset + done)
-            if (n <= 0) break
+            if (n < 0) break
+            if (n == 0) {
+                zeroReads++
+                if (zeroReads >= 8) break
+                try { Thread.sleep(10L) } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IOException("Lecture SAF interrompue", interrupted)
+                }
+                continue
+            }
+            zeroReads = 0
             done += n
         }
         return if (done == out.size) out else out.copyOf(done)

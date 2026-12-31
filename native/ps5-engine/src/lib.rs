@@ -294,7 +294,13 @@ fn notify_progress(
     done: u64,
     total: u64,
 ) -> Result<(), String> {
-    let stage_string = env.new_string(stage).map_err(|error| error.to_string())?;
+    let stage_string = match env.new_string(stage) {
+        Ok(value) => value,
+        Err(error) => {
+            if env.exception_check().unwrap_or(false) { let _ = env.exception_clear(); }
+            return Err(error.to_string());
+        }
+    };
     let stage_object = JObject::from(stage_string);
     let result = env.call_method(
         callback,
@@ -306,6 +312,9 @@ fn notify_progress(
             JValue::Long(total as jlong),
         ],
     );
+    if result.is_err() && env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
     let _ = env.delete_local_ref(stage_object);
     result.map(|_| ()).map_err(|error| error.to_string())
 }

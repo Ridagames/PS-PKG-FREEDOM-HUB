@@ -1413,7 +1413,10 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                     safOutput
                 )
                 if (cancelRequested || result.contains("cancelled", ignoreCase = true)) throw InterruptedException(tr("cancelled"))
-                if (result.startsWith("ERROR:")) error(result.removePrefix("ERROR:").trim())
+                if (!result.startsWith("OK:")) {
+                    val detail = result.removePrefix("ERROR:").trim().ifBlank { result.ifBlank { tr("err_invalid_output") } }
+                    error(detail)
+                }
                 if (destinationRoot.findFile(finalOutputName) == null) error(tr("err_invalid_output"))
                 checkConversionCancelled()
                 conversionSucceeded = true

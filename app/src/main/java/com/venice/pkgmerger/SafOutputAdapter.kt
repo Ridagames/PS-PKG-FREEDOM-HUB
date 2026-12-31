@@ -132,16 +132,26 @@ internal class SafOutputAdapter(
     private fun documentSize(file: DocumentFile, path: String): Long {
         if (file.isDirectory) return 0L
         val providerSize = file.length().coerceAtLeast(0L)
-        return try {
-            if (isInputPath(path)) {
-                synchronized(sourceReadLock) {
-                    descriptorSize(cachedSourceDescriptor(path, file.uri), providerSize)
+        val reportedSize = if (isInputPath(path)) {
+            synchronized(sourceReadLock) {
+                val descriptor = cachedSourceDescriptor(path, file.uri)
+                descriptorSize(descriptor, providerSize).also { size ->
+                    if (size == 0L && readFromDescriptor(descriptor, 0L, 1).isNotEmpty()) {
+                        throw IOException("Le fournisseur SAF ne rapporte pas la taille du fichier source ; lecture refusée pour éviter une conversion tronquée.")
+                    }
                 }
-            } else {
-                resolver.openFileDescriptor(file.uri, "r")?.use { descriptorSize(it, providerSize) }
-                    ?: providerSize
             }
-        } catch (_: Exception) { providerSize }
+        } else {
+            val pfd = resolver.openFileDescriptor(file.uri, "r") ?: return providerSize
+            pfd.use {
+                descriptorSize(it, providerSize).also { size ->
+                    if (size == 0L && readFromDescriptor(it, 0L, 1).isNotEmpty()) {
+                        throw IOException("Le fournisseur SAF ne rapporte pas la taille du fichier ; opération refusée.")
+                    }
+                }
+            }
+        }
+        return reportedSize
     }
 
     fun stat(path: String): String {

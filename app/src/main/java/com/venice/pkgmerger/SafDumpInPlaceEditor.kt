@@ -135,6 +135,7 @@ internal class SafDumpInPlaceEditor(
         // de restaurer l'original même si l'écriture SAF est interrompue.
         val replacementBackup = File.createTempFile("dump-replacement-", ".bin", app.cacheDir)
         var originalBackup: File? = null
+        var preserveOriginalBackup = false
         try {
             val backup = File.createTempFile("dump-original-", ".bin", app.cacheDir)
             originalBackup = backup
@@ -151,8 +152,14 @@ internal class SafDumpInPlaceEditor(
                     copyFileToUri(backup, target.uri, originalInfo, "Restauration du fichier original")
                     verifyUriAgainstFile(target.uri, backup, originalInfo, "Vérification de la restauration")
                 } catch (rollback: Exception) {
+                    // A failed rollback makes the untouched backup the only remaining recovery copy.
+                    // Move it out of cache when possible and never delete it in finally.
+                    val retainedBackup = File(app.filesDir, "dump-recovery-${backup.name}")
+                    if (backup.renameTo(retainedBackup)) originalBackup = retainedBackup
+                    preserveOriginalBackup = true
+                    val recoveryPath = originalBackup?.absolutePath ?: backup.absolutePath
                     throw IOException(
-                        "Échec du remplacement et de la restauration : ${failure.message} ; ${rollback.message}. Le dump doit être vérifié avant toute utilisation.",
+                        "Échec du remplacement et de la restauration : ${failure.message} ; ${rollback.message}. Sauvegarde originale conservée : $recoveryPath. Le dump doit être vérifié avant toute utilisation.",
                         failure
                     )
                 }
@@ -160,7 +167,7 @@ internal class SafDumpInPlaceEditor(
             }
         } finally {
             replacementBackup.delete()
-            originalBackup?.delete()
+            if (!preserveOriginalBackup) originalBackup?.delete()
         }
     }
 

@@ -34,15 +34,15 @@ internal object EditorFormatSupport {
             )
             "ffpkg" -> listOf(
                 Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque UFS2 (format recommandé pour la plupart des jeux) ; superbloc recherché aux offsets standards"),
-                Capability(Operation.REPLACE, true, "Image UFS2 ShadowMountPlus : par inode connu, blocs directs et indirects simple/double/triple validés, taille identique, 4 Mio maximum ; blocs de pointeurs et données contrôlés contre les alias, superbloc et inode revérifiés dans la transaction"),
-                Capability(Operation.ADD, false, "Allocation UFS2 et groupes de cylindres non implémentés ; l'image reste lisible et montable, mais cet éditeur ne sait pas encore allouer un nouvel inode/bloc"),
-                Capability(Operation.DELETE, true, "Fichiers réguliers et liens symboliques : entrée retirée du répertoire UFS2 et compteur de liens décrémenté ; inode et blocs non libérés, dossiers refusés")
+                Capability(Operation.REPLACE, true, "Image UFS2 ShadowMountPlus : remplacement planifié par le moteur natif, avec lecture du fichier source en flux et journal de transaction récupérable ; taille et allocations validées par le planificateur UFS2"),
+                Capability(Operation.ADD, true, "Ajout UFS2 planifié par le moteur natif avec allocateur par groupes de cylindres ; inode, blocs et entrée de répertoire gérés par le planificateur, sous réserve de l'espace disponible"),
+                Capability(Operation.DELETE, true, "Suppression UFS2 planifiée par le moteur natif ; l'opération est refusée si les contraintes de chemin, d'inode ou d'allocation ne sont pas satisfaites")
             )
             "ffpfs" -> listOf(
                 Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque PFS (prise en charge expérimentale côté ShadowMountPlus) ; superbloc, inodes 32 bits et entrées de répertoire"),
-                Capability(Operation.REPLACE, true, "Image PFS ShadowMountPlus uniquement si profil simple non signé/non chiffré, inode 32 bits, non compressé, blocs directs et single-indirect validés, taille identique, 4 Mio maximum ; blocs de pointeurs revérifiés, alias refusés ; variantes incompatibles refusées"),
-                Capability(Operation.ADD, true, "Ajout direct lorsque les inodes, blocs contigus et entrées de répertoire disponibles le permettent ; sinon ajout conservé en attente puis reconstruction vérifiée dans un nouveau .ffpfs, original préservé"),
-                Capability(Operation.DELETE, true, "Fichiers réguliers : record de répertoire compacté et compteur de liens décrémenté ; inode/blocs non récupérés, dossiers refusés ; images signées/chiffrées/inode64 refusées ; CRC/manifestes non recalculés")
+                Capability(Operation.REPLACE, true, "Image PFS ShadowMountPlus : remplacement planifié par le moteur natif avec lecture en flux et journal de transaction récupérable ; profils PFS incompatibles (signés, chiffrés ou inode64) refusés"),
+                Capability(Operation.ADD, true, "Ajout planifié par le moteur natif PFS lorsque les inodes, blocs et entrées de répertoire disponibles le permettent ; sinon reconstruction de secours vers un nouveau .ffpfs, original préservé"),
+                Capability(Operation.DELETE, true, "Suppression PFS planifiée par le moteur natif ; profils signés, chiffrés ou inode64 refusés, et les contraintes de cohérence du système de fichiers sont vérifiées avant écriture")
             )
             "ffpfsc" -> listOf(
                 Capability(Operation.INSPECT, false, "Format volontairement exclu"),

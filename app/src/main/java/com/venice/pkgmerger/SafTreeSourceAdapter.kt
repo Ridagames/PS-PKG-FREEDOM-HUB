@@ -24,7 +24,7 @@ internal class SafTreeSourceAdapter(
         if(subfolderPath.isNullOrBlank()) base
         else {
             var current=base
-            for(part in subfolderPath.replace('\\\\','/').trim('/').split('/')) {
+            for(part in subfolderPath.replace('\\','/').trim('/').split('/')) {
                 if(part.isBlank() || part=="." || part=="..") throw IOException("Sous-dossier SAF invalide")
                 current=current.findFile(part) ?: throw IOException("Dossier de dump introuvable : $part")
             }

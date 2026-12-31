@@ -4851,10 +4851,53 @@ open class PkgInspectorHost : ConverterActivity() {
         controls.addView(next,LinearLayout.LayoutParams(0,dp(40),1f))
         root.addView(controls,LinearLayout.LayoutParams(-1,dp(46)))
         val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        actions.addView(hubButton("📋 COPIER","primary",false) {
-            val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cb.setPrimaryClip(android.content.ClipData.newPlainText(path,content.text.toString()))
-            Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Page hex copiée."),Toast.LENGTH_SHORT).show()
+        actions.addView(hubButton("📋 COPIER TOUT","primary",false) {
+            if(fileSize>96L*1024L) {
+                showStyledText("COPIE HEX COMPLÈTE IMPOSSIBLE","Le fichier dépasse la taille sûre du presse-papiers Android. Utilise « Extraire » pour récupérer le fichier complet sans perte.",false)
+            } else {
+                status.text="COPIE DE TOUT LE FICHIER…"
+                worker.execute {
+                    val complete=runCatching {
+                        buildString {
+                            append("OFFSET     HEX BYTES                                           ASCII\\n")
+                            append("────────────────────────────────────────────────────────────────────────\\n")
+                            var offset=0L
+                            while(offset<fileSize) {
+                                val amount=minOf(pageSize.toLong(),fileSize-offset).toInt()
+                                val data=if(treeEntry!=null) readTreeFileRange(uri,sourceExtension,treeEntry,offset,amount)
+                                    else readInspectorRange(uri,sourceExtension,path,offset,amount)
+                                if(data==null || data.isEmpty()) throw IOException("Lecture impossible à l'offset $offset")
+                                data.indices.step(16).forEach { row ->
+                                    val end=minOf(row+16,data.size)
+                                    append(String.format(Locale.ROOT,"%08X   ",offset+row))
+                                    for(i in row until row+16) {
+                                        if(i<end) append(String.format(Locale.ROOT,"%02X ",data[i].toInt() and 255)) else append("   ")
+                                    }
+                                    append(" ")
+                                    for(i in row until end) {
+                                        val value=data[i].toInt() and 255
+                                        append(if(value in 32..126) value.toChar() else '.')
+                                    }
+                                    append('\\n')
+                                }
+                                offset=Math.addExact(offset,data.size.toLong())
+                            }
+                        }
+                    }.getOrNull()
+                    runOnUiThread {
+                        if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
+                        if(complete==null) {
+                            status.text="COPIE IMPOSSIBLE"
+                            Toast.makeText(this@PkgInspectorHost,"Lecture complète impossible.",Toast.LENGTH_LONG).show()
+                        } else {
+                            val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cb.setPrimaryClip(android.content.ClipData.newPlainText(path,complete))
+                            status.text="FICHIER COMPLET • "+humanSize(fileSize)
+                            Toast.makeText(this@PkgInspectorHost,"Fichier hex complet copié.",Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
         },LinearLayout.LayoutParams(0,dp(40),1f))
         actions.addView(hubButton("FERMER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(40),1f))
         root.addView(actions,LinearLayout.LayoutParams(-1,dp(46)))

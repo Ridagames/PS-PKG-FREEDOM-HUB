@@ -11,6 +11,7 @@ import java.io.IOException
  * Cette primitive ne crée, ne supprime, ne renomme et ne redimensionne jamais la source.
  */
 internal data class SourceRangePatch(val offset: Long, val expected: ByteArray, val replacement: ByteArray)
+internal data class SourceFileSegment(val sourceOffset: Long, val logicalOffset: Long, val length: Long)
 
 internal class SafWritableSourceAdapter(
     context: Context,
@@ -259,6 +260,137 @@ internal class SafWritableSourceAdapter(
             val count = Os.pwrite(fd, buffer, done, length - done, offset + done)
             if (count <= 0) throw IOException("Écriture incomplète de la plage source")
             done += count
+        }
+    }
+
+    /** Transaction en flux multi-segments pour les fichiers exFAT fragmentés. */
+    fun writeSourceFileSegments(segments: List<SourceFileSegment>, replacementFile: java.io.File, totalLength: Long) {
+        if (segments.isEmpty() || totalLength <= 0L || totalLength > Long.MAX_VALUE / 2L ||
+            replacementFile.length() != totalLength) throw IOException("Transaction de remplacement en flux invalide")
+        val ordered = segments.sortedBy { it.logicalOffset }
+        var logicalCursor = 0L
+        for (segment in ordered) {
+            if (segment.sourceOffset < 0L || segment.logicalOffset != logicalCursor || segment.length <= 0L ||
+                segment.length > totalLength - logicalCursor ||
+                segment.sourceOffset > Long.MAX_VALUE - segment.length) {
+                throw IOException("Cartographie de remplacement en flux invalide")
+            }
+            logicalCursor = Math.addExact(logicalCursor, segment.length)
+        }
+        if (logicalCursor != totalLength) throw IOException("Cartographie de remplacement incomplète")
+        val physical = ordered.sortedBy { it.sourceOffset }
+        for (index in 1 until physical.size) {
+            if (physical[index].sourceOffset < physical[index - 1].sourceOffset + physical[index - 1].length) {
+                throw IOException("Les segments physiques du remplacement se chevauchent")
+            }
+        }
+
+        val backup = java.io.File.createTempFile("source-segments-rollback-", ".bin", app.cacheDir)
+        try {
+            val descriptor = resolver.openFileDescriptor(source.uri, "rw")
+                ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en écriture")
+            descriptor.use { pfd ->
+                val fd = pfd.fileDescriptor
+                synchronized(WRITE_LOCK) {
+                    val sourceLength = Os.fstat(fd).st_size
+                    ordered.forEach { segment ->
+                        if (segment.sourceOffset > sourceLength || segment.length > sourceLength - segment.sourceOffset) {
+                            throw IOException("Un segment du remplacement dépasse la source")
+                        }
+                    }
+                    val originalDigest = java.security.MessageDigest.getInstance("SHA-256")
+                    backup.outputStream().buffered(256 * 1024).use { output ->
+                        val buffer = ByteArray(256 * 1024)
+                        for (segment in ordered) {
+                            var done = 0L
+                            while (done < segment.length) {
+                                val count = minOf(buffer.size.toLong(), segment.length - done).toInt()
+                                val read = Os.pread(fd, buffer, 0, count, segment.sourceOffset + done)
+                                if (read <= 0) throw IOException("Sauvegarde incomplète d'un segment source")
+                                output.write(buffer, 0, read)
+                                originalDigest.update(buffer, 0, read)
+                                done = Math.addExact(done, read.toLong())
+                            }
+                        }
+                    }
+                    val originalHash = originalDigest.digest()
+                    try {
+                        val replacementDigest = java.security.MessageDigest.getInstance("SHA-256")
+                        java.io.RandomAccessFile(replacementFile, "r").use { input ->
+                            val buffer = ByteArray(256 * 1024)
+                            for (segment in ordered) {
+                                input.seek(segment.logicalOffset)
+                                var done = 0L
+                                while (done < segment.length) {
+                                    val count = minOf(buffer.size.toLong(), segment.length - done).toInt()
+                                    val read = input.read(buffer, 0, count)
+                                    if (read <= 0) throw IOException("Fichier de remplacement temporaire tronqué")
+                                    replacementDigest.update(buffer, 0, read)
+                                    writeAt(fd, buffer, read, segment.sourceOffset + done)
+                                    done = Math.addExact(done, read.toLong())
+                                    onProgress(segment.logicalOffset + done, totalLength * 2L, "Écriture du remplacement exFAT")
+                                }
+                            }
+                            if (input.length() != totalLength) throw IOException("Le fichier temporaire a changé pendant l'écriture")
+                        }
+                        Os.fsync(fd)
+                        val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
+                        var verified = 0L
+                        val buffer = ByteArray(256 * 1024)
+                        for (segment in ordered) {
+                            var done = 0L
+                            while (done < segment.length) {
+                                val count = minOf(buffer.size.toLong(), segment.length - done).toInt()
+                                val read = Os.pread(fd, buffer, 0, count, segment.sourceOffset + done)
+                                if (read <= 0) throw IOException("Vérification incomplète d'un segment écrit")
+                                actualDigest.update(buffer, 0, read)
+                                done = Math.addExact(done, read.toLong())
+                                verified = Math.addExact(verified, read.toLong())
+                                onProgress(totalLength + verified, totalLength * 2L, "Vérification SHA-256 exFAT")
+                            }
+                        }
+                        if (!java.security.MessageDigest.isEqual(replacementDigest.digest(), actualDigest.digest())) {
+                            throw IOException("Vérification SHA-256 du remplacement exFAT échouée")
+                        }
+                    } catch (failure: Exception) {
+                        try {
+                            backup.inputStream().buffered(256 * 1024).use { input ->
+                                val buffer = ByteArray(256 * 1024)
+                                for (segment in ordered) {
+                                    var done = 0L
+                                    while (done < segment.length) {
+                                        val count = input.read(buffer, 0, minOf(buffer.size.toLong(), segment.length - done).toInt())
+                                        if (count <= 0) throw IOException("Sauvegarde de restauration tronquée")
+                                        writeAt(fd, buffer, count, segment.sourceOffset + done)
+                                        done = Math.addExact(done, count.toLong())
+                                    }
+                                }
+                            }
+                            Os.fsync(fd)
+                            val restoredDigest = java.security.MessageDigest.getInstance("SHA-256")
+                            val buffer = ByteArray(256 * 1024)
+                            for (segment in ordered) {
+                                var done = 0L
+                                while (done < segment.length) {
+                                    val count = minOf(buffer.size.toLong(), segment.length - done).toInt()
+                                    val read = Os.pread(fd, buffer, 0, count, segment.sourceOffset + done)
+                                    if (read <= 0) throw IOException("Vérification incomplète de la restauration")
+                                    restoredDigest.update(buffer, 0, read)
+                                    done = Math.addExact(done, read.toLong())
+                                }
+                            }
+                            if (!java.security.MessageDigest.isEqual(originalHash, restoredDigest.digest())) {
+                                throw IOException("La restauration des segments exFAT n'a pas été vérifiée")
+                            }
+                        } catch (rollback: Exception) {
+                            throw IOException("Échec du remplacement et restauration impossible : source à vérifier immédiatement", rollback)
+                        }
+                        throw IOException("Remplacement annulé ; les données originales ont été restaurées et vérifiées", failure)
+                    }
+                }
+            }
+        } finally {
+            backup.delete()
         }
     }
 

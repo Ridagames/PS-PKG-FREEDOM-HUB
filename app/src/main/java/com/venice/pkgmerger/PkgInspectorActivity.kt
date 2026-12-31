@@ -1706,6 +1706,8 @@ open class PkgInspectorHost : ConverterActivity() {
                     if(selected==1) runDirectEditorTask("AJOUT FFPFS",onFailure={ message ->
                         if(message.contains("no free contiguous run or directory entry space",true) ||
                             message.contains("no free entry space",true) ||
+                            message.contains("keeps every file in one run",true) ||
+                            message.contains("convert it to .exfat or .ffpkg to add files",true) ||
                             (message.contains("PFS",true) && message.contains("no free",true))) {
                             if(enqueuePfsRebuildAdd(path,replacement) && !pfsRebuildNoticeShown) {
                                 pfsRebuildNoticeShown=true

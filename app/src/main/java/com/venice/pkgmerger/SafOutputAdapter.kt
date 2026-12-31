@@ -126,6 +126,9 @@ internal class SafOutputAdapter(
 
     private fun descriptorSize(pfd: ParcelFileDescriptor, fallback: Long): Long {
         val statSize = Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
+        if (statSize > 0L && fallback > 0L && statSize != fallback) {
+            throw IOException("Les métadonnées SAF et le descripteur indiquent deux tailles différentes.")
+        }
         return maxOf(statSize, fallback)
     }
 

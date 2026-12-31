@@ -655,7 +655,24 @@ jobs:
           if source.count(old) != 1:
               raise SystemExit("Routage inspect() Dump Forge introuvable ou ambigu")
           inspect.write_text(source.replace(old, new, 1))
-          print("Inspection PKG/FPKG SAF : routage Flink activé.")
+
+          # Le test amont attendait l'ancien refus de tous les PKG distants.
+          # Désormais un PKG distant est réellement ouvert : son faux PKG doit échouer
+          # au contrôle de format, tandis que les opérations d'écriture restent refusées.
+          net = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/net.rs")
+          source = net.read_text()
+          start = source.index("    fn a_peer_is_read_only_here() {")
+          end = source.find("\n    #[test]", start)
+          if end < 0:
+              end = len(source)
+          test = source[start:end]
+          old_expectation = "\"can't be read yet\""
+          if test.count(old_expectation) != 1:
+              raise SystemExit("Attente obsolète du test PKG distant introuvable ou ambiguë")
+          test = test.replace(old_expectation, "\"not a PS5 package\"", 1)
+          source = source[:start] + test + source[end:]
+          net.write_text(source)
+          print("Inspection PKG/FPKG SAF : routage Flink activé; test PKG distant actualisé.")
           PY
 
           # Durcit les bornes PS3 sans dépendre de l'indentation exacte du code amont.

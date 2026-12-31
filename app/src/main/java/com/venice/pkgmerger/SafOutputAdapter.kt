@@ -206,6 +206,11 @@ internal class SafOutputAdapter(
             sourceReadHandles.values.forEach { runCatching { it.close() } }
             sourceReadHandles.clear()
         }
+        handles.values.forEach { handle ->
+            runCatching { handle.pfd?.close() }
+            handle.pfd = null
+        }
+        handles.clear()
     }
 
     fun mkdir(path: String) {

@@ -2645,6 +2645,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         rewardChestView?.visibility = View.GONE
         bar.progress = 0
         statusView.text = "Découpage en cours…"
+        ConverterForegroundService.startOperation(this, "PS PKG Freedom Hub — Découpage", "Préparation du fichier source…")
 
         Thread {
             val created = ArrayList<DocumentFile>()
@@ -2707,6 +2708,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                                             if (now - lastNotifTime > 2000L || pct == 100) {
                                                 lastNotifTime = now
                                                 updateProgressNotif("Découpage : $pct%", pct)
+                                                ConverterForegroundService.updateOperation(applicationContext, "PS PKG Freedom Hub — Découpage", "Découpage en cours", pct, "${fmt(current)} / ${fmt(total)}")
                                             }
                                         }
                                     }
@@ -2741,6 +2743,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 }
             }
             val deletedSourceCount = if (success && deleteSourcesAfterSuccess) deleteSourceDocuments(listOf(sourceUri)) else 0
+            ConverterForegroundService.updateOperation(applicationContext, "PS PKG Freedom Hub — Découpage", if (success) "Découpage terminé" else "Découpage interrompu", if (success) 100 else 0, failure ?: "Opération terminée")
+            ConverterForegroundService.finishOperation(applicationContext)
             ui.post {
                 processing = false
                 doneUi()
@@ -2814,6 +2818,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         rewardChestView?.visibility = View.GONE
         bar.progress = 0
         statusView.text = "Fusion en cours…"
+        ConverterForegroundService.startOperation(this, "PS PKG Freedom Hub — Fusion", "Préparation des parties…")
 
         Thread {
             var total = 0L
@@ -2869,6 +2874,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                                             if (now - lastNotifTime > 2000L || pct == 100) {
                                                 lastNotifTime = now
                                                 updateProgressNotif("Fusion : $pct%", pct)
+                                                ConverterForegroundService.updateOperation(applicationContext, "PS PKG Freedom Hub — Fusion", "Fusion en cours", pct, "${fmt(done)} / ${fmt(total)}")
                                             }
                                         }
                                     }
@@ -2904,6 +2910,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 if (!removed) failure = (failure ?: "Échec de la fusion") + " • Le fichier de fusion incomplet n'a pas pu être supprimé."
             }
             val deletedSourceCount = if (success && deleteSourcesAfterSuccess) deleteSourceDocuments(list) else 0
+            ConverterForegroundService.updateOperation(applicationContext, "PS PKG Freedom Hub — Fusion", if (success) "Fusion terminée" else "Fusion interrompue", if (success) 100 else 0, failure ?: "Opération terminée")
+            ConverterForegroundService.finishOperation(applicationContext)
             ui.post {
                 processing = false
                 doneUi()

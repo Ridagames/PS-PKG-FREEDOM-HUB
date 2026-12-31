@@ -443,9 +443,18 @@ jobs:
                         out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));
                     }
                 }"""
-          if source.count(old_inode_branch) != 1:
-              raise SystemExit("PFS inode write branch changed")
-          source = source.replace(old_inode_branch, new_inode_branch, 1)
+          import re
+          inode_branch = re.compile(
+              r"(?m)^                Some\\(Some\\(i\\)\\) => \\{\\n.*?^                \\}",
+              re.S,
+          )
+          source, inode_branch_count = inode_branch.subn(
+              lambda _match: new_inode_branch, source, count=1
+          )
+          if inode_branch_count != 1:
+              raise SystemExit(
+                  f"PFS inode write branch changed: expected one match, found {inode_branch_count}"
+              )
           old_inodes = "        let mut inodes = c.inodes;\n"
           new_inodes = "        let mut inodes = c.inodes;\n        let new_inodes = c.new_inodes;\n"
           if source.count(old_inodes) != 1:

@@ -2329,7 +2329,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 pkgInfoCache[key] = result
                 pkgInfoLoading.remove(key)
             }
-            ui.post { if (uris.any { it.toString() == key } && !isFinishing) refresh() }
+            ui.post { if (!isFinishing && !isDestroyed && uris.any { it.toString() == key }) refresh() }
         }
     }
     private fun requestPkgIcon(uri: Uri, target: ImageView) {

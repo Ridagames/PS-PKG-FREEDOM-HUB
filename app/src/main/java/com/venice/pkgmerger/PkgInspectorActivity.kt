@@ -931,9 +931,13 @@ open class PkgInspectorHost : ConverterActivity() {
         val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         actions.addView(hubButton("ANNULER","secondary",false) { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(42),1f))
         actions.addView(hubButton("CONTINUER","primary",false) {
-            val path=input.text.toString().trim()
-            if(path.isBlank() || path.split('/').any { it.isBlank() || it=="." || it==".." }) Toast.makeText(this@PkgInspectorHost,"Chemin interne invalide",Toast.LENGTH_SHORT).show()
-            else { dialog.dismiss(); onContinue(path) }
+            val path=input.text.toString().replace('\\','/').trim().trim('/')
+            if(path.isBlank() || path.split('/').any { it.isBlank() || it=="." || it==".." || it.indexOf('\u0000')>=0 }) {
+                Toast.makeText(this@PkgInspectorHost,"Chemin interne invalide",Toast.LENGTH_SHORT).show()
+            } else {
+                dialog.dismiss()
+                onContinue(path)
+            }
         },LinearLayout.LayoutParams(0,dp(42),1f))
         panel.addView(actions); dialog.setContentView(panel); dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)

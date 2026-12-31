@@ -251,21 +251,46 @@ internal class SafDumpInPlaceEditor(
         val input = resolver.openInputStream(uri) ?: throw IOException("Fichier inaccessible : impossible de créer la sauvegarde")
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         var length = 0L
-        input.use { source ->
-            destination.outputStream().buffered(256 * 1024).use { output ->
+        val rawOutput = destination.outputStream()
+        try {
+            val output = rawOutput.buffered(256 * 1024)
+            input.use { source ->
                 val buffer = ByteArray(256 * 1024)
                 while (true) {
                     val count = source.read(buffer)
                     if (count < 0) break
+                    if (count == 0) continue
                     length = Math.addExact(length, count.toLong())
                     digest.update(buffer, 0, count)
                     output.write(buffer, 0, count)
                     onProgress(length, 0L, stage)
                 }
                 output.flush()
+                rawOutput.fd.sync()
+            }
+        } finally {
+            rawOutput.close()
+        }
+        val expectedDigest = digest.digest()
+        verifyLocalFile(destination, length, expectedDigest)
+        return length to expectedDigest
+    }
+
+    private fun verifyLocalFile(file: File, expectedLength: Long, expectedDigest: ByteArray) {
+        if (file.length() != expectedLength) throw IOException("Sauvegarde temporaire incomplète : taille différente")
+        val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(256 * 1024).use { input ->
+            val buffer = ByteArray(256 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count == 0) continue
+                actualDigest.update(buffer, 0, count)
             }
         }
-        return length to digest.digest()
+        if (!java.security.MessageDigest.isEqual(expectedDigest, actualDigest.digest())) {
+            throw IOException("Vérification SHA-256 de la sauvegarde temporaire échouée")
+        }
     }
 
     private fun copyFileToUri(file: File, target: Uri, expected: Pair<Long, ByteArray>, stage: String) {

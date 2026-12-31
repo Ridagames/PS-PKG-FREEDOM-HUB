@@ -885,9 +885,14 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         // Les inspections déjà lancées terminent proprement, puis leur thread est libéré.
         runCatching { pkgInfoWorker.shutdown() }
         super.onDestroy()
-        try { musicPlayer?.release() } catch (_: Exception) {}
-        clickPlayer?.release()
-        fnBusPlayer?.release()
+        runCatching { bgVideoView?.stopPlayback() }
+        bgVideoView = null
+        runCatching { musicPlayer?.release() }
+        musicPlayer = null
+        runCatching { clickPlayer?.release() }
+        clickPlayer = null
+        runCatching { fnBusPlayer?.release() }
+        fnBusPlayer = null
         stopFortniteBusAnimation()
     }
 

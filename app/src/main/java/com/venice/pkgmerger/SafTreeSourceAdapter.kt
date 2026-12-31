@@ -32,11 +32,7 @@ internal class SafTreeSourceAdapter(context: Context, treeUri: Uri, private val 
         if (providerSize > 0L) return providerSize
         return runCatching {
             resolver.openFileDescriptor(file.uri, "r")?.use { pfd ->
-                val descriptorSize = Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L)
-                if (descriptorSize > 0L) descriptorSize
-                else runCatching {
-                    Os.lseek(pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_END)
-                }.getOrDefault(providerSize).coerceAtLeast(0L)
+                maxOf(Os.fstat(pfd.fileDescriptor).st_size.coerceAtLeast(0L), providerSize)
             } ?: providerSize
         }.getOrDefault(providerSize)
     }

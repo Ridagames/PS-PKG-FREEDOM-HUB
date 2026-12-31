@@ -1342,6 +1342,7 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
             var outputAdapterForCleanup: SafOutputAdapter? = null
             var cleanupOutputName: String? = null
             var conversionSucceeded = false
+            var outputCleanupError: String? = null
             try {
                 checkConversionCancelled()
                 val extensionOut = when (targetFormat) {
@@ -1434,7 +1435,12 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                 if (!conversionSucceeded) {
                     val adapter = outputAdapterForCleanup
                     val name = cleanupOutputName
-                    if (adapter != null && name != null) runCatching { adapter.cleanupOutput(name) }
+                    if (adapter != null && name != null) {
+                        val cleanup = runCatching { adapter.cleanupOutput(name) }
+                        if (cleanup.isFailure) {
+                            outputCleanupError = cleanup.exceptionOrNull()?.message ?: "suppression de la sortie partielle impossible"
+                        }
+                    }
                 }
                 runOnUiThread {
                     progress.visibility = View.GONE
@@ -1442,6 +1448,10 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                     cancelRequested = false
                     cancelConversionButton.visibility = View.GONE
                     setControlsEnabled(true)
+                    outputCleanupError?.let { cleanupMessage ->
+                        statusLabel.append("\nAttention : " + cleanupMessage)
+                        (this@ConverterActivity as? MainActivity)?.showConverterResultNotification(false, statusLabel.text.toString())
+                    }
                 }
             }
         }

@@ -1145,15 +1145,18 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
     @SuppressLint("ClickableViewAccessibility")
     private fun triggerSuccessReward() {
         if (currentTheme == "FORTNITE") {
-            playClickSound("fn_chest_open")
-            var closedRes = resources.getIdentifier("fn_chest_closed", "drawable", packageName)
+            playClickSound("chest_open_fn")
+            var closedRes = resources.getIdentifier("chest_closed_fn", "drawable", packageName)
+            if (closedRes == 0) closedRes = resources.getIdentifier("fn_chest_closed", "drawable", packageName)
             if (closedRes == 0) closedRes = resources.getIdentifier("img_fn_chest_closed", "drawable", packageName)
+            val openRes = resources.getIdentifier("chest_open_fn", "drawable", packageName)
             if (closedRes != 0 && rewardChestView != null) {
                 rewardChestView?.setImageResource(closedRes)
                 rewardChestView?.visibility = View.VISIBLE
                 rewardChestView?.bringToFront()
                 
                 rewardChestView?.setOnClickListener {
+                    if (openRes != 0) rewardChestView?.setImageResource(openRes)
                     val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                     runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE)) }
                     rewardChestView?.animate()?.scaleX(1.35f)?.scaleY(1.35f)?.setDuration(90)?.withEndAction {

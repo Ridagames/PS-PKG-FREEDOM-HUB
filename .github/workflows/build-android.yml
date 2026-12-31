@@ -419,30 +419,30 @@ jobs:
               raise SystemExit("PFS mkdir dispatch changed")
           source = source.replace(old_mkdir, new_mkdir, 1)
           old_inode_branch = """                Some(Some(i)) => {
-                      let blocks = u32::try_from(i.blocks).map_err(|_| lost())?;
-                      let mut size = Vec::with_capacity(16);
-                      size.extend(i.size.to_le_bytes());
-                      size.extend(i.size.to_le_bytes());
-                      out.push(live(at + 2, Data::Bytes(i.nlink.to_le_bytes().to_vec())));
-                      out.push(live(at + 8, Data::Bytes(size)));
-                      out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));
-                  }"""
+                    let blocks = u32::try_from(i.blocks).map_err(|_| lost())?;
+                    let mut size = Vec::with_capacity(16);
+                    size.extend(i.size.to_le_bytes());
+                    size.extend(i.size.to_le_bytes());
+                    out.push(live(at + 2, Data::Bytes(i.nlink.to_le_bytes().to_vec())));
+                    out.push(live(at + 8, Data::Bytes(size)));
+                    out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));
+                }"""
           new_inode_branch = """                Some(Some(i)) => {
-                      if new_inodes.contains(&ino) {
-                          let full = inode(i.mode, i.nlink, i.flags, i.size, i.size, i.blocks, i.block, -1, self.time);
-                          out.push(live(at, Data::Bytes(full.to_vec())));
-                      } else {
-                          let blocks = u32::try_from(i.blocks).map_err(|_| lost())?;
-                          let mut size = Vec::with_capacity(16);
-                          size.extend(i.size.to_le_bytes());
-                          size.extend(i.size.to_le_bytes());
-                          out.push(live(at + 2, Data::Bytes(i.nlink.to_le_bytes().to_vec())));
-                          out.push(live(at + 8, Data::Bytes(size)));
-                          out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));
-                          let block = u32::try_from(i.block).map_err(|_| lost())?;
-                          out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));
-                      }
-                  }"""
+                    if new_inodes.contains(&ino) {
+                        let full = inode(i.mode, i.nlink, i.flags, i.size, i.size, i.blocks, i.block, -1, self.time);
+                        out.push(live(at, Data::Bytes(full.to_vec())));
+                    } else {
+                        let blocks = u32::try_from(i.blocks).map_err(|_| lost())?;
+                        let mut size = Vec::with_capacity(16);
+                        size.extend(i.size.to_le_bytes());
+                        size.extend(i.size.to_le_bytes());
+                        out.push(live(at + 2, Data::Bytes(i.nlink.to_le_bytes().to_vec())));
+                        out.push(live(at + 8, Data::Bytes(size)));
+                        out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));
+                        let block = u32::try_from(i.block).map_err(|_| lost())?;
+                        out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));
+                    }
+                }"""
           if source.count(old_inode_branch) != 1:
               raise SystemExit("PFS inode write branch changed")
           source = source.replace(old_inode_branch, new_inode_branch, 1)

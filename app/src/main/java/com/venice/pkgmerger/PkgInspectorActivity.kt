@@ -292,7 +292,7 @@ open class PkgInspectorHost : ConverterActivity() {
         },LinearLayout.LayoutParams(-1,dp(44)))
         infoCard.addView(infoActions,LinearLayout.LayoutParams(-1,dp(48)))
         column.addView(infoCard,cardLp())
-        val actionCard=hubCard().apply { clipChildren=false; clipToPadding=false; setPadding(dp(6),dp(4),dp(6),dp(4)) }
+        val actionCard=hubCard().apply { clipChildren=false; clipToPadding=false; setPadding(dp(6),0,dp(6),0) }
         actionStrip=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
             gravity=Gravity.CENTER_VERTICAL

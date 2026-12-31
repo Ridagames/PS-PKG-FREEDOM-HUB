@@ -184,7 +184,7 @@ internal object DumpForgeInspector {
                         val path=safeDumpInternalPath(item.optString("path"))
                         val size=item.optLong("size",-1L)
                         val offset=item.optLong("offset",-1L)
-                        val readable=size>=0L && offset>=0L && offset<=Long.MAX_VALUE-size
+                        val readable=path!=null && size>=0L && offset>=0L && offset<=Long.MAX_VALUE-size
                         DumpForgeFile(path ?: "[ENTRÉE PS3 SANS CHEMIN #${i+1}]",size.coerceAtLeast(0L),offset.takeIf { it>=0L } ?: 0L,readable)
                     }
                 }

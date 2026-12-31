@@ -72,7 +72,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private lateinit var inspectorScroll: ScrollView
     private var pendingTreeRows: List<Pair<TreeEntry,Int>> = emptyList()
     private var renderedTreeRows = 0
-    private val treeRenderChunkSize = 300
+    private val treeRenderChunkSize = 100
     private lateinit var treeStatus: TextView
     private var inspection: DumpForgeInfo? = null
     private var selectedUri: Uri? = null
@@ -292,7 +292,7 @@ open class PkgInspectorHost : ConverterActivity() {
         },LinearLayout.LayoutParams(-1,dp(44)))
         infoCard.addView(infoActions,LinearLayout.LayoutParams(-1,dp(48)))
         column.addView(infoCard,cardLp())
-        val actionCard=hubCard().apply { clipChildren=false; clipToPadding=false }
+        val actionCard=hubCard().apply { clipChildren=false; clipToPadding=false; setPadding(dp(6),dp(4),dp(6),dp(4)) }
         actionStrip=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
             gravity=Gravity.CENTER_VERTICAL
@@ -1925,7 +1925,10 @@ open class PkgInspectorHost : ConverterActivity() {
                     localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers uniques","unique files","archivos únicos","ficheiros únicos","eindeutige Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
                         if(duplicateCount>0) "  •  $duplicateCount chemin(s) fusionné(s)" else ""
                 }
+                // Ouvrir toute la hiérarchie dès le chargement : aucun fichier n'est
+                // caché derrière un dossier replié. Le rendu reste progressif par lots.
                 expanded.clear()
+                expanded.addAll(treeEntries.filter { it.directory }.map { it.path })
                 metadata.text=styledInfo(buildString {
                     append("FICHIER : ").append(name)
                     append("\nTYPE : ").append(result.kind)
@@ -2743,10 +2746,14 @@ open class PkgInspectorHost : ConverterActivity() {
                 else if(event.action==MotionEvent.ACTION_UP || event.action==MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(75).start()
                 false
             }
-            row.alpha=0f
-            row.translationY=dp(5).toFloat()
             tree.addView(row,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(5) })
-            row.animate().alpha(1f).translationY(0f).setStartDelay((rowIndex.coerceAtMost(12)*18L)).setDuration(190L).start()
+            // Les animations de centaines de lignes provoquaient une latence,
+            // particulièrement sur les gros PKG PS5.
+            if(rowIndex<18) {
+                row.alpha=0f
+                row.translationY=dp(3).toFloat()
+                row.animate().alpha(1f).translationY(0f).setStartDelay(rowIndex*8L).setDuration(110L).start()
+            }
         }
         renderedTreeRows=end
     }
@@ -2806,19 +2813,23 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun showFileActions(entry:TreeEntry) {
         val label=entry.path.substringAfterLast('/')+" • "+humanSize(entry.size)
-        val editable=inspection?.platform!="PS3" && !isEncryptedPkgTree()
         val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+        val editable=inspection?.platform!="PS3" && !isEncryptedPkgTree()
         val canDelete=editable && when(extension) {
             "pkg" -> selectedUri?.let { isSelectedFakePackage(it,"pkg") } == true
             "exfat","ffpkg","ffpfs" -> true
             else -> false
         }
-        if(!canDelete) {
-            showStyledText("FICHIER SÉLECTIONNÉ",label+"\nCe format est en lecture seule depuis l'arborescence. Utilise « Extraire la sélection » pour exporter ce fichier.",false)
-            return
-        }
-        showStyledChoices(label,listOf("🗑  SUPPRIMER")) { choice ->
-            if(choice==0) deleteSelectedTreeFile(entry)
+        // Les PKG PS3 restent en lecture seule pour l'écriture, mais l'index
+        // natif permet bien l'aperçu et l'extraction des fichiers internes.
+        val actions=mutableListOf("👁  APERÇU","📤  EXTRAIRE")
+        if(canDelete) actions.add("🗑  SUPPRIMER")
+        showStyledChoices(label,actions) { choice ->
+            when(actions[choice]) {
+                "👁  APERÇU" -> previewFile(entry.path,entry.size)
+                "📤  EXTRAIRE" -> requestSingleFileExport(entry)
+                "🗑  SUPPRIMER" -> deleteSelectedTreeFile(entry)
+            }
         }
     }
 

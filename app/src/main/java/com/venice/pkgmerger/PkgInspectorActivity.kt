@@ -545,9 +545,9 @@ open class PkgInspectorHost : ConverterActivity() {
                 if(!player.isPlaying) {
                     if(universeMusicPositionMs>0) {
                         val position=universeMusicPositionMs
-                        universeMusicPositionMs=0
                         player.setOnSeekCompleteListener { completed ->
                             completed.setOnSeekCompleteListener(null)
+                            universeMusicPositionMs=0
                             if(inspectorResumed && inspectorScreenVisible) {
                                 runCatching { if(!completed.isPlaying) completed.start() }
                             } else {

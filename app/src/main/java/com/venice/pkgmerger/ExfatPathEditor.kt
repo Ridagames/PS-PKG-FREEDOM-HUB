@@ -800,11 +800,20 @@ internal class ExfatPathEditor(
                 )
             }
             val reclaimPatches=ArrayList<SourceRangePatch>()
-            // Clear allocation bits, grouping all released clusters that share one bitmap byte.
-            val bitmapByteIndexes=targetClusters.map { ((it-2L)/8L).toInt() }.distinct().sorted()
-            for(byteIndex in bitmapByteIndexes) {
-                val mask=targetClusters.filter { ((it-2L)/8L).toInt()==byteIndex }
-                    .fold(0) { value, cluster -> value or (1 shl (((cluster-2L)%8L).toInt())) }
+            // Build one release mask per bitmap byte in a single pass.
+            // The previous filter-inside-loop implementation was O(clusters × bitmap bytes)
+            // and could stall for minutes on large files near the supported transaction limit.
+            val bitmapMasks=java.util.TreeMap<Int,Int>()
+            for(cluster in targetClusters) {
+                val bitIndex=cluster-2L
+                val byteIndex=(bitIndex/8L).toInt()
+                val bitMask=1 shl (bitIndex%8L).toInt()
+                bitmapMasks[byteIndex]=(bitmapMasks[byteIndex] ?: 0) or bitMask
+            }
+            for((byteIndex,mask) in bitmapMasks) {
+                if(byteIndex !in allocationBitmap.indices) {
+                    throw IOException("Index du bitmap exFAT hors limites pendant la suppression")
+                }
                 val expectedByte=allocationBitmap[byteIndex]
                 val replacementByte=(expectedByte.toInt() and mask.inv()).toByte()
                 val bitmapSegments=volume.mapRange(bitmapFirst,bitmapLength,true,byteIndex.toLong(),1L)

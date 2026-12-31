@@ -177,7 +177,7 @@ internal class SafWritableSourceAdapter(
                         var done = 0L
                         while (done < length) {
                             val count = minOf(buffer.size.toLong(), length - done).toInt()
-                            val read = Os.pread(fd, buffer, 0, count, offset + done)
+                            val read = preadWithRetry(fd, buffer, 0, count, offset + done)
                             if (read <= 0) throw IOException("Sauvegarde incomplète de la plage source")
                             output.write(buffer, 0, read)
                             originalDigest.update(buffer, 0, read)
@@ -224,7 +224,7 @@ internal class SafWritableSourceAdapter(
                         val verifyBuffer = ByteArray(256 * 1024)
                         while (verified < length) {
                             val count = minOf(verifyBuffer.size.toLong(), length - verified).toInt()
-                            val read = Os.pread(fd, verifyBuffer, 0, count, offset + verified)
+                            val read = preadWithRetry(fd, verifyBuffer, 0, count, offset + verified)
                             if (read <= 0) throw IOException("Vérification incomplète du fichier écrit")
                             actualDigest.update(verifyBuffer, 0, read)
                             verified = Math.addExact(verified, read.toLong())
@@ -252,7 +252,7 @@ internal class SafWritableSourceAdapter(
                             val buffer = ByteArray(256 * 1024)
                             while (checked < length) {
                                 val count = minOf(buffer.size.toLong(), length - checked).toInt()
-                                val read = Os.pread(fd, buffer, 0, count, offset + checked)
+                                val read = preadWithRetry(fd, buffer, 0, count, offset + checked)
                                 if (read <= 0) throw IOException("Vérification incomplète de la restauration")
                                 restoredDigest.update(buffer, 0, read)
                                 checked = Math.addExact(checked, read.toLong())
@@ -280,7 +280,7 @@ internal class SafWritableSourceAdapter(
     private fun writeAt(fd: java.io.FileDescriptor, buffer: ByteArray, length: Int, offset: Long) {
         var done = 0
         while (done < length) {
-            val count = Os.pwrite(fd, buffer, done, length - done, offset + done)
+            val count = pwriteWithRetry(fd, buffer, done, length - done, offset + done)
             if (count <= 0) throw IOException("Écriture incomplète de la plage source")
             done += count
         }
@@ -331,7 +331,7 @@ internal class SafWritableSourceAdapter(
                             var done = 0L
                             while (done < segment.length) {
                                 val count = minOf(buffer.size.toLong(), segment.length - done).toInt()
-                                val read = Os.pread(fd, buffer, 0, count, segment.sourceOffset + done)
+                                val read = preadWithRetry(fd, buffer, 0, count, segment.sourceOffset + done)
                                 if (read <= 0) throw IOException("Sauvegarde incomplète d'un segment source")
                                 output.write(buffer, 0, read)
                                 originalDigest.update(buffer, 0, read)
@@ -376,7 +376,7 @@ internal class SafWritableSourceAdapter(
                             var done = 0L
                             while (done < segment.length) {
                                 val count = minOf(buffer.size.toLong(), segment.length - done).toInt()
-                                val read = Os.pread(fd, buffer, 0, count, segment.sourceOffset + done)
+                                val read = preadWithRetry(fd, buffer, 0, count, segment.sourceOffset + done)
                                 if (read <= 0) throw IOException("Vérification incomplète d'un segment écrit")
                                 actualDigest.update(buffer, 0, read)
                                 done = Math.addExact(done, read.toLong())
@@ -409,7 +409,7 @@ internal class SafWritableSourceAdapter(
                                 var done = 0L
                                 while (done < segment.length) {
                                     val count = minOf(buffer.size.toLong(), segment.length - done).toInt()
-                                    val read = Os.pread(fd, buffer, 0, count, segment.sourceOffset + done)
+                                    val read = preadWithRetry(fd, buffer, 0, count, segment.sourceOffset + done)
                                     if (read <= 0) throw IOException("Vérification incomplète de la restauration")
                                     restoredDigest.update(buffer, 0, read)
                                     done = Math.addExact(done, read.toLong())
@@ -548,7 +548,7 @@ internal class SafWritableSourceAdapter(
     ) {
         var done = 0
         while (done < buffer.size) {
-            val count = Os.pread(fd, buffer, done, buffer.size - done, offset + done)
+            val count = preadWithRetry(fd, buffer, done, buffer.size - done, offset + done)
             if (count <= 0) throw IOException("Lecture incomplète de la source")
             done += count
             onChunk(count)
@@ -563,10 +563,54 @@ internal class SafWritableSourceAdapter(
     ) {
         var done = 0
         while (done < buffer.size) {
-            val count = Os.pwrite(fd, buffer, done, buffer.size - done, offset + done)
+            val count = pwriteWithRetry(fd, buffer, done, buffer.size - done, offset + done)
             if (count <= 0) throw IOException("Écriture incomplète de la source")
             done += count
             onChunk(count)
+        }
+    }
+
+    private fun preadWithRetry(
+        fd: java.io.FileDescriptor,
+        buffer: ByteArray,
+        bufferOffset: Int,
+        length: Int,
+        fileOffset: Long
+    ): Int {
+        var zeroReads = 0
+        while (true) {
+            val count = Os.pread(fd, buffer, bufferOffset, length, fileOffset)
+            if (count != 0) return count
+            zeroReads++
+            if (zeroReads >= 8) throw IOException("Lecture SAF sans progression après plusieurs tentatives")
+            try {
+                Thread.sleep(10L)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Lecture SAF interrompue", interrupted)
+            }
+        }
+    }
+
+    private fun pwriteWithRetry(
+        fd: java.io.FileDescriptor,
+        buffer: ByteArray,
+        bufferOffset: Int,
+        length: Int,
+        fileOffset: Long
+    ): Int {
+        var zeroWrites = 0
+        while (true) {
+            val count = Os.pwrite(fd, buffer, bufferOffset, length, fileOffset)
+            if (count != 0) return count
+            zeroWrites++
+            if (zeroWrites >= 8) throw IOException("Écriture SAF sans progression après plusieurs tentatives")
+            try {
+                Thread.sleep(10L)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Écriture SAF interrompue", interrupted)
+            }
         }
     }
 

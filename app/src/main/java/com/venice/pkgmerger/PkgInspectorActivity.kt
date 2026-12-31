@@ -1671,7 +1671,7 @@ open class PkgInspectorHost : ConverterActivity() {
             } else if(mode=="pkg_rebuild_replace") {
                 val addPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/payload.bin"
                 val edits=org.json.JSONArray().put(org.json.JSONObject()
-                    .put("op","add").put("from",addPath).put("to",path)).toString()
+                    .put("op","replace").put("from",addPath).put("to",path)).toString()
                 showStyledChoices("REMPLACEMENT DANS LE FAKE PKG\nLe fichier sera remplacé dans un nouveau .pkg. L'original restera intact.",listOf("ANNULER","RECONSTRUIRE UN NOUVEAU PKG")) { selected ->
                     if(selected==1) beginFakePkgRebuild(edits,source,replacement)
                 }

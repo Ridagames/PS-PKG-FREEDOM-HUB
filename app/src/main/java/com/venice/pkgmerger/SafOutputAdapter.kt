@@ -84,6 +84,13 @@ internal class SafOutputAdapter(
 
     private fun outputPath(path: String) {
         if (isInputPath(path)) throw IOException("Écriture interdite dans les fichiers d'entrée SAF")
+        if (path.isBlank() || path.startsWith('/') || path.endsWith('/') ||
+            path.split('/').any { part ->
+                part.isBlank() || part == "." || part == ".." ||
+                    part.contains('\\\\') || part.contains('\u0000')
+            }) {
+            throw IOException("Chemin de sortie SAF invalide")
+        }
     }
 
     private fun document(path: String): DocumentFile {

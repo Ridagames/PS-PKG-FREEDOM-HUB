@@ -1,6 +1,7 @@
 package com.venice.pkgmerger
 
 import android.app.Activity
+import android.app.Dialog
 import android.annotation.SuppressLint
 import android.animation.ValueAnimator
 import android.app.AlertDialog
@@ -1439,8 +1440,17 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                     error(detail)
                 }
                 val createdOutput = destinationRoot.findFile(finalOutputName) ?: error(tr("err_invalid_output"))
+                var gp4Info:DumpForgeInfo?=null
                 if (targetFormat == "folder") {
                     if (!createdOutput.isDirectory) error("Le moteur n'a pas créé le dossier de sortie attendu.")
+                    gp4Info=runCatching {
+                        DumpForgeInspector.inspectFolder(this@ConverterActivity,selectedDestination,finalOutputName)
+                    }.getOrNull()?.takeIf { info ->
+                        info.platform=="PS4" &&
+                            info.contentId.length==36 &&
+                            info.files.any { it.path.equals("eboot.bin",true) } &&
+                            info.files.any { it.path.equals("sce_sys/param.sfo",true) }
+                    }
                 } else {
                     if (!createdOutput.isFile || PkgInspector.size(this@ConverterActivity, createdOutput.uri) <= 0L) {
                         error("Le fichier de sortie est absent, vide ou illisible ; la conversion ne sera pas déclarée réussie.")
@@ -1452,6 +1462,7 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                     statusLabel.text = tr("success") + finalOutputName
                     (this as? MainActivity)?.showConverterResultNotification(true, tr("success") + finalOutputName)
                     Toast.makeText(this, tr("success_toast"), Toast.LENGTH_LONG).show()
+                    gp4Info?.let { showGp4Prompt(createdOutput,finalOutputName,it) }
                 }
             } catch (error: Exception) {
                 val cancelled = cancelRequested || error is InterruptedException
@@ -1483,6 +1494,76 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                         statusLabel.append("\nAttention : " + cleanupMessage)
                         (this@ConverterActivity as? MainActivity)?.showConverterResultNotification(false, statusLabel.text.toString())
                     }
+                }
+            }
+        }
+    }
+
+    private fun showGp4Prompt(folder:DocumentFile,folderName:String,info:DumpForgeInfo) {
+        val dialog=Dialog(this)
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(18),dp(16),dp(18),dp(16))
+            background=GradientDrawable().apply {
+                setColor(theme.card)
+                cornerRadius=dp(14).toFloat()
+                setStroke(dp(2),Color.parseColor(theme.border))
+            }
+            addView(TextView(this@ConverterActivity).apply {
+                text="GÉNÉRER UN PROJET GP4 ?"
+                textSize=16f
+                setTextColor(Color.WHITE)
+                setTypeface(null,Typeface.BOLD)
+                setPadding(dp(4),dp(2),dp(4),dp(8))
+            },LinearLayout.LayoutParams(-1,-2))
+            addView(TextView(this@ConverterActivity).apply {
+                text="Le dump PS4 est prêt. Souhaites-tu créer son fichier .gp4 dans le même dossier ?"
+                textSize=13f
+                setTextColor(Color.LTGRAY)
+                setPadding(dp(4),0,dp(4),dp(12))
+            },LinearLayout.LayoutParams(-1,-2))
+        }
+        panel.addView(customButton("GÉNÉRER LE GP4",theme.action.first,theme.action.second,0) {
+            dialog.dismiss()
+            generateGp4ProjectFile(folder,folderName,info)
+        },LinearLayout.LayoutParams(-1,-2))
+        panel.addView(customButton("IGNORER",theme.cancel.first,theme.cancel.second,0) {
+            dialog.dismiss()
+        },LinearLayout.LayoutParams(-1,-2))
+        dialog.setContentView(panel)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(40)).coerceAtLeast(dp(280)),-2)
+    }
+
+    private fun generateGp4ProjectFile(folder:DocumentFile,folderName:String,info:DumpForgeInfo) {
+        statusLabel.text="GÉNÉRATION DU GP4…"
+        worker.execute {
+            var output:DocumentFile?=null
+            try {
+                val xml=Gp4ProjectGenerator.build(info)
+                val stem=folderName.substringBeforeLast('.',folderName).replace(Regex("[^A-Za-z0-9._-]"),"_").ifBlank { "dump" }
+                var name="$stem.gp4"
+                var suffix=2
+                while(folder.findFile(name)!=null) {
+                    name="$stem"+"_"+suffix+".gp4"
+                    suffix++
+                }
+                output=folder.createFile("application/xml",name)
+                    ?: throw IOException("Impossible de créer le fichier GP4 dans le dossier du dump.")
+                contentResolver.openOutputStream(output.uri,"wt")?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                    writer.write(xml)
+                    writer.flush()
+                } ?: throw IOException("Impossible d'écrire le fichier GP4.")
+                runOnUiThread {
+                    statusLabel.text="✓ Projet GP4 créé : $name"
+                    Toast.makeText(this@ConverterActivity,"Projet GP4 créé : $name",Toast.LENGTH_LONG).show()
+                }
+            } catch(error:Exception) {
+                runCatching { output?.delete() }
+                runOnUiThread {
+                    statusLabel.text="Échec GP4 : "+(error.message ?: error.javaClass.simpleName)
+                    Toast.makeText(this@ConverterActivity,statusLabel.text,Toast.LENGTH_LONG).show()
                 }
             }
         }

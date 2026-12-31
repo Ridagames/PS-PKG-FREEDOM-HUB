@@ -3261,6 +3261,9 @@ open class PkgInspectorHost : ConverterActivity() {
         return if(bytes>Long.MAX_VALUE/2L) Long.MAX_VALUE else bytes*2L
     }
 
+    private fun safeProgressAdd(first:Long,second:Long):Long =
+        if(second>0L && first>Long.MAX_VALUE-second) Long.MAX_VALUE else first+second
+
     private fun safeBatchProgressTotal(entries:List<TreeEntry>):Long {
         var total=0L
         for(entry in entries) {
@@ -3281,7 +3284,7 @@ open class PkgInspectorHost : ConverterActivity() {
             try {
                 if(entry.size<0L) throw IOException("Taille de fichier négative")
                 val sourceDigest=java.security.MessageDigest.getInstance("SHA-256")
-                contentResolver.openOutputStream(destination,"w")?.use { output ->
+                contentResolver.openOutputStream(destination,"wt")?.use { output ->
                     val chunkSize=1024*1024
                     while(written<entry.size) {
                         val count=minOf(chunkSize.toLong(),entry.size-written).toInt()
@@ -3318,7 +3321,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 }.getOrDefault(false) || runCatching {
                     DocumentFile.fromSingleUri(this,destination)?.delete() == true
                 }.getOrDefault(false)
-                if(!removed) failure += " (le fichier partiel n'a pas pu être supprimé)"
+                if(!removed) failure = (failure ?: "Échec de l'extraction") + " (le fichier partiel n'a pas pu être supprimé)"
             }
             progress.finish(failure==null && written==entry.size,humanSize(written)+" écrits • "+(failure ?: "SHA-256 vérifié"))
             runOnUiThread {
@@ -3406,10 +3409,14 @@ open class PkgInspectorHost : ConverterActivity() {
                     if(entry.size<0L) throw IOException("Taille de fichier négative : "+entry.path)
                     val destination=parent.createFile("application/octet-stream",fileName)
                         ?: throw IOException("Création du fichier impossible : "+entry.path)
+                    if(parent.listFiles().count { it.name==fileName } > 1) {
+                        runCatching { destination.delete() }
+                        throw IOException("Le fournisseur SAF a créé plusieurs fichiers portant le nom : "+entry.path)
+                    }
                     var written=0L
                     val sourceDigest=java.security.MessageDigest.getInstance("SHA-256")
                     try {
-                        contentResolver.openOutputStream(destination.uri,"w")?.use { output ->
+                        contentResolver.openOutputStream(destination.uri,"wt")?.use { output ->
                             while(written<entry.size) {
                                 val count=minOf(1024L*1024L,entry.size-written).toInt()
                                 val bytes=readTreeFileRange(source,extension,entry,written,count)
@@ -3417,11 +3424,11 @@ open class PkgInspectorHost : ConverterActivity() {
                                 if(bytes.isEmpty() || bytes.size>count || bytes.size.toLong()>entry.size-written) throw IOException("Bloc de données invalide : "+entry.path)
                                 output.write(bytes); sourceDigest.update(bytes)
                                 written=Math.addExact(written,bytes.size.toLong())
-                                progress.update(progressBytes+written,"Extraction : "+entry.path.substringAfterLast('/'))
+                                progress.update(safeProgressAdd(progressBytes,written),"Extraction : "+entry.path.substringAfterLast('/'))
                             }
                             output.flush()
                         } ?: throw IOException("Ouverture de destination impossible : "+entry.path)
-                        if(written!=entry.size || destination.length()!=entry.size) throw IOException("Vérification de taille échouée : "+entry.path)
+                        if(written!=entry.size) throw IOException("Vérification de taille échouée : "+entry.path)
                         val destinationDigest=java.security.MessageDigest.getInstance("SHA-256")
                         var verified=0L
                         contentResolver.openInputStream(destination.uri)?.use { input ->
@@ -3433,7 +3440,7 @@ open class PkgInspectorHost : ConverterActivity() {
                                 verified=Math.addExact(verified,count.toLong())
                                 if(verified>entry.size) throw IOException("La destination contient plus de données que prévu : "+entry.path)
                                 destinationDigest.update(buffer,0,count)
-                                progress.update(progressBytes+written+verified,"Vérification : "+entry.path.substringAfterLast('/'))
+                                progress.update(safeProgressAdd(safeProgressAdd(progressBytes,written),verified),"Vérification : "+entry.path.substringAfterLast('/'))
                             }
                         } ?: throw IOException("Relecture de destination impossible : "+entry.path)
                         if(verified!=entry.size || !sourceDigest.digest().contentEquals(destinationDigest.digest())) throw IOException("Vérification SHA-256 après extraction échouée : "+entry.path)
@@ -3443,7 +3450,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     }
                     completed++
                     totalWritten=Math.addExact(totalWritten,written)
-                    progressBytes=Math.addExact(progressBytes,Math.multiplyExact(entry.size,2L))
+                    progressBytes=safeProgressAdd(progressBytes,safeProgressTotal(entry.size))
                     progress.update(progressBytes,"Fichier terminé : "+entry.path.substringAfterLast('/'))
                 }
             } catch(error:Exception) { failure=error.message ?: error.javaClass.simpleName }

@@ -1885,6 +1885,12 @@ open class PkgInspectorHost : ConverterActivity() {
         worker.execute {
             val inspectionAttempt=runCatching { DumpForgeInspector.inspectFile(this,uri,sourceExt) }
             val result=inspectionAttempt.getOrNull()
+            // Le lecteur Dump Forge ne remonte pas toujours les dossiers PFS vides.
+            // Relire directement la table d'inodes pour compléter l'arborescence FFPFS.
+            val treeInfo=if(result!=null && sourceExt=="ffpfs") {
+                val pfsDirectories=runCatching { PfsInPlaceEditor(this,uri).listDirectories() }.getOrDefault(emptyList())
+                result.copy(emptyDirs=(result.emptyDirs+pfsDirectories).distinct())
+            } else result
             val inspectionError=inspectionAttempt.exceptionOrNull()?.message
             val otherFormatInfo=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs" || sourceExt=="exfat")) {
                 val otherInspector=try { OtherFormatInspector(this,uri) } catch (_:Exception) { null }
@@ -1892,7 +1898,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     catch (_:Exception) { null }
                     finally { otherInspector.close() }
             } else null
-            val index=runCatching { result?.let { buildTreeIndex(it) } }.getOrNull()
+            val index=runCatching { treeInfo?.let { buildTreeIndex(it) } }.getOrNull()
             val classification=if(result!=null) runCatching { classifyPackage(uri,sourceExt) }.getOrDefault("") else ""
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
@@ -1914,7 +1920,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     }
                     return@runOnUiThread
                 }
-                inspection=result
+                inspection=treeInfo
                 val selectedExt=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
                 treeRootAddButton?.visibility=if(
                     result.platform=="PS3" || selectedExt !in setOf("pkg","exfat")

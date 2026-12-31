@@ -2647,8 +2647,18 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Calcul SHA-256 annulé")
             buffer.clear()
             buffer.limit(minOf(buffer.capacity().toLong(), remaining).toInt())
-            val n = channel.read(buffer, position)
-            if (n <= 0) throw IllegalStateException("Lecture source incomplète pendant le SHA-256")
+            var n = 0
+            var zeroReads = 0
+            while (n == 0) {
+                if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Calcul SHA-256 annulé")
+                n = channel.read(buffer, position)
+                if (n < 0) throw IllegalStateException("Lecture source incomplète pendant le SHA-256")
+                if (n == 0) {
+                    zeroReads++
+                    if (zeroReads >= 8) throw IllegalStateException("Le fournisseur SAF ne fournit aucune donnée pendant le SHA-256")
+                    Thread.sleep(10L)
+                }
+            }
             digest.update(buffer.array(), 0, n)
             position += n
             remaining -= n

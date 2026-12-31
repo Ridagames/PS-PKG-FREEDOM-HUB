@@ -1728,13 +1728,15 @@ open class PkgInspectorHost : ConverterActivity() {
         if(requestCode==ps3PkgOutputTreePick) {
             val edits=pendingPs3PkgEdits
             val addUri=pendingPs3PkgAdd
+            val source=pendingPs3PkgSource
             pendingPs3PkgEdits=null
             pendingPs3PkgAdd=null
-            if(resultCode!=RESULT_OK || edits==null) return
+            pendingPs3PkgSource=null
+            if(resultCode!=RESULT_OK || edits==null || source==null) return
             val treeUri=data?.data ?: return
             try {
                 contentResolver.takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                rebuildPs3PkgToTree(treeUri,edits,addUri)
+                rebuildPs3PkgToTree(treeUri,source,edits,addUri)
             } catch(error:Exception) {
                 showStyledText("RECONSTRUCTION PKG PS3",error.message ?: "Dossier de sortie inaccessible.",false)
             }
@@ -1744,15 +1746,17 @@ open class PkgInspectorHost : ConverterActivity() {
             val edits=pendingFakePkgEditsJson
             val outputName=pendingFakePkgOutputName
             val addUri=pendingFakePkgAddUri
+            val source=pendingFakePkgSourceUri
             pendingFakePkgEditsJson=null
             pendingFakePkgOutputName=null
             pendingFakePkgAddUri=null
-            if(resultCode!=RESULT_OK || edits==null || outputName==null) return
+            pendingFakePkgSourceUri=null
+            if(resultCode!=RESULT_OK || edits==null || outputName==null || source==null) return
             val treeUri=data?.data ?: return
             try {
                 contentResolver.takePersistableUriPermission(treeUri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                rebuildFakePkgToTree(treeUri,edits,outputName,addUri)
+                rebuildFakePkgToTree(treeUri,source,edits,outputName,addUri)
             } catch(error:Exception) {
                 showStyledText("RECONSTRUCTION FAKE PKG",error.message ?: "Dossier de sortie inaccessible.",false)
             }

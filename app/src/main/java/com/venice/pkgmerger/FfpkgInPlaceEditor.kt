@@ -19,16 +19,16 @@ internal class FfpkgInPlaceEditor(
     private val sourceUri = sourceUri
     private val source = SafWritableSourceAdapter(app, sourceUri, onProgress)
 
-    data class ReplaceResult(val inodeNumber: Long, val length: Int, val segmentCount: Int)
+    data class ReplaceResult(val inodeNumber: Long, val length: Long, val segmentCount: Int)
 
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
         val result = SafNativeVolumeEditor.edit(app, sourceUri, "ffpkg", "replace", internalPath, replacementUri)
-        return ReplaceResult(0L, result.optLong("replacementLength").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), result.optInt("writes"))
+        return ReplaceResult(0L, result.optLong("replacementLength"), result.optInt("writes"))
     }
 
     fun addFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
         val result = SafNativeVolumeEditor.edit(app, sourceUri, "ffpkg", "add", internalPath, replacementUri)
-        return ReplaceResult(0L, result.optLong("replacementLength").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), result.optInt("writes"))
+        return ReplaceResult(0L, result.optLong("replacementLength"), result.optInt("writes"))
     }
 
     fun createDirectory(internalPath: String) {
@@ -315,7 +315,7 @@ internal class FfpkgInPlaceEditor(
         patches+=SourceRangePatch(superblockOffset,sb,sb.copyOf())
         patches+=SourceRangePatch(inodeOffset,inode,inode.copyOf())
         source.writeSourceSegments(patches)
-        return ReplaceResult(inodeNumber, replacement.size, dataSegmentCount)
+        return ReplaceResult(inodeNumber, replacement.size.toLong(), dataSegmentCount)
     }
 
     private fun readReplacement(uri: Uri): ByteArray {

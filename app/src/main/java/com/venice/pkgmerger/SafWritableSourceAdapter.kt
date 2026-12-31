@@ -142,6 +142,124 @@ internal class SafWritableSourceAdapter(
         }
     }
 
+    /**
+     * Écrit un fichier en flux dans une plage préallouée. Une sauvegarde disque complète
+     * est créée avant la première écriture et sert à restaurer la plage en cas d'échec.
+     */
+    fun writeSourceFileRange(offset: Long, length: Long, replacementFile: java.io.File) {
+        if (offset < 0L || length <= 0L || replacementFile.length() <= 0L ||
+            replacementFile.length() > length || length > Long.MAX_VALUE / 2L) {
+            throw IOException("Plage de fichier à écrire invalide")
+        }
+        val backup = java.io.File.createTempFile("source-range-rollback-", ".bin", app.cacheDir)
+        try {
+            val descriptor = resolver.openFileDescriptor(source.uri, "rw")
+                ?: throw IOException("Le fournisseur SAF n'autorise pas l'accès direct en écriture")
+            descriptor.use { pfd ->
+                val fd = pfd.fileDescriptor
+                synchronized(WRITE_LOCK) {
+                    val size = Os.fstat(fd).st_size
+                    if (offset > size || length > size - offset) {
+                        throw IOException("La plage à écrire dépasse la taille actuelle de la source")
+                    }
+                    val backupDigest = java.security.MessageDigest.getInstance("SHA-256")
+                    backup.outputStream().buffered(256 * 1024).use { output ->
+                        val buffer = ByteArray(256 * 1024)
+                        var done = 0L
+                        while (done < length) {
+                            val count = minOf(buffer.size.toLong(), length - done).toInt()
+                            val read = Os.pread(fd, buffer, 0, count, offset + done)
+                            if (read <= 0) throw IOException("Sauvegarde incomplète de la plage source")
+                            output.write(buffer, 0, read)
+                            backupDigest.update(buffer, 0, read)
+                            done = Math.addExact(done, read.toLong())
+                        }
+                    }
+                    val originalDigest = backupDigest.digest()
+                    val replacementDigest = java.security.MessageDigest.getInstance("SHA-256")
+                    var written = 0L
+                    replacementFile.inputStream().buffered(256 * 1024).use { input ->
+                        val buffer = ByteArray(256 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            replacementDigest.update(buffer, 0, count)
+                            writeAt(fd, buffer, count, offset + written)
+                            written = Math.addExact(written, count.toLong())
+                            onProgress(written, length * 2L, "Écriture du fichier en flux")
+                        }
+                    }
+                    val zeroBuffer = ByteArray(256 * 1024)
+                    while (written < length) {
+                        val count = minOf(zeroBuffer.size.toLong(), length - written).toInt()
+                        replacementDigest.update(zeroBuffer, 0, count)
+                        writeAt(fd, zeroBuffer, count, offset + written)
+                        written = Math.addExact(written, count.toLong())
+                        onProgress(written, length * 2L, "Complément des clusters en flux")
+                    }
+                    Os.fsync(fd)
+                    try {
+                        val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
+                        var verified = 0L
+                        val buffer = ByteArray(256 * 1024)
+                        while (verified < length) {
+                            val count = minOf(buffer.size.toLong(), length - verified).toInt()
+                            val read = Os.pread(fd, buffer, 0, count, offset + verified)
+                            if (read <= 0) throw IOException("Vérification incomplète du fichier écrit")
+                            actualDigest.update(buffer, 0, read)
+                            verified = Math.addExact(verified, read.toLong())
+                            onProgress(length + verified, length * 2L, "Vérification SHA-256")
+                        }
+                        if (!java.security.MessageDigest.isEqual(replacementDigest.digest(), actualDigest.digest())) {
+                            throw IOException("Vérification SHA-256 du fichier écrit échouée")
+                        }
+                    } catch (failure: Exception) {
+                        try {
+                            backup.inputStream().buffered(256 * 1024).use { input ->
+                                val buffer = ByteArray(256 * 1024)
+                                var restored = 0L
+                                while (restored < length) {
+                                    val count = input.read(buffer, 0, minOf(buffer.size.toLong(), length - restored).toInt())
+                                    if (count <= 0) throw IOException("Sauvegarde de restauration tronquée")
+                                    writeAt(fd, buffer, count, offset + restored)
+                                    restored = Math.addExact(restored, count.toLong())
+                                }
+                            }
+                            Os.fsync(fd)
+                            val restoredDigest = java.security.MessageDigest.getInstance("SHA-256")
+                            var checked = 0L
+                            val buffer = ByteArray(256 * 1024)
+                            while (checked < length) {
+                                val count = minOf(buffer.size.toLong(), length - checked).toInt()
+                                val read = Os.pread(fd, buffer, 0, count, offset + checked)
+                                if (read <= 0) throw IOException("Vérification incomplète de la restauration")
+                                restoredDigest.update(buffer, 0, read)
+                                checked = Math.addExact(checked, read.toLong())
+                            }
+                            if (!java.security.MessageDigest.isEqual(originalDigest, restoredDigest.digest())) {
+                                throw IOException("La restauration de la plage source n'a pas été vérifiée")
+                            }
+                        } catch (rollback: Exception) {
+                            throw IOException("Échec d'écriture et restauration impossible : source à vérifier immédiatement", rollback)
+                        }
+                        throw IOException("Écriture annulée ; la plage d'origine a été restaurée et vérifiée", failure)
+                    }
+                }
+            }
+        } finally {
+            backup.delete()
+        }
+    }
+
+    private fun writeAt(fd: java.io.FileDescriptor, buffer: ByteArray, length: Int, offset: Long) {
+        var done = 0
+        while (done < length) {
+            val count = Os.pwrite(fd, buffer, done, length - done, offset + done)
+            if (count <= 0) throw IOException("Écriture incomplète de la plage source")
+            done += count
+        }
+    }
+
     private fun readFully(
         fd: java.io.FileDescriptor,
         buffer: ByteArray,

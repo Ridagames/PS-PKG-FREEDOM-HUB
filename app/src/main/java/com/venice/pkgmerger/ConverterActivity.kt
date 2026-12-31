@@ -14,6 +14,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.media.MediaPlayer
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -1360,6 +1361,9 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                 val destinationRoot = DocumentFile.fromTreeUri(this, selectedDestination)
                     ?: error(tr("err_open_destination"))
                 if (!destinationRoot.isDirectory || !destinationRoot.canWrite()) error(tr("err_destination_write"))
+                if (sourceIsDirectory && destinationIsInsideSource(selectedSource, selectedDestination)) {
+                    error("Le dossier de sortie ne peut pas être le dossier source ni un de ses sous-dossiers : cela ferait réinclure le fichier créé dans la conversion.")
+                }
 
                 // La source ET la destination passent par SAF/Remote : aucun lien /proc,
                 // aucune copie locale et aucune réservation d'espace proportionnelle au PKG.
@@ -1592,6 +1596,16 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
         var index = 2
         while (parent.findFile("$stem ($index)$ext") != null) index++
         return "$stem ($index)$ext"
+    }
+
+    private fun destinationIsInsideSource(sourceTree: Uri, destinationTree: Uri): Boolean {
+        if (sourceTree == destinationTree) return true
+        if (sourceTree.authority != destinationTree.authority) return false
+        return runCatching {
+            val sourceId = DocumentsContract.getTreeDocumentId(sourceTree).trimEnd('/')
+            val destinationId = DocumentsContract.getTreeDocumentId(destinationTree).trimEnd('/')
+            destinationId == sourceId || destinationId.startsWith("$sourceId/")
+        }.getOrDefault(false)
     }
 
     private fun displayName(uri: Uri): String? = runCatching {

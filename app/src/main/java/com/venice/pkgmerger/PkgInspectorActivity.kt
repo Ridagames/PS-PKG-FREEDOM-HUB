@@ -125,6 +125,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private var inspectorBugScreenshotLabel:TextView?=null
     private val directEditorPick=7415
     private val directDumpTreePick=7416
+    private val dumpFolderPick=7423
     private val directDumpFilePick=7417
     private val fakePkgOutputTreePick=7419
     private val pfsRebuildOutputTreePick=7421
@@ -257,7 +258,10 @@ open class PkgInspectorHost : ConverterActivity() {
         column.addView(header)
         val selectCard=hubCard()
         val selectRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        selectRow.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(0,dp(102),1f))
+        val sourceButtons=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_VERTICAL }
+        sourceButtons.addView(hubButton("📂  "+tr("select"),"primary",true) { choosePackage() },LinearLayout.LayoutParams(-1,0,1f).apply { bottomMargin=dp(4) })
+        sourceButtons.addView(hubButton("🗂  SÉLECTIONNER UN DUMP","secondary",true) { chooseDumpFolder() },LinearLayout.LayoutParams(-1,0,1f))
+        selectRow.addView(sourceButtons,LinearLayout.LayoutParams(0,dp(102),1f))
         coverFrame=FrameLayout(this).apply {
             visibility=View.GONE
             setPadding(dp(3),dp(3),dp(3),dp(3))
@@ -1633,6 +1637,75 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         startActivityForResult(i,7412)
     }
+
+    private fun chooseDumpFolder() {
+        val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent,dumpFolderPick)
+    }
+
+    private fun inspectDumpFolder(treeUri:Uri) {
+        try { contentResolver.takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_:Exception) {}
+        val folderName=DocumentFile.fromTreeUri(this,treeUri)?.name ?: "Dump"
+        selectedUri=treeUri
+        selectedExtension="dump"
+        selectedExfatPartitionOffset=0L
+        selectedExfatPartitionLength=null
+        selectedForBatch.clear()
+        val generation=++inspectionGeneration
+        inspection=null
+        treeEntries=emptyList()
+        childrenByParent=emptyMap()
+        indexedTrophies=emptyList()
+        indexedActivities=emptyList()
+        indexedExecutables=emptyList()
+        analysisStatus.text="◈  ANALYSE DU DUMP…"
+        analysisStatus.visibility=View.VISIBLE
+        analysisProgress.visibility=View.VISIBLE
+        metadata.text=styledInfo("ANALYSE DU DUMP\nLecture de l'arborescence et des métadonnées.")
+        tree.removeAllViews()
+        worker.execute {
+            val result=runCatching { DumpForgeInspector.inspectFolder(this,treeUri) }.getOrNull()
+            val index=runCatching { result?.let { buildTreeIndex(it) } }.getOrNull()
+            runOnUiThread {
+                if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
+                analysisPulseAnimator?.cancel()
+                analysisStatus.visibility=View.GONE
+                analysisProgress.visibility=View.GONE
+                if(result==null || index==null) {
+                    inspection=null
+                    treeEntries=emptyList()
+                    childrenByParent=emptyMap()
+                    treeStatus.text="DUMP NON RECONNU"
+                    metadata.text=styledInfo("Impossible d'analyser ce dossier comme un dump PS4/PS5. Vérifie que le dossier sélectionné contient bien les fichiers du dump.")
+                    return@runOnUiThread
+                }
+                inspection=result
+                treeEntries=index.first
+                childrenByParent=index.second
+                expanded.clear()
+                expanded.addAll(treeEntries.filter { it.directory }.map { it.path })
+                treeRootAddButton?.visibility=View.GONE
+                treeStatus.text="DUMP "+result.platform+" • "+result.files.size+" FICHIERS • "+humanSize(result.totalBytes)
+                metadata.text=styledInfo(buildString {
+                    append("DOSSIER : ").append(folderName)
+                    append("\\nTYPE : ").append(result.kind)
+                    append("\\nPLATEFORME : ").append(result.platform)
+                    append("\\nJEU : ").append(result.title.ifBlank { "—" })
+                    append("\\nTITLE ID : ").append(result.titleId.ifBlank { "—" })
+                    append("\\nCONTENT ID : ").append(result.contentId.ifBlank { "—" })
+                    append("\\nVERSION : ").append(result.version.ifBlank { "—" })
+                    append("\\nFICHIERS : ").append(result.files.size)
+                    append("\\nTAILLE DES DONNÉES : ").append(humanSize(result.totalBytes))
+                    result.details.forEach { append("\\n• ").append(it) }
+                    result.findings.forEach { append("\\n⚠ ").append(it) }
+                })
+                showArtwork()
+                renderTree()
+            }
+        }
+    }
     @Deprecated("Compatibilité avec la structure actuelle du projet")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
@@ -1848,6 +1921,10 @@ open class PkgInspectorHost : ConverterActivity() {
                 val destination=data?.data
                 if(destination!=null) exportSingleFile(destination,entry,source,extension,generation)
             }
+            return
+        }
+        if(requestCode==dumpFolderPick) {
+            if(resultCode==RESULT_OK) data?.data?.let { inspectDumpFolder(it) }
             return
         }
         if(requestCode!=7412 || resultCode!=RESULT_OK) return
@@ -3435,10 +3512,10 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun readTreeFileRange(source:Uri,extension:String,entry:TreeEntry,offset:Long,length:Int):ByteArray? {
         if(!entry.readable) return null
-        return if(inspection?.platform=="PS3") {
-            DumpForgeInspector.readPs3ItemRange(this,source,extension,entry.sourceOffset,entry.size,offset,length)
-        } else {
-            DumpForgeInspector.readRange(this,source,extension,entry.rawPath,offset,length)
+        return when {
+            extension=="dump" -> DumpForgeInspector.readFolderRange(this,source,entry.rawPath,offset,length)
+            inspection?.platform=="PS3" -> DumpForgeInspector.readPs3ItemRange(this,source,extension,entry.sourceOffset,entry.size,offset,length)
+            else -> DumpForgeInspector.readRange(this,source,extension,entry.rawPath,offset,length)
         }
     }
 
@@ -4478,6 +4555,11 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun applyPackageCover(bitmap:Bitmap) {
         coverImage.setImageBitmap(bitmap)
+        val isPs3Landscape=inspection?.platform=="PS3" && bitmap.width>bitmap.height
+        val frameHeight=if(isPs3Landscape) dp(62) else dp(102)
+        coverFrame.layoutParams=LinearLayout.LayoutParams(dp(102),frameHeight).apply { leftMargin=dp(8) }
+        coverImage.layoutParams=FrameLayout.LayoutParams(dp(96),if(isPs3Landscape) dp(56) else dp(96),Gravity.CENTER)
+        coverImage.scaleType=ImageView.ScaleType.FIT_CENTER
         coverFrame.visibility=View.VISIBLE
         startPackageCoverGlow()
     }
@@ -4505,7 +4587,8 @@ open class PkgInspectorHost : ConverterActivity() {
         val generation=inspectionGeneration
         worker.execute {
             val bytes=runCatching {
-                if(inspection?.platform=="PS3") DumpForgeInspector.readPs3Item(this,uri,ext,artwork.path)
+                if(ext=="dump") DumpForgeInspector.readFolderRange(this,uri,artwork.path,0L,minOf(artwork.size,8L*1024L*1024L).toInt())
+                else if(inspection?.platform=="PS3") DumpForgeInspector.readPs3Item(this,uri,ext,artwork.path)
                 else DumpForgeInspector.readRange(this,uri,ext,artwork.path,0L,minOf(artwork.size,8L*1024L*1024L).toInt())
             }.getOrNull()
             val decoded=bytes?.let { BitmapFactory.decodeByteArray(it,0,it.size) }

@@ -65,7 +65,7 @@ internal class SafOutputAdapter(
                 pwriteWithRetry(fd, probeBytes, 0, probeBytes.size, 0)
                 Os.fsync(fd)
                 val readBack = ByteArray(1)
-                if (Os.pread(fd, readBack, 0, readBack.size, 0) != 1 || readBack[0] != probeBytes[0]) {
+                if (preadWithRetry(fd, readBack, 0, readBack.size, 0) != 1 || readBack[0] != probeBytes[0]) {
                     throw IOException("Le fournisseur SAF n'a pas conservé l'écriture aléatoire de test")
                 }
             }
@@ -180,6 +180,28 @@ internal class SafOutputAdapter(
                 .put("link", false).put("special", false).put("bad_name", false))
         }
         return result.toString()
+    }
+
+    private fun preadWithRetry(
+        fd: java.io.FileDescriptor,
+        buffer: ByteArray,
+        bufferOffset: Int,
+        length: Int,
+        fileOffset: Long
+    ): Int {
+        var zeroReads = 0
+        while (true) {
+            val count = Os.pread(fd, buffer, bufferOffset, length, fileOffset)
+            if (count != 0) return count
+            zeroReads++
+            if (zeroReads >= 8) throw IOException("Lecture SAF sans progression après plusieurs tentatives")
+            try {
+                Thread.sleep(10L)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Lecture SAF interrompue", interrupted)
+            }
+        }
     }
 
     private fun pwriteWithRetry(

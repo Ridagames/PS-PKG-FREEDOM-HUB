@@ -177,7 +177,6 @@ internal class SafWritableSourceAdapter(
                         }
                     }
                     if (backup.length() != length) throw IOException("Sauvegarde temporaire de la plage incomplète")
-                    if (backup.length() != totalLength) throw IOException("Sauvegarde temporaire des segments incomplète")
                     val originalHash = originalDigest.digest()
                     try {
                         val replacementDigest = java.security.MessageDigest.getInstance("SHA-256")
@@ -317,6 +316,7 @@ internal class SafWritableSourceAdapter(
                             }
                         }
                     }
+                    if (backup.length() != totalLength) throw IOException("Sauvegarde temporaire des segments incomplète")
                     val originalHash = originalDigest.digest()
                     try {
                         val replacementDigest = java.security.MessageDigest.getInstance("SHA-256")

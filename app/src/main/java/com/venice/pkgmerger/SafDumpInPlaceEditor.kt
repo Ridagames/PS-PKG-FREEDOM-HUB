@@ -116,11 +116,13 @@ internal class SafDumpInPlaceEditor(
         // Cela permet de remplacer des fichiers de toute taille sans les charger en RAM et
         // de restaurer l'original même si l'écriture SAF est interrompue.
         val replacementBackup = File.createTempFile("dump-replacement-", ".bin", app.cacheDir)
-        val originalBackup = File.createTempFile("dump-original-", ".bin", app.cacheDir)
+        var originalBackup: File? = null
         try {
+            val backup = File.createTempFile("dump-original-", ".bin", app.cacheDir)
+            originalBackup = backup
             val replacementInfo = copyUriToFile(replacementUri, replacementBackup, "Lecture du remplacement")
             if (replacementInfo.first == 0L) throw IOException("Le fichier de remplacement est vide")
-            val originalInfo = copyUriToFile(target.uri, originalBackup, "Sauvegarde du fichier original")
+            val originalInfo = copyUriToFile(target.uri, backup, "Sauvegarde du fichier original")
             try {
                 copyFileToUri(replacementBackup, target.uri, replacementInfo, "Écriture du dump")
                 verifyUriAgainstFile(target.uri, replacementBackup, replacementInfo, "Vérification du remplacement")
@@ -128,8 +130,8 @@ internal class SafDumpInPlaceEditor(
                 onProgress(completed, completed, "Remplacement vérifié")
             } catch (failure: Exception) {
                 try {
-                    copyFileToUri(originalBackup, target.uri, originalInfo, "Restauration du fichier original")
-                    verifyUriAgainstFile(target.uri, originalBackup, originalInfo, "Vérification de la restauration")
+                    copyFileToUri(backup, target.uri, originalInfo, "Restauration du fichier original")
+                    verifyUriAgainstFile(target.uri, backup, originalInfo, "Vérification de la restauration")
                 } catch (rollback: Exception) {
                     throw IOException(
                         "Échec du remplacement et de la restauration : ${failure.message} ; ${rollback.message}. Le dump doit être vérifié avant toute utilisation.",
@@ -140,7 +142,7 @@ internal class SafDumpInPlaceEditor(
             }
         } finally {
             replacementBackup.delete()
-            originalBackup.delete()
+            originalBackup?.delete()
         }
     }
 

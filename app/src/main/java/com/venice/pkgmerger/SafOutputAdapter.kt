@@ -227,8 +227,16 @@ internal class SafOutputAdapter(
         val parentPath = path.substringBeforeLast('/', "")
         val name = path.substringAfterLast('/')
         val parent = document(parentPath)
-        if (!parent.isDirectory || parent.findFile(name) != null ||
-            parent.createDirectory(name) == null) throw IOException("Création du dossier impossible : $path")
+        if (!parent.isDirectory || parent.findFile(name) != null) {
+            throw IOException("Création du dossier impossible : $path")
+        }
+        val created = parent.createDirectory(name)
+            ?: throw IOException("Création du dossier impossible : $path")
+        val matches = parent.listFiles().filter { it.name == name }
+        if (!created.isDirectory || matches.size != 1 || matches.singleOrNull()?.uri != created.uri) {
+            runCatching { created.delete() }
+            throw IOException("Le dossier créé n'est pas unique ou visible : $path")
+        }
     }
 
     fun create(path: String): Long {
@@ -239,6 +247,11 @@ internal class SafOutputAdapter(
         if (!parent.isDirectory || parent.findFile(name) != null) throw IOException("Fichier déjà présent : $path")
         val created = parent.createFile("application/octet-stream", name)
             ?: throw IOException("Création du fichier impossible : $path")
+        val matches = parent.listFiles().filter { it.name == name }
+        if (created.isDirectory || matches.size != 1 || matches.singleOrNull()?.uri != created.uri) {
+            runCatching { created.delete() }
+            throw IOException("Le fichier créé n'est pas unique ou visible : $path")
+        }
         val pfd = try {
             resolver.openFileDescriptor(created.uri, "rw")
                 ?: throw IOException("Ouverture du fichier de sortie impossible")

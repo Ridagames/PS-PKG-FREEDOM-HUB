@@ -124,7 +124,8 @@ internal class SafDumpInPlaceEditor(
             try {
                 copyFileToUri(replacementBackup, target.uri, replacementInfo, "Écriture du dump")
                 verifyUriAgainstFile(target.uri, replacementBackup, replacementInfo, "Vérification du remplacement")
-                onProgress(replacementInfo.first * 2L, replacementInfo.first * 2L, "Remplacement vérifié")
+                val completed = if (replacementInfo.first > Long.MAX_VALUE / 2L) Long.MAX_VALUE else replacementInfo.first * 2L
+                onProgress(completed, completed, "Remplacement vérifié")
             } catch (failure: Exception) {
                 try {
                     copyFileToUri(originalBackup, target.uri, originalInfo, "Restauration du fichier original")

@@ -4933,7 +4933,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 worker.execute {
                     val complete=runCatching {
                         buildString {
-                            append("OFFSET     HEX BYTES                                           ASCII\\n")
+                            append("OFFSET     HEX BYTES                                           ASCII\n")
                             append("────────────────────────────────────────────────────────────────────────\\n")
                             var offset=0L
                             while(offset<fileSize) {
@@ -4952,7 +4952,7 @@ open class PkgInspectorHost : ConverterActivity() {
                                         val value=data[i].toInt() and 255
                                         append(if(value in 32..126) value.toChar() else '.')
                                     }
-                                    append('\\n')
+                                    append('\n')
                                 }
                                 offset=Math.addExact(offset,data.size.toLong())
                             }

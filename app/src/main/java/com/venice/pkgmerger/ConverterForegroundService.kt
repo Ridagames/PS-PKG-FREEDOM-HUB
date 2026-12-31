@@ -145,8 +145,9 @@ class ConverterForegroundService : Service() {
         }
 
         fun finishOperation(context: Context) {
-            val intent = Intent(context, ConverterForegroundService::class.java).setAction(ACTION_STOP)
-            runCatching { context.startService(intent) }
+            // stopService is allowed when the app has moved to the background;
+            // ACTION_STOP via startService could be rejected on Android 8+.
+            runCatching { context.stopService(Intent(context, ConverterForegroundService::class.java)) }
         }
 
         fun update(context: Context, stage: String, percent: Int) {

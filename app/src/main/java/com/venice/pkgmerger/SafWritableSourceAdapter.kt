@@ -162,7 +162,7 @@ internal class SafWritableSourceAdapter(
                     if (offset > size || length > size - offset) {
                         throw IOException("La plage à écrire dépasse la taille actuelle de la source")
                     }
-                    val backupDigest = java.security.MessageDigest.getInstance("SHA-256")
+                    val originalDigest = java.security.MessageDigest.getInstance("SHA-256")
                     backup.outputStream().buffered(256 * 1024).use { output ->
                         val buffer = ByteArray(256 * 1024)
                         var done = 0L
@@ -171,42 +171,42 @@ internal class SafWritableSourceAdapter(
                             val read = Os.pread(fd, buffer, 0, count, offset + done)
                             if (read <= 0) throw IOException("Sauvegarde incomplète de la plage source")
                             output.write(buffer, 0, read)
-                            backupDigest.update(buffer, 0, read)
+                            originalDigest.update(buffer, 0, read)
                             done = Math.addExact(done, read.toLong())
                         }
                     }
-                    val originalDigest = backupDigest.digest()
-                    val replacementDigest = java.security.MessageDigest.getInstance("SHA-256")
-                    var written = 0L
-                    replacementFile.inputStream().buffered(256 * 1024).use { input ->
-                        val buffer = ByteArray(256 * 1024)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            replacementDigest.update(buffer, 0, count)
-                            writeAt(fd, buffer, count, offset + written)
-                            written = Math.addExact(written, count.toLong())
-                            onProgress(written, length * 2L, "Écriture du fichier en flux")
-                        }
-                    }
-                    val zeroBuffer = ByteArray(256 * 1024)
-                    while (written < length) {
-                        val count = minOf(zeroBuffer.size.toLong(), length - written).toInt()
-                        replacementDigest.update(zeroBuffer, 0, count)
-                        writeAt(fd, zeroBuffer, count, offset + written)
-                        written = Math.addExact(written, count.toLong())
-                        onProgress(written, length * 2L, "Complément des clusters en flux")
-                    }
-                    Os.fsync(fd)
+                    val originalHash = originalDigest.digest()
                     try {
+                        val replacementDigest = java.security.MessageDigest.getInstance("SHA-256")
+                        var written = 0L
+                        replacementFile.inputStream().buffered(256 * 1024).use { input ->
+                            val buffer = ByteArray(256 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                replacementDigest.update(buffer, 0, count)
+                                writeAt(fd, buffer, count, offset + written)
+                                written = Math.addExact(written, count.toLong())
+                                onProgress(written, length * 2L, "Écriture du fichier en flux")
+                            }
+                        }
+                        val zeroBuffer = ByteArray(256 * 1024)
+                        while (written < length) {
+                            val count = minOf(zeroBuffer.size.toLong(), length - written).toInt()
+                            replacementDigest.update(zeroBuffer, 0, count)
+                            writeAt(fd, zeroBuffer, count, offset + written)
+                            written = Math.addExact(written, count.toLong())
+                            onProgress(written, length * 2L, "Complément des clusters en flux")
+                        }
+                        Os.fsync(fd)
                         val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
                         var verified = 0L
-                        val buffer = ByteArray(256 * 1024)
+                        val verifyBuffer = ByteArray(256 * 1024)
                         while (verified < length) {
-                            val count = minOf(buffer.size.toLong(), length - verified).toInt()
-                            val read = Os.pread(fd, buffer, 0, count, offset + verified)
+                            val count = minOf(verifyBuffer.size.toLong(), length - verified).toInt()
+                            val read = Os.pread(fd, verifyBuffer, 0, count, offset + verified)
                             if (read <= 0) throw IOException("Vérification incomplète du fichier écrit")
-                            actualDigest.update(buffer, 0, read)
+                            actualDigest.update(verifyBuffer, 0, read)
                             verified = Math.addExact(verified, read.toLong())
                             onProgress(length + verified, length * 2L, "Vérification SHA-256")
                         }
@@ -236,7 +236,7 @@ internal class SafWritableSourceAdapter(
                                 restoredDigest.update(buffer, 0, read)
                                 checked = Math.addExact(checked, read.toLong())
                             }
-                            if (!java.security.MessageDigest.isEqual(originalDigest, restoredDigest.digest())) {
+                            if (!java.security.MessageDigest.isEqual(originalHash, restoredDigest.digest())) {
                                 throw IOException("La restauration de la plage source n'a pas été vérifiée")
                             }
                         } catch (rollback: Exception) {

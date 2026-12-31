@@ -3049,7 +3049,7 @@ open class PkgInspectorHost : ConverterActivity() {
         var suffix=2
         while(root.findFile(name)!=null) { name=stem+"_edited_"+suffix+".pkg"; suffix++ }
         val output=root.createFile("application/octet-stream",name) ?: throw IOException("Impossible de créer le nouveau PKG PS3.")
-        runDirectEditorTask("RECONSTRUCTION PKG PS3",onFailure={ output.delete() }) { report ->
+        runDirectEditorTask("RECONSTRUCTION PKG PS3") { report ->
             try {
                 Ps3PkgRebuilder(this).rebuild(source,output.uri,editsJson,addUri) { stage,done,total -> report(done,total,stage) }
             } catch(error:Exception) {

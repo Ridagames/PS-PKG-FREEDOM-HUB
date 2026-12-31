@@ -33,8 +33,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                 progress: (String, Long, Long) -> Unit): String {
         val pfd = context.contentResolver.openFileDescriptor(source, "r")
             ?: throw IOException("Impossible d'ouvrir le PKG PS3 source.")
-        pfd.use { descriptor ->
-            java.io.FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).channel.use { channel ->
                 val rawHeader = readAt(channel, 0L, 0x80)
                 val h = parseHeader(rawHeader)
                 sourceHeader = h
@@ -141,7 +140,6 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                 }
                 progress("Vérification terminée", 1L, 1L)
                 return "OK: Nouveau PKG PS3 DEBUG créé et vérifié : ${items.size} entrées, ${totalSize} octets. Original conservé."
-            }
         }
     }
 
@@ -152,8 +150,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
     ) {
         val pfd = context.contentResolver.openFileDescriptor(output, "r")
             ?: throw IOException("Impossible de relire le PKG PS3 reconstruit.")
-        pfd.use { descriptor ->
-            java.io.FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).channel.use { channel ->
                 if (channel.size() != totalSize) throw IOException("Taille du PKG reconstruit incorrecte.")
                 if (!readAt(channel, 0L, header.size).contentEquals(header))
                     throw IOException("En-tête du PKG reconstruit différent de celui attendu.")
@@ -213,7 +210,6 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     footer.copyOfRange(20, 32).any { it.toInt() != 0 }) {
                     throw IOException("La somme SHA-1 du PKG reconstruit est invalide.")
                 }
-            }
         }
     }
 

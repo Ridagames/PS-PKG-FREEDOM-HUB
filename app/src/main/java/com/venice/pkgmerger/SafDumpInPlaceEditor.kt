@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
-import java.io.IOException
+import java.io.File\nimport java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
@@ -111,23 +111,35 @@ internal class SafDumpInPlaceEditor(
             ?: throw IOException("Le fichier à remplacer n'existe pas dans le dump")
         if (!target.isFile) throw IOException("La cible n'est pas un fichier")
         if (target.uri == replacementUri) throw IOException("Le fichier source et la cible sont identiques")
-        val replacement = readReplacementBounded(replacementUri)
-        val original = readUriBounded(target.uri, MAX_REPLACE_BYTES)
+
+        // Les deux fichiers temporaires sont stockés dans l'espace privé de l'application.
+        // Cela permet de remplacer des fichiers de toute taille sans les charger en RAM et
+        // de restaurer l'original même si l'écriture SAF est interrompue.
+        val replacementBackup = File.createTempFile("dump-replacement-", ".bin", app.cacheDir)
+        val originalBackup = File.createTempFile("dump-original-", ".bin", app.cacheDir)
         try {
-            writeUriDirect(target.uri, replacement)
-            val verified = readUriBounded(target.uri, MAX_REPLACE_BYTES)
-            if (!verified.contentEquals(replacement)) throw IOException("Vérification après écriture du dump échouée")
-            val total = replacement.size.toLong() * 2L
-            onProgress(total, total, "Remplacement vérifié")
-        } catch (failure: Exception) {
+            val replacementInfo = copyUriToFile(replacementUri, replacementBackup, "Lecture du remplacement")
+            if (replacementInfo.first == 0L) throw IOException("Le fichier de remplacement est vide")
+            val originalInfo = copyUriToFile(target.uri, originalBackup, "Sauvegarde du fichier original")
             try {
-                writeUriDirect(target.uri, original)
-                val restored = readUriBounded(target.uri, MAX_REPLACE_BYTES)
-                if (!restored.contentEquals(original)) throw IOException("Vérification de restauration échouée")
-            } catch (rollback: Exception) {
-                throw IOException("Échec du remplacement direct et de la restauration : ${failure.message} ; ${rollback.message}", failure)
+                copyFileToUri(replacementBackup, target.uri, replacementInfo, "Écriture du dump")
+                verifyUriAgainstFile(target.uri, replacementBackup, replacementInfo, "Vérification du remplacement")
+                onProgress(replacementInfo.first * 2L, replacementInfo.first * 2L, "Remplacement vérifié")
+            } catch (failure: Exception) {
+                try {
+                    copyFileToUri(originalBackup, target.uri, originalInfo, "Restauration du fichier original")
+                    verifyUriAgainstFile(target.uri, originalBackup, originalInfo, "Vérification de la restauration")
+                } catch (rollback: Exception) {
+                    throw IOException(
+                        "Échec du remplacement et de la restauration : ${failure.message} ; ${rollback.message}. Le dump doit être vérifié avant toute utilisation.",
+                        failure
+                    )
+                }
+                throw IOException("Remplacement annulé ; fichier original restauré et vérifié : ${failure.message}", failure)
             }
-            throw IOException("Remplacement direct annulé ; fichier original restauré : ${failure.message}", failure)
+        } finally {
+            replacementBackup.delete()
+            originalBackup.delete()
         }
     }
 
@@ -207,40 +219,66 @@ internal class SafDumpInPlaceEditor(
         }
     }
 
-    private fun writeUriDirect(uri: Uri, bytes: ByteArray) {
-        val output = resolver.openOutputStream(uri, "wt")
-            ?: throw IOException("Le fournisseur SAF refuse l'écriture directe dans cette entrée")
-        var written = 0L
-        output.use { stream ->
-            var offset = 0
-            while (offset < bytes.size) {
-                val count = minOf(64 * 1024, bytes.size - offset)
-                stream.write(bytes, offset, count)
-                offset += count
-                written += count.toLong()
-                onProgress(written, bytes.size.toLong() * 2L, "Écriture du dump")
+    private fun copyUriToFile(uri: Uri, destination: File, stage: String): Pair<Long, ByteArray> {
+        val input = resolver.openInputStream(uri) ?: throw IOException("Fichier inaccessible : impossible de créer la sauvegarde")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var length = 0L
+        input.use { source ->
+            destination.outputStream().buffered(256 * 1024).use { output ->
+                val buffer = ByteArray(256 * 1024)
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    length = Math.addExact(length, count.toLong())
+                    digest.update(buffer, 0, count)
+                    output.write(buffer, 0, count)
+                    onProgress(length, 0L, stage)
+                }
+                output.flush()
             }
-            stream.flush()
         }
-        onProgress(bytes.size.toLong(), bytes.size.toLong() * 2L, "Écriture du dump")
+        return length to digest.digest()
     }
 
-    private fun readReplacementBounded(uri: Uri): ByteArray {
-        val input = resolver.openInputStream(uri) ?: throw IOException("Fichier de remplacement inaccessible")
+    private fun copyFileToUri(file: File, target: Uri, expected: Pair<Long, ByteArray>, stage: String) {
+        val output = resolver.openOutputStream(target, "wt")
+            ?: throw IOException("Le fournisseur SAF refuse l'écriture directe dans cette entrée")
+        var written = 0L
+        file.inputStream().buffered(256 * 1024).use { input ->
+            output.buffered(256 * 1024).use { destination ->
+                val buffer = ByteArray(256 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    destination.write(buffer, 0, count)
+                    written = Math.addExact(written, count.toLong())
+                    onProgress(written, expected.first, stage)
+                }
+                destination.flush()
+            }
+        }
+        if (written != expected.first) throw IOException("Écriture incomplète : taille différente de la sauvegarde")
+    }
+
+    private fun verifyUriAgainstFile(uri: Uri, expectedFile: File, expected: Pair<Long, ByteArray>, stage: String) {
+        val input = resolver.openInputStream(uri) ?: throw IOException("Impossible de relire le fichier du dump")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var length = 0L
         input.use { stream ->
-            val output = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(32 * 1024)
+            val buffer = ByteArray(256 * 1024)
             while (true) {
                 val count = stream.read(buffer)
                 if (count < 0) break
-                if (output.size() + count > MAX_REPLACE_BYTES) {
-                    throw IOException("Remplacement supérieur à 32 Mio : aucune modification effectuée")
-                }
-                output.write(buffer, 0, count)
+                length = Math.addExact(length, count.toLong())
+                digest.update(buffer, 0, count)
+                onProgress(length, expected.first, stage)
             }
-            if (output.size() == 0) throw IOException("Le fichier de remplacement est vide")
-            return output.toByteArray()
         }
+        if (length != expected.first || !java.security.MessageDigest.isEqual(digest.digest(), expected.second)) {
+            throw IOException("Vérification SHA-256 échouée après écriture")
+        }
+        // Vérifie également que le fichier temporaire de référence n'a pas changé.
+        if (expectedFile.length() != expected.first) throw IOException("La sauvegarde temporaire a changé pendant l'opération")
     }
 
     private fun copyIntoExisting(target: Uri, input: Uri) {

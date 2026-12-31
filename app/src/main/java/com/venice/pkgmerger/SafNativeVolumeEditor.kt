@@ -35,7 +35,10 @@ internal object SafNativeVolumeEditor {
                 val seekSize = runCatching {
                     Os.lseek(descriptor, 0L, OsConstants.SEEK_END)
                 }.getOrNull()?.coerceAtLeast(0L) ?: 0L
-                maxOf(statSize, seekSize)
+                val providerSize = replacementUri?.let { uri ->
+                    androidx.documentfile.provider.DocumentFile.fromSingleUri(app, uri)?.length()?.coerceAtLeast(0L)
+                } ?: 0L
+                maxOf(statSize, seekSize, providerSize)
             } ?: 0L
             if (replacementLength < 0L) throw IOException("Taille du fichier de remplacement invalide")
             val sourceFd = sourcePfd.detachFd()

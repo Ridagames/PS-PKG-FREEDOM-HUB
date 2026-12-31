@@ -1643,7 +1643,9 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
-        // Le traitement reste actif si l'écran disparaît, comme Fusion et Splitter.
+        // L'opération en cours finit sans interruption, puis l'exécuteur se ferme
+        // au lieu de laisser un thread inactif attaché à l'ancienne Activity.
+        runCatching { worker.shutdown() }
         converterScreenVisible = false
         // Le cycle de redémarrage peut déjà avoir réactivé le convertisseur
         // dans la nouvelle instance : ne pas écraser cet état ici.

@@ -20,7 +20,7 @@ internal class ExfatInPlaceEditor(
     private val sourceUri = sourceUri
     private val source = SafWritableSourceAdapter(app, sourceUri, onProgress)
 
-    data class ReplaceResult(val length: Int, val segmentCount: Int)
+    data class ReplaceResult(val length: Long, val segmentCount: Int)
 
     fun replaceFileInDirectory(
         directoryBytes: ByteArray,

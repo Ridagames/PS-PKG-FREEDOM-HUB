@@ -2965,6 +2965,10 @@ open class PkgInspectorHost : ConverterActivity() {
             showStyledText("RECONSTRUCTION FFPFS","Les ajouts en attente appartiennent à une autre image. Termine ou annule cette reconstruction avant de changer de package.",false)
             return false
         }
+        if(pendingPfsRebuildAdds.any { it.first == path }) {
+            showStyledText("RECONSTRUCTION FFPFS","Un ajout portant exactement ce chemin est déjà en attente : $path",false)
+            return false
+        }
         if(pendingPfsRebuildSource==null) pendingPfsRebuildSource=currentSource
         pendingPfsRebuildAdds.add(path to uri)
         pfsRebuildButton?.apply {

@@ -2590,11 +2590,19 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             val digest = MessageDigest.getInstance("SHA-256")
             input.use {
                 val buffer = ByteArray(1024 * 1024)
+                var zeroReads = 0
                 while (true) {
                     if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Calcul SHA-256 annulé")
                     val n = it.read(buffer)
                     if (n < 0) break
-                    if (n > 0) digest.update(buffer, 0, n)
+                    if (n == 0) {
+                        zeroReads++
+                        if (zeroReads >= 8) throw IOException("Le fournisseur SAF ne fournit aucune donnée pendant le calcul SHA-256")
+                        Thread.sleep(10L)
+                        continue
+                    }
+                    zeroReads = 0
+                    digest.update(buffer, 0, n)
                 }
             }
             digest.digest().joinToString("") { "%02x".format(it) }
@@ -2611,11 +2619,19 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
             val input = contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Lecture impossible pour ${getFileName(uri)}")
             input.use { stream ->
+                var zeroReads = 0
                 while (true) {
                     if (cancelled || Thread.currentThread().isInterrupted) throw InterruptedException("Calcul SHA-256 annulé")
                     val n = stream.read(buffer)
                     if (n < 0) break
-                    if (n > 0) digest.update(buffer, 0, n)
+                    if (n == 0) {
+                        zeroReads++
+                        if (zeroReads >= 8) throw IOException("Le fournisseur SAF ne fournit aucune donnée pendant le calcul SHA-256")
+                        Thread.sleep(10L)
+                        continue
+                    }
+                    zeroReads = 0
+                    digest.update(buffer, 0, n)
                 }
             }
         }

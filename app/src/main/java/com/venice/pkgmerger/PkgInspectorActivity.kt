@@ -704,7 +704,7 @@ open class PkgInspectorHost : ConverterActivity() {
         val container=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
             gravity=Gravity.CENTER_VERTICAL
-            setPadding(0,dp(2),0,dp(2))
+            setPadding(0,dp(4),0,dp(4))
         }
         val isMenu=label.contains("MENU",ignoreCase=true)
         val content=LinearLayout(this).apply {

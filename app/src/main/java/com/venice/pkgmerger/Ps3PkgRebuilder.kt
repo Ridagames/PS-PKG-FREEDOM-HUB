@@ -119,7 +119,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                             progress("Reconstruction du PKG PS3", written, writeTotal)
                         }
                         if (pending.isNotEmpty()) {
-                            val padded = pending.copyOf(align16(pending.size).toInt())
+                            val padded = pending.copyOf(align16(pending.size.toLong()).toInt())
                             emit(cryptDebug(padded, qaKey, streamPosition))
                             streamPosition += padded.size
                         }

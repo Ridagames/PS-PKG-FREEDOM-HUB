@@ -66,7 +66,7 @@ class EditorFormatSupportTest {
         assertTrue(pfs.getValue(EditorFormatSupport.Operation.INSPECT).enabled)
         assertTrue(pfs.getValue(EditorFormatSupport.Operation.REPLACE).enabled)
         assertTrue(pfs.getValue(EditorFormatSupport.Operation.DELETE).enabled)
-        assertFalse(pfs.getValue(EditorFormatSupport.Operation.ADD).enabled)
+        assertTrue(pfs.getValue(EditorFormatSupport.Operation.ADD).enabled)
         assertTrue(ufs2.getValue(EditorFormatSupport.Operation.INSPECT).limit.contains("ShadowMountPlus"))
         assertTrue(pfs.getValue(EditorFormatSupport.Operation.INSPECT).limit.contains("ShadowMountPlus"))
         assertTrue(EditorFormatSupport.forExtension("exfat").first { it.operation == EditorFormatSupport.Operation.INSPECT }.limit.contains("ShadowMountPlus"))

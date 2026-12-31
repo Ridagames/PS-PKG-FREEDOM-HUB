@@ -196,6 +196,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         val btnCancel: Pair<String, String>
     )
 
+    private fun supportedUniverse(value: String?): String =
+        value?.takeIf { it == "CLASSIC" || it == "FORTNITE" || it == "GOW" } ?: "CLASSIC"
+
     private fun getThemeConfig(key: String): ThemeConfig {
         return when (key) {
             "FORTNITE" -> ThemeConfig(
@@ -322,7 +325,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         if (BuildConfig.FLAVOR == "lite") {
             currentTheme = "CLASSIC"
         } else {
-            currentTheme = prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
+            currentTheme = supportedUniverse(prefs.getString("theme", "CLASSIC"))
         }
         
         currentLang = prefs.getString("lang", "fr") ?: "fr"
@@ -794,7 +797,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
 
     private fun syncThemeFromPreferences(rebuildUi: Boolean = true) {
         val savedTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC"
-            else prefs.getString("theme", "CLASSIC") ?: "CLASSIC"
+            else supportedUniverse(prefs.getString("theme", "CLASSIC"))
         if (savedTheme == currentTheme) return
         try { musicPlayer?.release() } catch (_: Exception) {}
         musicPlayer = null
@@ -852,7 +855,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
         if (intent.getBooleanExtra("open_inspector_language_restart", false)) {
             currentLang = prefs.getString("lang", "fr") ?: "fr"
-            currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC" else (prefs.getString("theme", "CLASSIC") ?: "CLASSIC")
+            currentTheme = if (BuildConfig.FLAVOR == "lite") "CLASSIC" else supportedUniverse(prefs.getString("theme", "CLASSIC"))
             ui.post {
                 showRestartPrompt(
                     onLater = {

@@ -266,15 +266,13 @@ internal class SafDumpInPlaceEditor(
         val input = resolver.openInputStream(uri) ?: throw IOException("Fichier inaccessible : impossible de créer la sauvegarde")
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         var length = 0L
-        val rawOutput = destination.outputStream()
-        try {
-            val output = rawOutput.buffered(256 * 1024)
-            input.use { source ->
+        input.use { source ->
+            destination.outputStream().use { rawOutput ->
+                val output = rawOutput.buffered(256 * 1024)
                 val buffer = ByteArray(256 * 1024)
                 while (true) {
                     val count = readChunk(source, buffer)
                     if (count < 0) break
-                    if (count == 0) continue
                     length = Math.addExact(length, count.toLong())
                     digest.update(buffer, 0, count)
                     output.write(buffer, 0, count)
@@ -283,8 +281,6 @@ internal class SafDumpInPlaceEditor(
                 output.flush()
                 rawOutput.fd.sync()
             }
-        } finally {
-            rawOutput.close()
         }
         val reportedLength = PkgInspector.size(app, uri).takeIf { it > 0L }
         if (reportedLength != null && length != reportedLength) {
@@ -316,8 +312,9 @@ internal class SafDumpInPlaceEditor(
         val output = resolver.openOutputStream(target, "wt")
             ?: throw IOException("Le fournisseur SAF refuse l'écriture directe dans cette entrée")
         var written = 0L
-        file.inputStream().buffered(256 * 1024).use { input ->
-            output.buffered(256 * 1024).use { destination ->
+        output.use { rawDestination ->
+            file.inputStream().buffered(256 * 1024).use { input ->
+                val destination = rawDestination.buffered(256 * 1024)
                 val buffer = ByteArray(256 * 1024)
                 while (true) {
                     val count = readChunk(input, buffer)
@@ -356,13 +353,13 @@ internal class SafDumpInPlaceEditor(
     private fun copyIntoExisting(target: Uri, input: Uri) {
         val source = resolver.openInputStream(input)
             ?: throw IOException("Fichier de remplacement inaccessible")
-        val output = resolver.openOutputStream(target, "wt")
-            ?: throw IOException("Le fournisseur SAF n'autorise pas l'écriture directe dans cette entrée")
         val expectedDigest = java.security.MessageDigest.getInstance("SHA-256")
         val expectedSize = PkgInspector.size(app, input).takeIf { it > 0L } ?: -1L
         val progressTotal = if (expectedSize >= 0L) Math.multiplyExact(expectedSize, 2L) else 0L
         var expectedLength = 0L
         source.use { inputStream ->
+            val output = resolver.openOutputStream(target, "wt")
+                ?: throw IOException("Le fournisseur SAF n'autorise pas l'écriture directe dans cette entrée")
             output.use { outputStream ->
                 val buffer = ByteArray(256 * 1024)
                 while (true) {

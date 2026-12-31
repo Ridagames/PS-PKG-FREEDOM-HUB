@@ -89,6 +89,36 @@ internal class PfsInPlaceEditor(
         if(!current.isDirectory()) throw IOException("L'entrée PFS existe, mais ce n'est pas un dossier : $internalPath")
     }
 
+    /** Retourne tous les dossiers PFS, y compris ceux qui sont vides. */
+    fun listDirectories():List<String> {
+        val g=loadGeometry()
+        val result=ArrayList<String>()
+        val visited=HashSet<Long>()
+        fun walk(directory:Inode,prefix:String,depth:Int) {
+            if(depth>1024) throw IOException("Arborescence PFS trop profonde")
+            if(!directory.isDirectory()) throw IOException("Une entrée de l'arborescence PFS n'est pas un dossier")
+            if(!visited.add(directory.number)) throw IOException("Référence de dossier PFS cyclique ou partagée")
+            val bytes=readInodeData(g,directory)
+            val parsed=NativeEngine.parsePfsDirectory(bytes,g.inodeCount)
+            if(!parsed.startsWith("OK:")) throw IOException(parsed.removePrefix("ERROR: ").ifBlank { parsed })
+            val entries=org.json.JSONObject(parsed.removePrefix("OK:")).getJSONArray("entries")
+            for(index in 0 until entries.length()) {
+                val entry=entries.getJSONObject(index)
+                val name=entry.optString("name")
+                val inodeNumber=entry.optLong("inode",0L)
+                if(name.isBlank() || name=="." || name==".." || inodeNumber<=0L) continue
+                val child=readInode(g,inodeNumber)
+                if(child.isDirectory()) {
+                    val path=if(prefix.isEmpty()) name else "$prefix/$name"
+                    result.add(path)
+                    walk(child,path,depth+1)
+                }
+            }
+        }
+        walk(readInode(g,g.superRoot),"",0)
+        return result
+    }
+
     private fun loadGeometry(): Geometry {
         val header = source.readSourceRange(0L, 0x50)
         val parsed = NativeEngine.parsePfsSuperblock(header)

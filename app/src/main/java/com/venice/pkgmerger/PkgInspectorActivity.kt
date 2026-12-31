@@ -355,7 +355,7 @@ open class PkgInspectorHost : ConverterActivity() {
         column.addView(treeCard,cardLp())
         content.addView(column)
         rootPanel.addView(content,LinearLayout.LayoutParams(-1,0,1f))
-        rootPanel.addView(hubButton("←  "+tr("back"),"secondary",false) { closePkgInspectorScreen() },LinearLayout.LayoutParams(-1,dp(40)))
+        // Navigation conservée dans le menu supérieur.
         rootFrame=FrameLayout(this).apply { clipChildren=false; clipToPadding=false }
         universeVideo=AspectRatioVideoView(this).apply {
             visibility=View.GONE
@@ -679,7 +679,6 @@ open class PkgInspectorHost : ConverterActivity() {
             "select_hint" to listOf("Sélectionne un package pour afficher ses informations.","Select a package to view its information.","Selecciona un paquete para ver su información.","Selecione um pacote para ver as informações.","Wähle ein Paket aus, um Informationen anzuzeigen."),
             "tree_title" to listOf("ARBORESCENCE DU PACKAGE","PACKAGE FILE TREE","ÁRBOL DE ARCHIVOS","ÁRVORE DE ARQUIVOS","PAKET-DATEIBAUM"),
             "search" to listOf("Rechercher dans tous les dossiers et fichiers…","Search all folders and files…","Buscar en todas las carpetas y archivos…","Pesquisar em todas as pastas e ficheiros…","Alle Ordner und Dateien durchsuchen…"),
-            "back" to listOf("RETOUR AU MENU","BACK TO MENU","VOLVER AL MENÚ","VOLTAR AO MENU","ZURÜCK ZUM MENÜ"),
             "param" to listOf("📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO","📋 PARAM.SFO"),
             "report" to listOf("📄 RAPPORT","📄 REPORT","📄 INFORME","📄 RELATÓRIO","📄 BERICHT"),
             "internals" to listOf("📦 INTERNES","📦 INTERNALS","📦 INTERNOS","📦 INTERNOS","📦 INTERN"),
@@ -2825,27 +2824,56 @@ open class PkgInspectorHost : ConverterActivity() {
     private fun showFileActions(entry:TreeEntry) {
         val label=entry.path.substringAfterLast('/')+" • "+humanSize(entry.size)
         if(!entry.readable) {
-            showStyledText("ENTRÉE INDEXÉE",label+"\nCette entrée est conservée dans l'arborescence, mais son chemin ou ses offsets ne permettent pas la lecture ou l'extraction.",false)
+            showStyledText("ENTRÉE INDEXÉE",label+"\\nCette entrée est conservée dans l'arborescence, mais son chemin ou ses offsets ne permettent pas la lecture ou l'extraction.",false)
             return
         }
         val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-        val editable=inspection?.platform!="PS3" && !isEncryptedPkgTree()
-        val canDelete=editable && when(extension) {
-            "pkg" -> selectedUri?.let { isSelectedFakePackage(it,"pkg") } == true
-            "exfat","ffpkg","ffpfs" -> true
-            else -> false
-        }
-        // Les PKG PS3 restent en lecture seule pour l'écriture, mais l'index
-        // natif permet bien l'aperçu et l'extraction des fichiers internes.
+        val writable=inspection?.platform!="PS3" && !isEncryptedPkgTree()
+        val verifiedFakePkg=extension=="pkg" && selectedUri?.let { isSelectedFakePackage(it,"pkg") } == true
+        val canReplace=writable && (verifiedFakePkg || extension in setOf("exfat","ffpkg","ffpfs"))
+        val canDelete=writable && (verifiedFakePkg || extension in setOf("exfat","ffpkg","ffpfs"))
+        // PS3 et les PKG retail/chiffrés restent en lecture seule : aperçu et extraction seulement.
         val actions=mutableListOf("👁  APERÇU","📤  EXTRAIRE")
+        if(canReplace) actions.add("♻  REMPLACER")
         if(canDelete) actions.add("🗑  SUPPRIMER")
         showStyledChoices(label,actions) { choice ->
             when(actions[choice]) {
                 "👁  APERÇU" -> previewFile(entry.path,entry.size,selectedUri,selectedExtension,inspectionGeneration,entry)
                 "📤  EXTRAIRE" -> requestSingleFileExport(entry)
+                "♻  REMPLACER" -> replaceSelectedTreeFile(entry)
                 "🗑  SUPPRIMER" -> deleteSelectedTreeFile(entry)
             }
         }
+    }
+
+    private fun replaceSelectedTreeFile(entry:TreeEntry) {
+        val source=selectedUri ?: return
+        val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+        if(inspection?.platform=="PS3" || isEncryptedPkgTree()) {
+            showStyledText("REMPLACEMENT NON DISPONIBLE","Ce package est en lecture seule. Tu peux consulter et extraire ses fichiers, mais pas les remplacer.",false)
+            return
+        }
+        val mode=when(extension) {
+            "pkg" -> if(isSelectedFakePackage(source,"pkg")) "pkg_rebuild_replace" else null
+            "exfat" -> "exfat"
+            "ffpkg" -> "ffpkg"
+            "ffpfs" -> "ffpfs"
+            else -> null
+        }
+        if(mode==null) {
+            showStyledText("REMPLACEMENT NON DISPONIBLE","Le remplacement interne n'est pas pris en charge pour ce format.",false)
+            return
+        }
+        if(mode=="exfat") {
+            val partition=detectExfatPartition(source,selectedExtension)
+            if(partition==null) {
+                showStyledText("REMPLACEMENT exFAT","Aucun volume exFAT valide n'a été détecté.",false)
+                return
+            }
+            selectedExfatPartitionOffset=partition.first
+            selectedExfatPartitionLength=partition.second
+        }
+        pickDirectReplacement(mode,entry.rawPath)
     }
 
     private fun removeTreeEntryFromUi(entry:TreeEntry) {

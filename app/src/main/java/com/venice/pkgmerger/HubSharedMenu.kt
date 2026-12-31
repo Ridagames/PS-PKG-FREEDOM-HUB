@@ -25,7 +25,9 @@ internal object HubSharedMenu {
         val language: String,
         val updates: String,
         val bug: String,
-        val about: String
+        val about: String,
+        val modeMerge: String? = null,
+        val modeSplit: String? = null
     )
 
     fun show(
@@ -42,7 +44,9 @@ internal object HubSharedMenu {
         onLanguage: () -> Unit,
         onUpdates: () -> Unit,
         onBug: () -> Unit,
-        onAbout: () -> Unit
+        onAbout: () -> Unit,
+        onModeMerge: (() -> Unit)? = null,
+        onModeSplit: (() -> Unit)? = null
     ) {
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -78,7 +82,13 @@ internal object HubSharedMenu {
                 setOnClickListener { dialog.dismiss(); action() }
             }, LinearLayout.LayoutParams(-1, dp(activity, 40)))
         }
-        item(labels.mode, onMode)
+        if (labels.modeMerge != null && labels.modeSplit != null &&
+            onModeMerge != null && onModeSplit != null) {
+            item(labels.modeMerge, onModeMerge)
+            item(labels.modeSplit, onModeSplit)
+        } else {
+            item(labels.mode, onMode)
+        }
         item(labels.converter, onConverter)
         item(labels.inspector, onInspector)
         if (includeUniverse) item(labels.universe, onUniverse)

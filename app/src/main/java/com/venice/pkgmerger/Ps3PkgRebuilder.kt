@@ -19,8 +19,8 @@ import java.nio.channels.FileChannel
 internal class Ps3PkgRebuilder(private val context: Context) {
     private data class Header(
         val revision: Int, val type: Int, val metaOffset: Long, val metaCount: Int,
-        val itemCount: Int, val totalSize: Long, val dataOffset: Long, val dataSize: Long,
-        val qa: ByteArray
+        val headerSize: Int, val itemCount: Int, val totalSize: Long, val dataOffset: Long,
+        val dataSize: Long, val qa: ByteArray
     )
     private data class Item(
         val path: String, val flags: Int, val size: Long, val offset: Long = 0L,
@@ -42,12 +42,16 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     "Ce PKG PS3 est un NPDRM retail signé. Sa reconstruction exige une signature Sony valide. " +
                     "Aucune modification n'a été appliquée au PKG original."
                 )
-                if (h.type != 1 || h.metaOffset != 0xC0L || h.itemCount !in 1..500000 ||
-                    h.dataOffset > channel.size() || h.dataSize > channel.size() - h.dataOffset) {
-                    throw IOException("Structure NPDRM PS3 non prise en charge.")
+                if (h.type != 1 || h.metaOffset < 0x80L || h.metaCount !in 1..1024 ||
+                    h.headerSize !in 0x80..(4 * 1024 * 1024) || h.itemCount !in 1..500000 ||
+                    h.dataOffset != h.metaOffset + h.headerSize.toLong() ||
+                    h.dataOffset > channel.size() || h.dataSize > channel.size() - h.dataOffset ||
+                    h.totalSize != h.dataOffset + h.dataSize + 0x60L ||
+                    h.totalSize > channel.size()) {
+                    throw IOException("Structure NPDRM PS3 non prise en charge ou en-tête incohérent.")
                 }
-                val metaLength = (h.dataOffset - h.metaOffset).toInt()
-                if (metaLength !in 128..(4 * 1024 * 1024)) throw IOException("Métadonnées PS3 hors limites.")
+                val metaLength = h.headerSize
+                if (metaLength < 0x80 || metaLength > 4 * 1024 * 1024) throw IOException("Métadonnées PS3 hors limites.")
                 val metaBlob = readAt(channel, h.metaOffset, metaLength)
                 val meta = metaBlob.copyOfRange(0, metaBlob.size - 0x40)
                 val original = readItems(channel, h)
@@ -142,8 +146,9 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                 byteArrayOf(0x7f, 0x50, 0x4b, 0x47))) throw IOException("Signature PS3 PKG invalide.")
         val b = ByteBuffer.wrap(raw).order(ByteOrder.BIG_ENDIAN)
         return Header(b.getShort(4).toInt() and 0xffff, b.getShort(6).toInt() and 0xffff,
-            b.getInt(8).toLong() and 0xffffffffL, b.getInt(12), b.getInt(20),
-            b.getLong(24), b.getLong(32), b.getLong(40), raw.copyOfRange(0x60, 0x70))
+            b.getInt(8).toLong() and 0xffffffffL, b.getInt(12), b.getInt(16),
+            b.getInt(20), b.getLong(24), b.getLong(32), b.getLong(40),
+            raw.copyOfRange(0x60, 0x70))
     }
 
     private fun readItems(channel: FileChannel, h: Header): MutableList<Item> {
@@ -167,7 +172,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
             val name = decryptRegion(channel, h, nameOffset, nameLength)
                 .toString(Charsets.UTF_8).trimEnd('\u0000').replace('\\', '/').trim('/')
             validatePath(name)
-            val directory = (flags and 0xff) == 4
+            val directory = (flags and 0x04) != 0
             items.add(Item(name, flags, if (directory) 0L else fileSize, fileOffset, directory = directory))
         }
         return items

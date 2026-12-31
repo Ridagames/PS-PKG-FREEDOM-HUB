@@ -286,7 +286,7 @@ internal class SafDumpInPlaceEditor(
         } finally {
             rawOutput.close()
         }
-        val reportedLength = DocumentFile.fromSingleUri(app, uri)?.length()?.takeIf { it > 0L }
+        val reportedLength = PkgInspector.size(app, uri).takeIf { it > 0L }
         if (reportedLength != null && length != reportedLength) {
             throw IOException("Copie temporaire incomplète : $length octets lus sur $reportedLength annoncés.")
         }
@@ -359,7 +359,7 @@ internal class SafDumpInPlaceEditor(
         val output = resolver.openOutputStream(target, "wt")
             ?: throw IOException("Le fournisseur SAF n'autorise pas l'écriture directe dans cette entrée")
         val expectedDigest = java.security.MessageDigest.getInstance("SHA-256")
-        val expectedSize = DocumentFile.fromSingleUri(app, input)?.length()?.takeIf { it >= 0L } ?: -1L
+        val expectedSize = PkgInspector.size(app, input).takeIf { it > 0L } ?: -1L
         val progressTotal = if (expectedSize >= 0L) Math.multiplyExact(expectedSize, 2L) else 0L
         var expectedLength = 0L
         source.use { inputStream ->

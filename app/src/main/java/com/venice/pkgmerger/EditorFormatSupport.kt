@@ -15,7 +15,7 @@ internal object EditorFormatSupport {
         Capability(Operation.INSPECT, true, "Dump PS4/PS5 identifié par sce_sys ; les métadonnées param.sfo/param.json peuvent aussi être supprimées"),
         Capability(Operation.ADD, true, "Ajout direct en flux dans le dump sélectionné, sans plafond fixe de taille ; création des dossiers parents et vérification SHA-256"),
         Capability(Operation.DELETE, true, "Suppression directe de fichiers, y compris les métadonnées d'identification ; dossiers non vides supprimés entrée par entrée"),
-        Capability(Operation.REPLACE, true, "Remplacement direct à taille variable, sauvegarde mémoire et restauration vérifiée, 32 Mio maximum")
+        Capability(Operation.REPLACE, true, "Remplacement direct à taille variable, sauvegarde temporaire sur disque, copie en flux et restauration SHA-256 vérifiée sans plafond fixe de taille")
     )
 
     fun forExtension(extension: String): List<Capability> {

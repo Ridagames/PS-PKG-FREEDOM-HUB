@@ -1863,7 +1863,10 @@ open class PkgInspectorHost : ConverterActivity() {
             val result=inspectionAttempt.getOrNull()
             val inspectionError=inspectionAttempt.exceptionOrNull()?.message
             val otherFormatInfo=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs" || sourceExt=="exfat")) {
-                try { OtherFormatInspector(this,uri).inspect(sourceExt) } catch (_:Exception) { null }
+                val otherInspector=try { OtherFormatInspector(this,uri) } catch (_:Exception) { null }
+                if(otherInspector==null) null else try { otherInspector.inspect(sourceExt) }
+                    catch (_:Exception) { null }
+                    finally { otherInspector.close() }
             } else null
             val index=runCatching { result?.let { buildTreeIndex(it) } }.getOrNull()
             val classification=if(result!=null) runCatching { classifyPackage(uri,sourceExt) }.getOrDefault("") else ""

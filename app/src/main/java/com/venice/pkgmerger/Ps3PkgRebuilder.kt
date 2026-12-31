@@ -11,7 +11,6 @@ import java.security.MessageDigest
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
-import java.nio.file.Paths
 
 /**
  * PS3 NPDRM debug/homebrew PKG rebuild. Retail PKGs are refused because changing
@@ -35,8 +34,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
         val pfd = context.contentResolver.openFileDescriptor(source, "r")
             ?: throw IOException("Impossible d'ouvrir le PKG PS3 source.")
         pfd.use { descriptor ->
-            FileChannel.open(Paths.get("/proc/self/fd/\${descriptor.fd}"),
-                java.nio.file.StandardOpenOption.READ).use { channel ->
+            java.io.FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
                 val rawHeader = readAt(channel, 0L, 0x80)
                 val h = parseHeader(rawHeader)
                 sourceHeader = h

@@ -347,6 +347,7 @@ jobs:
               if let Data::Bytes(bytes) = &payload { budget.charge(bytes.len() as u64)?; }
               budget.charge((full_path.len() + name.len() + 1) as u64 + SET_ENTRY)?;
               mark(&mut c.inodes, ino, budget)?;
+              mark(&mut c.new_inodes, ino, budget)?;
               mark(&mut c.dirs, parent_ino, budget)?;
               if kind == Kind::Dir {
                   let parent = self.inode_mut(parent_ino)?;
@@ -389,6 +390,8 @@ jobs:
               data: Vec<Write>,
               /// Rewritten (cleared when gone).
               inodes: BTreeSet<u32>,
+              /// Inodes allocated by this edit need their complete on-disk record.
+              new_inodes: BTreeSet<u32>,
               dirs: BTreeSet<u32>,
               /// Their `..` entry is rewritten.
               moved: BTreeSet<u32>,
@@ -415,12 +418,39 @@ jobs:
           if source.count(old_mkdir) != 1:
               raise SystemExit("PFS mkdir dispatch changed")
           source = source.replace(old_mkdir, new_mkdir, 1)
-          inode_write = "                    let block = u32::try_from(i.block).map_err(|_| lost())?;\n"
-          inode_full = "                    let full = inode(i.mode, i.nlink, i.flags, i.size, i.size, i.blocks, i.block, -1, self.time);\n                    out.push(live(at, Data::Bytes(full.to_vec())));\n"
-          if source.count(inode_write) == 1:
-              source = source.replace(inode_write, inode_full + inode_write, 1)
-          elif "let i = image::inode(FILE_MODE, 1, INTERNAL, len, len, need, at, -1, self.time);" not in source:
-              raise SystemExit("PFS inode full-write point changed: neither legacy insertion point nor existing full inode write was found")
+          old_inode_branch = """                Some(Some(i)) => {
+                      let blocks = u32::try_from(i.blocks).map_err(|_| lost())?;
+                      let mut size = Vec::with_capacity(16);
+                      size.extend(i.size.to_le_bytes());
+                      size.extend(i.size.to_le_bytes());
+                      out.push(live(at + 2, Data::Bytes(i.nlink.to_le_bytes().to_vec())));
+                      out.push(live(at + 8, Data::Bytes(size)));
+                      out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));
+                  }"""
+          new_inode_branch = """                Some(Some(i)) => {
+                      if new_inodes.contains(&ino) {
+                          let full = inode(i.mode, i.nlink, i.flags, i.size, i.size, i.blocks, i.block, -1, self.time);
+                          out.push(live(at, Data::Bytes(full.to_vec())));
+                      } else {
+                          let blocks = u32::try_from(i.blocks).map_err(|_| lost())?;
+                          let mut size = Vec::with_capacity(16);
+                          size.extend(i.size.to_le_bytes());
+                          size.extend(i.size.to_le_bytes());
+                          out.push(live(at + 2, Data::Bytes(i.nlink.to_le_bytes().to_vec())));
+                          out.push(live(at + 8, Data::Bytes(size)));
+                          out.push(live(at + 0x60, Data::Bytes(blocks.to_le_bytes().to_vec())));
+                          let block = u32::try_from(i.block).map_err(|_| lost())?;
+                          out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));
+                      }
+                  }"""
+          if source.count(old_inode_branch) != 1:
+              raise SystemExit("PFS inode write branch changed")
+          source = source.replace(old_inode_branch, new_inode_branch, 1)
+          old_inodes = "        let mut inodes = c.inodes;\n"
+          new_inodes = "        let mut inodes = c.inodes;\n        let new_inodes = c.new_inodes;\n"
+          if source.count(old_inodes) != 1:
+              raise SystemExit("PFS changed-inode collection point changed")
+          source = source.replace(old_inodes, new_inodes, 1)
           old_no_room = """pub const NO_ROOM: &str =
               "a .ffpfs keeps every file in one run: convert it to .exfat or .ffpkg to add files";"""
           new_no_room = """pub const NO_ROOM: &str =
@@ -1314,7 +1344,11 @@ jobs:
               "fn find_free_run(",
               "fn add_node(",
               "unavailable: Vec<(u64, u64)>,",
+              "new_inodes: BTreeSet<u32>,",
+              "mark(&mut c.new_inodes, ino, budget)?;",
               "Op::Mkdir { path } => self.add_node(",
+              "if new_inodes.contains(&ino) {",
+              "out.push(live(at, Data::Bytes(full.to_vec())));",
               "let block = u32::try_from(i.block).map_err(|_| lost())?;",
               "out.push(live(at + 0x64, Data::Bytes(block.to_le_bytes().to_vec())));",
           ]:

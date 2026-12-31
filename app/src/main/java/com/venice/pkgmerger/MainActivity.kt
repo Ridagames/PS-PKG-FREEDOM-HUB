@@ -2659,7 +2659,8 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 val folder = DocumentFile.fromTreeUri(this, treeUri)
                     ?: throw IllegalStateException("Dossier de sortie inaccessible")
                 val original = getFileName(sourceUri)
-                val base = original.substringBeforeLast(".", original).ifBlank { "package" }
+                val base = original.substringBeforeLast(".", original)
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifBlank { "package" }
                 val descriptor = contentResolver.openFileDescriptor(sourceUri, "r")
                     ?: throw IllegalStateException("Ouverture de la source impossible")
                 ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->

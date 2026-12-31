@@ -30,7 +30,7 @@ internal object EditorFormatSupport {
                 Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque exFAT ; format de compatibilité pour les jeux nécessitant un comportement de stockage externe ; volume brut ou partition MBR/GPT détectée"),
                 Capability(Operation.REPLACE, true, "ShadowMountPlus : remplacement en flux sans plafond fixe de taille, à taille identique ; chaîne FAT et bitmap d'allocation validés, sauvegarde disque et restauration SHA-256"),
                 Capability(Operation.ADD, true, "Ajout en flux sans plafond fixe de 32 Mio ; allocation contiguë NoFatChain (maximum technique de 1 000 000 clusters), checksum/up-case/name hash validés, bitmap et PercentInUse actualisés ; aucun agrandissement du répertoire"),
-                Capability(Operation.DELETE, true, "Suppression dans l'image ShadowMountPlus : fichiers et dossiers vides ; entry-set désactivé, clusters libérés dans FAT/bitmap, VolumeDirty et PercentInUse gérés ; références croisées protégées")
+                Capability(Operation.DELETE, true, "Suppression dans l'image ShadowMountPlus : fichiers jusqu'à 100 000 clusters et dossiers vides ; entry-set désactivé, clusters libérés dans FAT/bitmap, VolumeDirty et PercentInUse gérés ; références croisées protégées")
             )
             "ffpkg" -> listOf(
                 Capability(Operation.INSPECT, true, "ShadowMountPlus PS5 : image disque UFS2 (format recommandé pour la plupart des jeux) ; superbloc recherché aux offsets standards"),

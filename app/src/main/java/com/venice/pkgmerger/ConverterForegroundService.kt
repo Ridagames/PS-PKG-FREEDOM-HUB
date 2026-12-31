@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 
 /**
  * Maintient le processus Android en premier plan pendant une conversion native.
@@ -16,6 +17,8 @@ import android.os.IBinder
  * l'application comme un simple écran en arrière-plan.
  */
 class ConverterForegroundService : Service() {
+
+    private var operationWakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -27,6 +30,7 @@ class ConverterForegroundService : Service() {
             ACTION_START -> {
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: "PS PKG Freedom Hub — Opération"
                 startAsForeground(title, intent.getStringExtra(EXTRA_STAGE) ?: "Préparation…", 0, "")
+                acquireOperationWakeLock()
             }
             ACTION_UPDATE -> updateNotification(
                 intent.getStringExtra(EXTRA_TITLE) ?: "PS PKG Freedom Hub — Opération",
@@ -95,6 +99,25 @@ class ConverterForegroundService : Service() {
         }
     }
 
+    private fun acquireOperationWakeLock() {
+        val current = operationWakeLock
+        if (current?.isHeld == true) return
+        val power = getSystemService(PowerManager::class.java)
+        operationWakeLock = power.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "$packageName:FileOperation"
+        ).apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    private fun releaseOperationWakeLock() {
+        val current = operationWakeLock
+        operationWakeLock = null
+        if (current?.isHeld == true) runCatching { current.release() }
+    }
+
     private fun stopForegroundCompat() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -105,6 +128,7 @@ class ConverterForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        releaseOperationWakeLock()
         stopForegroundCompat()
         super.onDestroy()
     }

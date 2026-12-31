@@ -286,6 +286,10 @@ internal class SafDumpInPlaceEditor(
         } finally {
             rawOutput.close()
         }
+        val reportedLength = DocumentFile.fromSingleUri(app, uri)?.length()?.takeIf { it > 0L }
+        if (reportedLength != null && length != reportedLength) {
+            throw IOException("Copie temporaire incomplète : $length octets lus sur $reportedLength annoncés.")
+        }
         val expectedDigest = digest.digest()
         verifyLocalFile(destination, length, expectedDigest)
         return length to expectedDigest

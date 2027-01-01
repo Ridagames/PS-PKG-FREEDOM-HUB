@@ -84,6 +84,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private var filter = ""
     private val selectedForBatch = linkedMapOf<String,TreeEntry>()
     private var pendingBatchEntries: List<TreeEntry>? = null
+    private var pendingBatchDirectories: List<String>? = null
     private var pendingBatchSource: Uri? = null
     private var pendingBatchExtension: String? = null
     private var pendingBatchGeneration: Int? = null
@@ -1899,17 +1900,19 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         if(requestCode==batchExportRequestCode) {
             val entries = pendingBatchEntries
+            val directories = pendingBatchDirectories.orEmpty()
             val source = pendingBatchSource
             val extension = pendingBatchExtension
             val generation = pendingBatchGeneration
             pendingBatchEntries = null
+            pendingBatchDirectories = null
             pendingBatchSource = null
             pendingBatchExtension = null
             pendingBatchGeneration = null
             if (resultCode == RESULT_OK && entries != null && source != null && extension != null && generation != null) {
                 val destinationTree = data?.data ?: return
                 try { contentResolver.takePersistableUriPermission(destinationTree,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_:Exception) {}
-                exportBatchToTree(destinationTree,entries,source,extension,generation)
+                exportBatchToTree(destinationTree,entries,directories,source,extension,generation)
             }
             return
         }
@@ -3867,7 +3870,7 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun selectAllReadableForExport() {
         selectedForBatch.clear()
-        treeEntries.filter { !it.directory && it.readable }.forEach { entry ->
+        treeEntries.filter { it.directory || it.readable }.forEach { entry ->
             selectedForBatch[treeEntryKey(entry)]=entry
         }
         treeStatus.text=localizedInspectorText("Sélection pour extraction : ")+selectedForBatch.size
@@ -3895,16 +3898,34 @@ open class PkgInspectorHost : ConverterActivity() {
             }
         }
         val entries = files.values.sortedBy { it.path }
+        val directories=linkedSetOf<String>()
+        fun addDirectoryPath(path:String) {
+            val normalized=path.replace('\\','/').trim('/')
+            if(normalized.isBlank()) return
+            val parts=normalized.split('/')
+            for(index in 1..parts.size) directories.add(parts.take(index).joinToString("/"))
+        }
+        selectedForBatch.values.forEach { selected ->
+            if(selected.directory) {
+                treeEntries.filter { it.directory &&
+                    (it.path==selected.path || it.path.startsWith(selected.path.trimEnd('/')+"/")) }
+                    .forEach { addDirectoryPath(it.path) }
+            } else {
+                addDirectoryPath(selected.path.substringBeforeLast('/',""))
+            }
+        }
+        val directoryPaths=directories.sortedWith(compareBy<String> { it.count { ch -> ch=='/' } }.thenBy { it })
         val unreadable=entries.firstOrNull { !it.readable }
         if(unreadable!=null) {
             showStyledText("SÉLECTION INCOMPLÈTE","L'entrée « "+unreadable.path+" » est affichée mais ses offsets ne permettent pas l'extraction. Décoche-la pour continuer.",false)
             return
         }
-        if (entries.isEmpty()) {
-            Toast.makeText(this, localizedInspectorText("La sélection ne contient aucun fichier."), Toast.LENGTH_SHORT).show()
+        if (entries.isEmpty() && directoryPaths.isEmpty()) {
+            Toast.makeText(this, localizedInspectorText("La sélection ne contient aucun fichier ni dossier."), Toast.LENGTH_SHORT).show()
             return
         }
         pendingBatchEntries = entries
+        pendingBatchDirectories=directoryPaths
         pendingBatchSource = source
         pendingBatchExtension = selectedExtension
         pendingBatchGeneration = inspectionGeneration
@@ -3914,6 +3935,7 @@ open class PkgInspectorHost : ConverterActivity() {
         try { startActivityForResult(intent,batchExportRequestCode) }
         catch (_:Exception) {
             pendingBatchEntries = null
+            pendingBatchDirectories = null
             pendingBatchSource = null
             pendingBatchExtension = null
             pendingBatchGeneration = null
@@ -3921,7 +3943,7 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
-    private fun exportBatchToTree(treeUri:Uri,entries:List<TreeEntry>,source:Uri,extension:String,generation:Int) {
+    private fun exportBatchToTree(treeUri:Uri,entries:List<TreeEntry>,directories:List<String>,source:Uri,extension:String,generation:Int) {
         val root=DocumentFile.fromTreeUri(this,treeUri)
             ?: run { showStyledText("EXTRACTION GROUPÉE","Dossier de destination inaccessible.",false); return }
         val totalBytes=safeBatchProgressTotal(entries)
@@ -3933,6 +3955,21 @@ open class PkgInspectorHost : ConverterActivity() {
             var progressBytes=0L
             var failure:String?=null
             try {
+                for(directoryPath in directories) {
+                    var parent=root
+                    val parts=directoryPath.replace('\\','/').split('/')
+                    if(parts.isEmpty() || parts.any { it.isBlank() || it=="." || it==".." }) {
+                        throw IOException("Chemin de dossier invalide : "+directoryPath)
+                    }
+                    for(directoryName in parts) {
+                        val matches=parent.listFiles().filter { it.name==directoryName }
+                        if(matches.size>1) throw IOException("Dossier de destination ambigu : "+directoryName)
+                        val directory=matches.singleOrNull() ?: parent.createDirectory(directoryName)
+                            ?: throw IOException("Création du dossier impossible : "+directoryName)
+                        if(!directory.isDirectory) throw IOException("Un fichier bloque le dossier : "+directoryName)
+                        parent=directory
+                    }
+                }
                 for(entry in entries) {
                     var parent=root
                     val parts=entry.path.replace('\\','/').split('/')

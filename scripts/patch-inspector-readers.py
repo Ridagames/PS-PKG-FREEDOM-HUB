@@ -276,8 +276,8 @@ tests = """    #[test]
     #[test]
     fn a_directory_entry_may_continue_across_a_pfs_block_boundary() {
         let mut bytes = Vec::new();
-        entry(&mut bytes, 2, &"a".repeat(BS - 32));
-        assert_eq!(bytes.len(), BS - 8);
+        entry(&mut bytes, 2, &"a".repeat(0x10000 - 32));
+        assert_eq!(bytes.len(), 0x10000 - 8);
         entry(&mut bytes, 3, "crossing");
         entry(&mut bytes, 4, "after");
         let parsed = dirents(&bytes).unwrap();
@@ -2152,6 +2152,11 @@ test = """    #[test]
         );
         let mut img = img;
         let inode_at = BS + 2 * INODE_LEN;
+        for index in 0..12 {
+            let pointer = (4 + index) as u32;
+            let at = inode_at + 0x64 + index * 4;
+            img[at..at + 4].copy_from_slice(&pointer.to_le_bytes());
+        }
         img[inode_at + 0x94..inode_at + 0x98].copy_from_slice(&u32::MAX.to_le_bytes());
         let mut src = open_image(img).unwrap();
         let bytes = src.read("run.bin").unwrap();

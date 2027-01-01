@@ -171,12 +171,14 @@ class InspectorTreeIndexTest {
             emptyDirs = listOf("games/title/data/empty"),
             titleId = "PPSA12345"
         )
-        val (entries, _) = InspectorTreeIndex.build(source, "ffpkg")
-        val files = entries.filter { !it.directory }
-        assertEquals(2, files.size)
-        assertTrue(files.any { it.path == "sce_sys/param.json" && it.rawPath == "games/title/sce_sys/param.json" })
-        assertTrue(files.any { it.path == "eboot.bin" && it.rawPath == "games/title/eboot.bin" })
-        assertTrue(entries.any { it.directory && it.path == "data/empty" })
+        for (format in listOf("ffpkg", "exfat")) {
+            val (entries, _) = InspectorTreeIndex.build(source, format)
+            val files = entries.filter { !it.directory }
+            assertEquals(2, files.size)
+            assertTrue(files.any { it.path == "sce_sys/param.json" && it.rawPath == "games/title/sce_sys/param.json" })
+            assertTrue(files.any { it.path == "eboot.bin" && it.rawPath == "games/title/eboot.bin" })
+            assertTrue(entries.any { it.directory && it.path == "data/empty" })
+        }
     }
 
     @Test

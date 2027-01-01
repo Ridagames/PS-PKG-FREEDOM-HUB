@@ -1486,8 +1486,11 @@ jobs:
                "let name_end = name_off.checked_add(name_size);", expected=2,
                label="Bornes PS3 noms (parseur + index)")
           need("vendor/ps5upload-pkg/src/ps3.rs",
-               "let file_end = file_off.checked_add(file_size);", expected=2,
-               label="Bornes PS3 fichiers (parseur + index)")
+               "let file_end = file_off.checked_add(file_size);", expected=1,
+               label="Bornes PS3 métadonnées")
+          need("vendor/ps5upload-pkg/src/ps3.rs",
+               "let file_end = file_off.checked_add(file_size).ok_or_else(invalid)?;",
+               label="Validation stricte des entrées PS3")
           need("vendor/ps5upload-pkg/src/ps3.rs",
                '/// Reads a PS3 package. `size` is the file\'s length (for "complete").',
                label="Index PS3")

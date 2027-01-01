@@ -2052,20 +2052,22 @@ open class PkgInspectorHost : ConverterActivity() {
                 }
                 inspection=treeInfo
                 treeRootAddButton?.visibility=if(canModifySelectedContainer()) View.VISIBLE else View.GONE
-                indexedTrophies=result.files.filter { isTrophyFile(it.path) }
-                indexedActivities=result.files.filter { isActivityFile(it.path) }
-                indexedExecutables=result.files.filter { isExecutableFile(it.path) }
+                indexedTrophies=result.files.filter { it.readable && isTrophyFile(it.path) }
+                indexedActivities=result.files.filter { it.readable && isActivityFile(it.path) }
+                indexedExecutables=result.files.filter { it.readable && isExecutableFile(it.path) }
                 treeEntries=index?.first.orEmpty()
                 childrenByParent=index?.second.orEmpty()
                 val indexedFiles=treeEntries.count { !it.directory }
                 val indexedDirs=treeEntries.count { it.directory }
                 val sourceFiles=result.files.size
+                val unreadableFiles=result.files.count { !it.readable || it.size<0L }
                 val duplicateCount=(sourceFiles-indexedFiles).coerceAtLeast(0)
                 val ps3CanRebuild = sourceExt=="pkg" && selectedUri?.let { isSelectedPs3DebugPackage(it) } == true
                 treeStatus.text=if(result.platform=="PS3") {
-                    if(sourceFiles>0 && ps3CanRebuild) "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  RECONSTRUCTION DEBUG DISPONIBLE"
-                    else if(sourceFiles>0) "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  RETAIL SIGNÉ : LECTURE / EXTRACTION"
-                    else "INDEX PS3 INDISPONIBLE  •  MÉTADONNÉES UNIQUEMENT  •  EXTRACTION INDISPONIBLE"
+                    val integrity=if(unreadableFiles>0) "INDEX PS3 PARTIEL • $unreadableFiles ENTRÉE(S) NON LISIBLE(S)" else "INDEX PS3 VALIDÉ"
+                    if(sourceFiles>0 && ps3CanRebuild) "$integrity • $sourceFiles FICHIERS • RECONSTRUCTION DEBUG DISPONIBLE"
+                    else if(sourceFiles>0) "$integrity • $sourceFiles FICHIERS • RETAIL SIGNÉ : LECTURE / EXTRACTION"
+                    else "INDEX PS3 INDISPONIBLE • MÉTADONNÉES UNIQUEMENT • EXTRACTION INDISPONIBLE"
                 } else if(isEncryptedPkgTree()) {
                     "INDEX INTERNE DU PKG  •  "+sourceFiles+" FICHIERS  •  APERÇU / EXTRACTION  •  MODIFICATION INTERNE NON DISPONIBLE"
                 } else {

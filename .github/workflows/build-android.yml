@@ -1557,8 +1557,8 @@ jobs:
                       }
                   }
               } else {
-                  if blocks != needed + 1 || indirect[0] == 0 || indirect[0] == u64::from(u32::MAX) ||
-                      indirect[0] >= ndblock ||
+                  if needed > 12 + BLOCK / 4 || blocks != needed + 1 ||
+                      indirect[0] == 0 || indirect[0] == u64::from(u32::MAX) || indirect[0] >= ndblock ||
                       indirect.iter().skip(1).any(|&block| block != 0 && block != u64::from(u32::MAX)) {
                       return Err(other_tool(format!("inode {ino}: unsupported indirect pointer layout")));
                   }

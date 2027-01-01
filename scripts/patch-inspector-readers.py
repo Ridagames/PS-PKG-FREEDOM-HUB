@@ -1822,9 +1822,20 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
 
         for (index, &pointer) in inode.indirect.iter().enumerate() {
             if result.len() == needed { break; }
-            if pointer == 0 { break; }
+            if pointer == 0 {
+                if inode.indirect[index + 1..].iter().any(|&later| later != 0) {
+                    return Err(self.bad("the PFS inode has an indirect root after an empty level"));
+                }
+                break;
+            }
             if pointer == u32::MAX {
-                return Err(self.bad("an indirect-root pointer cannot be a contiguous-run marker"));
+                let mut next = last_block.ok_or_else(|| self.bad("an indirect contiguous-run marker has no preceding data block"))?;
+                while result.len() < needed {
+                    next = next.checked_add(1).ok_or_else(|| self.bad("an indirect contiguous run overflows"))?;
+                    self.push_data_block(next, total_blocks, &mut result, &mut seen)?;
+                    last_block = Some(next);
+                }
+                return Ok(result);
             }
             let root = u64::from(pointer);
             if root < self.data_start_block || root >= total_blocks {
@@ -1894,7 +1905,14 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
         for (index, pointer_bytes) in bytes.chunks_exact(4).enumerate() {
             if result.len() >= needed { break; }
             let pointer = u32::from_le_bytes(pointer_bytes.try_into().unwrap());
-            if pointer == 0 { continue; }
+            if pointer == 0 {
+                if bytes[index * 4 + 4..].chunks_exact(4).any(|later| {
+                    u32::from_le_bytes(later.try_into().unwrap()) != 0
+                }) {
+                    return Err(self.bad("an indirect PFS block has a data pointer after an empty slot"));
+                }
+                break;
+            }
             if pointer == u32::MAX {
                 let mut next = last_block.ok_or_else(|| self.bad("an indirect contiguous-run marker has no preceding data block"))?;
                 for _ in index + 1..pointer_count {
@@ -2085,6 +2103,35 @@ test = """    #[test]
         assert_eq!(bytes[12 * BS], 17);
         assert_eq!(bytes[(12 + BS / 4 - 1) * BS], 16);
         assert_eq!(bytes[(12 + BS / 4) * BS], 0xA7);
+    }
+
+    #[test]
+    fn a_large_contiguous_file_uses_the_indirect_minus_one_marker() {
+        let root = dir_block(&[(2, DIRENT_FILE, "run.bin")]);
+        let mut blocks = vec![
+            (2, dir_block(&[(1, DIRENT_DIR, "uroot")])),
+            (3, root),
+        ];
+        for block in 4..17 {
+            blocks.push((block, vec![block as u8; BS]));
+        }
+        let img = image(
+            &[
+                (0, 0, 0),
+                (INODE_DIR, root.len() as u64, 3),
+                (INODE_FILE, (13 * BS) as u64, 4),
+            ],
+            &blocks,
+            17,
+        );
+        let mut img = img;
+        let inode_at = BS + 2 * INODE_LEN;
+        img[inode_at + 0x94..inode_at + 0x98].copy_from_slice(&u32::MAX.to_le_bytes());
+        let mut src = open_image(img).unwrap();
+        let bytes = src.read("run.bin").unwrap();
+        assert_eq!(bytes.len(), 13 * BS);
+        assert_eq!(bytes[0], 4);
+        assert_eq!(bytes[12 * BS], 16);
     }
 
     #[test]

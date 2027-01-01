@@ -1807,8 +1807,10 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
         for (index, &pointer) in inode.direct.iter().enumerate() {
             if result.len() == needed { break; }
             if pointer == u32::MAX {
-                if inode.direct[index + 1..].iter().any(|&later| later != 0 && later != u32::MAX) {
-                    return Err(self.bad("the PFS inode has a direct data pointer after its contiguous-run marker"));
+                if inode.direct[index + 1..].iter().any(|&later| later != 0 && later != u32::MAX)
+                    || inode.indirect.iter().any(|&later| later != 0 && later != u32::MAX)
+                {
+                    return Err(self.bad("the PFS inode has a data pointer after its contiguous-run marker"));
                 }
                 let mut next = last_block.ok_or_else(|| self.bad("a PFS contiguous-run marker has no preceding block"))?;
                 while result.len() < needed {
@@ -1829,6 +1831,12 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
             last_block = Some(block);
         }
 
+        if result.len() < needed && result.len() < inode.direct.len()
+            && inode.indirect.iter().any(|&pointer| pointer != 0)
+        {
+            return Err(self.bad("the PFS inode begins indirect data before all direct pointers are filled"));
+        }
+
         for (index, &pointer) in inode.indirect.iter().enumerate() {
             if result.len() == needed { break; }
             if pointer == 0 {
@@ -1838,6 +1846,9 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
                 break;
             }
             if pointer == u32::MAX {
+                if inode.indirect[index + 1..].iter().any(|&later| later != 0 && later != u32::MAX) {
+                    return Err(self.bad("the PFS inode has an indirect root after its contiguous-run marker"));
+                }
                 let mut next = last_block.ok_or_else(|| self.bad("an indirect contiguous-run marker has no preceding data block"))?;
                 while result.len() < needed {
                     next = next.checked_add(1).ok_or_else(|| self.bad("an indirect contiguous run overflows"))?;
@@ -1923,6 +1934,12 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
                 break;
             }
             if pointer == u32::MAX {
+                if bytes[index * 4 + 4..].chunks_exact(4).any(|later| {
+                    let value = u32::from_le_bytes(later.try_into().unwrap());
+                    value != 0 && value != u32::MAX
+                }) {
+                    return Err(self.bad("an indirect PFS block has a data pointer after its contiguous-run marker"));
+                }
                 let mut next = last_block.ok_or_else(|| self.bad("an indirect contiguous-run marker has no preceding data block"))?;
                 for _ in index + 1..pointer_count {
                     if result.len() >= needed { break; }

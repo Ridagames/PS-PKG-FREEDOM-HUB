@@ -158,7 +158,7 @@ internal object DumpForgeInspector {
 
     fun readRange(context: Context, uri: Uri, extension: String, internalPath: String, offset: Long, length: Int): ByteArray? {
         // Toutes les lectures de contenu passent par un chemin interne relatif et une plage bornée.
-        if (offset < 0L || length < 0 || length > 4 * 1024 * 1024) return null
+        if (offset < 0L || length < 0 || length > 4 * 1024 * 1024 || offset > Long.MAX_VALUE - length.toLong()) return null
         val safePath = safeDumpInternalPath(internalPath) ?: return null
         if (safePath != internalPath.replace('\\', '/').trim('/').replace(Regex("/+"), "/")) return null
         val safeExtension = extension.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "pkg" }

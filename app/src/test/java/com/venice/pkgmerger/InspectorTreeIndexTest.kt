@@ -77,6 +77,15 @@ class InspectorTreeIndexTest {
     }
 
     @Test
+    fun rejectsDuplicateExplicitDirectories() {
+        val error = runCatching {
+            InspectorTreeIndex.build(info(emptyList(), listOf("empty", "empty")))
+        }.exceptionOrNull()
+        assertTrue(error is IOException)
+        assertTrue(error?.message.orEmpty().contains("Dossier dupliqué"))
+    }
+
+    @Test
     fun rejectsFileDirectoryAndParentConflicts() {
         val directCollision = runCatching {
             InspectorTreeIndex.build(info(listOf(DumpForgeFile("same", 1)), listOf("same")))

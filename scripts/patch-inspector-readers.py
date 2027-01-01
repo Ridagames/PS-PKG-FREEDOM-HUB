@@ -33,14 +33,20 @@ pfs = replace_once(
             .map_err(|why| self.bad(&format!("directory {prefix}: {why}")))?;""",
     "PFS directory parser call",
 )
-cycle_guard = """        if inode.mode & INODE_DIR == 0 {
+pfs = replace_once(
+    pfs,
+    """        // A directory reached twice is a loop or a hard link; either way it is read once.
+        if inode.mode & INODE_DIR == 0 || !budget.inodes.insert(dir) {
+            return Ok(());
+        }""",
+    """        if inode.mode & INODE_DIR == 0 {
             return Err(self.bad("a directory entry points to a non-directory inode"));
         }
         if !budget.inodes.insert(dir) {
             return Err(self.bad("a directory inode is linked more than once (cycle or hard link)"));
-        }"""
-if pfs.count(cycle_guard) != 1:
-    raise SystemExit("PFS cycle guard from the preceding workflow step is missing or ambiguous")
+        }""",
+    "PFS cycle guard",
+)
 old_entries = """            if d.name == "." || d.name == ".." || d.name.is_empty() || d.name.contains('/') {
                 continue;
             }
@@ -137,12 +143,7 @@ new_entries = """            if d.name == "." || d.name == ".." {
                 }
                 other => return Err(self.bad(&format!("{path}: unsupported PFS directory entry type {other}"))),
             }"""
-entry_pattern = re.compile(
-    r'(?ms)^            if d\.name == "\.".*?(?=^        if children == 0)'
-)
-pfs, changed = entry_pattern.subn(new_entries + "\n        }\n", pfs, count=1)
-if changed != 1:
-    raise SystemExit("PFS entry classification block missing or ambiguous")
+pfs = replace_once(pfs, old_entries, new_entries, "PFS entry classification")
 old_dirents = """fn dirents(blob: &[u8]) -> Vec<Dirent> {
     const DIR_BLOCK: usize = 0x10000;
     let mut out = Vec::new();

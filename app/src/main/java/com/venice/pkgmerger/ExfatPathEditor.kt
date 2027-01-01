@@ -774,7 +774,7 @@ internal class ExfatPathEditor(
     private fun sourceLength(uri:Uri):Long? {
         runCatching {
             app.contentResolver.openFileDescriptor(uri,"r")?.use { descriptor ->
-                if(descriptor.statSize>=0L) return descriptor.statSize
+                if(descriptor.statSize>0L) return descriptor.statSize
             }
         }
         runCatching {
@@ -782,11 +782,11 @@ internal class ExfatPathEditor(
                 val index=cursor.getColumnIndex(OpenableColumns.SIZE)
                 if(index>=0 && cursor.moveToFirst() && !cursor.isNull(index)) {
                     val size=cursor.getLong(index)
-                    if(size>=0L) return size
+                    if(size>0L) return size
                 }
             }
         }
-        return DocumentFile.fromSingleUri(app,uri)?.length()?.takeIf { it>=0L }
+        return DocumentFile.fromSingleUri(app,uri)?.length()?.takeIf { it>0L }
     }
 
     private fun copyAddSource(uri:Uri,destination:File):Long {

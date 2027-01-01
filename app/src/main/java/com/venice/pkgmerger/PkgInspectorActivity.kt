@@ -2009,8 +2009,15 @@ open class PkgInspectorHost : ConverterActivity() {
             // Le lecteur Dump Forge ne remonte pas toujours les dossiers PFS vides.
             // Relire directement la table d'inodes pour compléter l'arborescence FFPFS.
             val treeInfo=if(result!=null && sourceExt=="ffpfs") {
-                val pfsDirectories=runCatching { PfsInPlaceEditor(this,uri).listDirectories() }.getOrDefault(emptyList())
-                result.copy(emptyDirs=(result.emptyDirs+pfsDirectories).distinct())
+                val pfsDirectoryAttempt=runCatching { PfsInPlaceEditor(this,uri).listDirectories() }
+                val pfsDirectories=pfsDirectoryAttempt.getOrDefault(emptyList())
+                val pfsWarning=pfsDirectoryAttempt.exceptionOrNull()?.let {
+                    "Indexation complémentaire des dossiers PFS échouée : ${it.message ?: "erreur inconnue"}. L'arborescence peut être incomplète."
+                }
+                result.copy(
+                    emptyDirs=(result.emptyDirs+pfsDirectories).distinct(),
+                    findings=result.findings+listOfNotNull(pfsWarning)
+                )
             } else result
             val inspectionError=inspectionAttempt.exceptionOrNull()?.message
             val otherFormatInfo=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs" || sourceExt=="exfat")) {

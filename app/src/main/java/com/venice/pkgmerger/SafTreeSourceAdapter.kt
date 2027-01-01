@@ -102,11 +102,15 @@ internal class SafTreeSourceAdapter(
         dir.listFiles().forEach { child ->
             val name = child.name ?: return@forEach
             if (name == "." || name == ".." || name.contains('/')) return@forEach
-            // Un dossier Dump peut contenir des APK, jaquettes et images sans rapport
-            // avec le système de fichiers du jeu. Ne jamais les présenter à Dump Forge
-            // comme candidats de source : cela évite qu'un ancien APK soit inspecté
-            // à la place d'un fichier EXFAT/FFPKG/FFPFS présent dans le même dossier.
-            if (child.isFile && name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in IGNORED_NON_DUMP_EXTENSIONS) {
+            // Les images racine peuvent être des pièces jointes sans rapport avec le dump.
+            // En revanche, sce_sys contient les vraies ressources du jeu (icon0/pic0,
+            // icônes de trophées, etc.) : elles doivent rester visibles et lisibles.
+            val relativeDirectory=path.removePrefix(rootPath).trim('/').replace('\\','/')
+            val isSceSysResource=relativeDirectory.equals("sce_sys",ignoreCase=true) ||
+                relativeDirectory.startsWith("sce_sys/",ignoreCase=true)
+            if (child.isFile &&
+                name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in IGNORED_NON_DUMP_EXTENSIONS &&
+                !isSceSysResource) {
                 return@forEach
             }
             result.put(JSONObject()

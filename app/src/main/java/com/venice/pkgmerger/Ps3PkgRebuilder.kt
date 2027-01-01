@@ -212,7 +212,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     if (item.directory) return@forEach
                     val fileOffset=nextFileOffset
                     val fileSize=item.size
-                    if (fileSize != item.size || fileOffset < table.length ||
+                    if (fileOffset < table.length ||
                         fileOffset > totalSize - dataOffset - 0x60L || fileSize > totalSize - dataOffset - 0x60L - fileOffset) {
                         throw IOException("Disposition du fichier PS3 reconstruite invalide : ${item.path}")
                     }
@@ -233,6 +233,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                         throw IOException("Vérification du contenu échouée pour : ${item.path}")
                     nextFileOffset=Math.addExact(nextFileOffset,align16(fileSize))
                 }
+                if(nextFileOffset!=totalSize-dataOffset-0x60L) throw IOException("Disposition totale des fichiers PS3 incohérente.")
                 val qaHeader = header.copyOf().apply { fill(0, 0x30, 0x80) }
                 qaCheck.update(qaHeader)
                 updateDigestFromFile(qaCheck,table.file,table.length)

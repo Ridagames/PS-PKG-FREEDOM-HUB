@@ -20,7 +20,7 @@ internal data class TreeEntry(
 internal object InspectorTreeIndex {
     fun build(data: DumpForgeInfo): Pair<List<TreeEntry>, Map<String, List<TreeEntry>>> {
         fun normalize(raw: String): String {
-            if (raw.contains('\\\\')) throw IOException("Séparateur de chemin non pris en charge dans l'index : $raw")
+            if (raw.contains('\\')) throw IOException("Séparateur de chemin non pris en charge dans l'index : $raw")
             val separated = raw
             if (separated.startsWith("/") || Regex("^[A-Za-z]:").containsMatchIn(separated)) {
                 throw IOException("Chemin absolu interdit dans l'index : $raw")

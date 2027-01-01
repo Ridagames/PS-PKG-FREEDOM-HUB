@@ -1671,21 +1671,21 @@ jobs:
               raise SystemExit("PFS added inode constructor anchor missing")
           source = source.replace(old_new, new_new, 1)
 
-          old_delete = """if inode.fragmented {
-                      for &block in inode.direct_blocks.iter().take(inode.blocks as usize) {
-                          budget.grow(&mut c.unavailable)?;
-                          c.unavailable.push((block, 1));
-                      }
-                  } else {"""
-          new_delete = """if inode.fragmented {
+          delete_pattern = re.compile(
+              r"if inode\\.fragmented \\{\\s*for &block in inode\\.direct_blocks\\.iter\\(\\)\\.take\\(inode\\.blocks as usize\\) \\{"
+              r"\\s*budget\\.grow\\(&mut c\\.unavailable\\)\\?;\\s*"
+              r"c\\.unavailable\\.push\\(\\(block, 1\\)\\);\\s*\\}\\s*\\} else \\{",
+              re.S,
+          )
+          delete_replacement = """if inode.fragmented {
                       for &block in inode.data_blocks.iter().chain(inode.indirect_blocks.iter()) {
                           budget.grow(&mut c.unavailable)?;
                           c.unavailable.push((block, 1));
                       }
                   } else {"""
-          if source.count(old_delete) != 1:
+          source, count = delete_pattern.subn(delete_replacement, source, count=1)
+          if count != 1:
               raise SystemExit("PFS fragmented delete retirement anchor missing")
-          source = source.replace(old_delete, new_delete, 1)
 
           put_anchor = "let old = self.inode_mut(ino)?.clone();"
           put_branch = """let old = self.inode_mut(ino)?.clone();

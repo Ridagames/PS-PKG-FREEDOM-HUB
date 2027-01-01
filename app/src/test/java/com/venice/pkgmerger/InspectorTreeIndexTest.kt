@@ -150,6 +150,41 @@ class InspectorTreeIndexTest {
     }
 
     @Test
+    fun portsPs5FfpkgAndExfatVirtualGameRootAndKeepsSourcePaths() {
+        val source = info(
+            listOf(
+                DumpForgeFile("games/title/sce_sys/param.json", 40),
+                DumpForgeFile("games/title/eboot.bin", 100),
+                DumpForgeFile("other/readme.txt", 10)
+            ),
+            emptyDirs = listOf("games/title/data/empty"),
+            titleId = "PPSA12345"
+        )
+        val (entries, _) = InspectorTreeIndex.build(source, "ffpkg")
+        val files = entries.filter { !it.directory }
+        assertEquals(2, files.size)
+        assertTrue(files.any { it.path == "sce_sys/param.json" && it.rawPath == "games/title/sce_sys/param.json" })
+        assertTrue(files.any { it.path == "eboot.bin" && it.rawPath == "games/title/eboot.bin" })
+        assertTrue(entries.any { it.directory && it.path == "data/empty" })
+    }
+
+    @Test
+    fun rejectsMissingOrMultiplePs5GameRootsForFfpkgAndExfat() {
+        val missing = runCatching {
+            InspectorTreeIndex.build(info(listOf(DumpForgeFile("eboot.bin", 10)), titleId = "PPSA12345"), "exfat")
+        }.exceptionOrNull()
+        assertTrue(missing is IOException)
+
+        val multiple = runCatching {
+            InspectorTreeIndex.build(info(listOf(
+                DumpForgeFile("one/sce_sys/param.json", 10),
+                DumpForgeFile("two/sce_sys/param.json", 10)
+            ), titleId = "PPSA12345"), "ffpkg")
+        }.exceptionOrNull()
+        assertTrue(multiple is IOException)
+    }
+
+    @Test
     fun acceptsCaseDistinctPathsForCaseSensitivePackageReaders() {
         val (entries, _) = InspectorTreeIndex.build(info(listOf(
             DumpForgeFile("Folder/A.bin", 1),

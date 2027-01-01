@@ -1560,7 +1560,7 @@ jobs:
                   }
                   for &block in direct.iter().take(needed as usize) {
                       if block == 0 || block == u64::from(u32::MAX) || block >= ndblock {
-                          return Err(damaged(format!("inode {ino}: invalid direct block")));
+                          return Err(other_tool(format!("inode {ino}: unsupported direct block layout")));
                       }
                       if !seen.insert(block) {
                           return Err(other_tool(format!("inode {ino}: non-contiguous direct block layout")));

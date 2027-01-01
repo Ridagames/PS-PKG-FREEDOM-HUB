@@ -1434,6 +1434,8 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                     },
                     safOutput
                 )
+                // Close SAF output handles before inspecting the completed dump or creating its GP4.
+                safOutput.closeSources()
                 if (cancelRequested || result.contains("cancelled", ignoreCase = true)) throw InterruptedException(tr("cancelled"))
                 if (!result.startsWith("OK:")) {
                     val detail = result.removePrefix("ERROR:").trim().ifBlank { result.ifBlank { tr("err_invalid_output") } }

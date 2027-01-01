@@ -2055,7 +2055,8 @@ open class PkgInspectorHost : ConverterActivity() {
                     tree.removeAllViews()
                     if(otherFormatInfo!=null) {
                         treeStatus.text="IMAGE RECONNUE • EN-TÊTE VALIDÉ • ARBORESCENCE NON INDEXÉE"
-                        metadata.text=styledInfo("FORMAT : "+sourceExt.uppercase(Locale.ROOT)+"\nEN-TÊTE NATIF VALIDÉ\n"+otherFormatInfo.toString(2)+"\n\nL'éditeur direct reste disponible. Cette vue ne prétend pas afficher tous les fichiers internes.")
+                        val readerFailure=inspectionError?.takeIf { it.isNotBlank() }?.let { "\n\nÉCHEC DU LECTEUR COMPLET : "+it }.orEmpty()
+                        metadata.text=styledInfo("FORMAT : "+sourceExt.uppercase(Locale.ROOT)+"\nEN-TÊTE NATIF VALIDÉ\n"+otherFormatInfo.toString(2)+"\n\nL'éditeur direct reste disponible. Cette vue ne prétend pas afficher tous les fichiers internes."+readerFailure)
                     } else {
                         treeStatus.text="INSPECTION IMPOSSIBLE"
                         val baseError=if(sourceExt=="exfat") "Volume exFAT invalide, illisible ou non pris en charge." else "Package chiffré, illisible ou non pris en charge."

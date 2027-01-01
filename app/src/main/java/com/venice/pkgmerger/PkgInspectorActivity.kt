@@ -4888,7 +4888,7 @@ open class PkgInspectorHost : ConverterActivity() {
 
         // Do not assume that every title uses only icon0.png: some dumps/packages
         // carry JPG, WebP or BMP artwork, and some put the image below a nested sce_sys.
-        val imageExtensions=setOf("png","jpg","jpeg","webp","bmp","gif")
+        val imageExtensions=setOf("png","jpg","jpeg","webp","bmp","gif","dds")
         val artworkNames=setOf("icon0","pic0","pic1","pic2","cover","coverart","boxart","icon")
         val artworks=inspection?.files.orEmpty()
             .filter { file ->
@@ -4928,7 +4928,7 @@ open class PkgInspectorHost : ConverterActivity() {
                         else DumpForgeInspector.readRange(this,uri,ext,artwork.path,0L,expected)
                     data?.takeIf { it.size==expected }
                 }.getOrNull() ?: continue
-                decoded=runCatching { BitmapFactory.decodeByteArray(bytes,0,bytes.size) }.getOrNull()
+                decoded=runCatching { if(artwork.path.substringAfterLast('.', "").equals("dds",true)) DdsArtworkDecoder.decode(bytes)?.toBitmap() else BitmapFactory.decodeByteArray(bytes,0,bytes.size) }.getOrNull()
                 if(decoded!=null) break
             }
             runOnUiThread {

@@ -608,7 +608,7 @@ open class PkgInspectorHost : ConverterActivity() {
             "Aucun résultat." to listOf("No results.","Sin resultados.","Sem resultados.","Keine Ergebnisse."),
             "Aucun élément à afficher" to listOf("Nothing to display","Nada que mostrar","Nada para mostrar","Nichts anzuzeigen"),
             "Informations du package copiées." to listOf("Package information copied.","Información del paquete copiada.","Informações do pacote copiadas.","Paketinformationen kopiert."),
-            "Format non pris en charge. Formats acceptés : PKG, FPKG, EXFAT, FFPKG et FFPFS." to listOf("Unsupported format. Supported: PKG, EXFAT, FFPKG and FFPFS.","Formato no compatible. Admitidos: PKG, EXFAT, FFPKG y FFPFS.","Formato não suportado. Aceites: PKG, EXFAT, FFPKG e FFPFS.","Nicht unterstütztes Format. Unterstützt: PKG, EXFAT, FFPKG und FFPFS."),
+            "Format non pris en charge. Formats acceptés : PKG, FPKG, EXFAT, FFPKG, FFPFS et FFPFSC." to listOf("Unsupported format. Supported: PKG, EXFAT, FFPKG and FFPFS.","Formato no compatible. Admitidos: PKG, EXFAT, FFPKG y FFPFS.","Formato não suportado. Aceites: PKG, EXFAT, FFPKG e FFPFS.","Nicht unterstütztes Format. Unterstützt: PKG, EXFAT, FFPKG und FFPFS."),
             "Sélectionne d'abord un package." to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus."),
             "Informations du fichier" to listOf("File information","Información del archivo","Informações do ficheiro","Dateiinformationen"),
             "Aperçu du fichier" to listOf("File preview","Vista previa del archivo","Pré-visualização do ficheiro","Dateivorschau"),
@@ -1971,7 +1971,7 @@ open class PkgInspectorHost : ConverterActivity() {
         try { contentResolver.takePersistableUriPermission(uri,persistableFlags) } catch (_:Exception) {}
         val name=try { contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) ?: "package.pkg" else "package.pkg" } ?: "package.pkg" } catch (_:Exception) { "package.pkg" }
         val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
-        if(ext !in setOf("pkg","fpkg","exfat","ffpkg","ffpfs")) {
+        if(ext !in setOf("pkg","fpkg","exfat","ffpkg","ffpfs","ffpfsc")) {
             analysisPulseAnimator?.cancel(); analysisStatus.visibility=View.GONE; analysisProgress.visibility=View.GONE
             inspectionGeneration++
             selectedUri=null
@@ -1986,8 +1986,8 @@ open class PkgInspectorHost : ConverterActivity() {
             coverFrame.visibility=View.GONE
             coverImage.setImageDrawable(null)
             tree.removeAllViews()
-            metadata.text=styledInfo("FORMAT NON PRIS EN CHARGE\nFormats acceptés : PKG, FPKG, EXFAT, FFPKG et FFPFS.")
-            Toast.makeText(this,localizedInspectorText("Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG et FFPFS."),Toast.LENGTH_LONG).show()
+            metadata.text=styledInfo("FORMAT NON PRIS EN CHARGE\nFormats acceptés : PKG, FPKG, EXFAT, FFPKG, FFPFS et FFPFSC.")
+            Toast.makeText(this,localizedInspectorText("Format non pris en charge. Formats acceptés : PKG, EXFAT, FFPKG, FFPFS et FFPFSC."),Toast.LENGTH_LONG).show()
             return
         }
         coverGlowAnimator?.cancel()

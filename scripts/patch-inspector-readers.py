@@ -118,16 +118,6 @@ new_entries = """            if d.name == "." || d.name == ".." {
                         return Err(self.bad(&format!("{path}: file entry points to a non-regular-file inode")));
                     }
                     children += 1;
-                    // Checked now, so a truncated image is refused before a build starts and
-                    // not part-way through one.
-                    let base = u64::from(child.first_block) * self.block_size;
-                    if child.stored() > 0
-                        && base
-                            .checked_add(child.stored())
-                            .is_none_or(|end| end > self.image_len)
-                    {
-                        return Err(self.bad(&format!("{path}: the PFS image is shorter than what it holds")));
-                    }
                     out.push((
                         SourceFile {
                             path,
@@ -1628,32 +1618,12 @@ pfs = replace_once(
 )
 pfs = replace_once(
     pfs,
-    """                let base = u64::from(child.first_block) * self.block_size;
-                if child.stored() > 0
-                    && base
-                        .checked_add(child.stored())
-                        .is_none_or(|end| end > self.image_len)
-                {
-                    return Err(self.bad(&format!("{path}: the PFS image is shorter than what it holds")));
-                }
-                out.push((
-                    SourceFile {
-                        path,
-                        size: child.logical(),
-                    },
-                    Entry {
+    """                    Entry {
                         base: u64::from(child.first_block) * self.block_size,
                         stored: child.stored(),""",
-    """                let stored = child.stored();
-                let file_blocks = self.inode_blocks(child, stored)?;
-                out.push((
-                    SourceFile {
-                        path,
-                        size: child.logical(),
-                    },
-                    Entry {
-                        blocks: file_blocks,
-                        stored,""",
+    """                    Entry {
+                        blocks: self.inode_blocks(child, child.stored())?,
+                        stored: child.stored(),""",
     "PFS file block-map connection",
 )
 

@@ -1621,9 +1621,15 @@ pfs = replace_once(
     """                    Entry {
                         base: u64::from(child.first_block) * self.block_size,
                         stored: child.stored(),""",
-    """                    Entry {
-                        blocks: self.inode_blocks(child, child.stored())?,
-                        stored: child.stored(),""",
+    """                let stored = child.stored();
+                out.push((
+                    SourceFile {
+                        path,
+                        size: child.logical(),
+                    },
+                    Entry {
+                        blocks: self.inode_blocks(child, stored)?,
+                        stored,""",
     "PFS file block-map connection",
 )
 

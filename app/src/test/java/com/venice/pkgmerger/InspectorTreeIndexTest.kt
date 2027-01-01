@@ -68,7 +68,7 @@ class InspectorTreeIndexTest {
 
     @Test
     fun rejectsTraversalAndAbsolutePaths() {
-        listOf("../escape.bin", "folder/../../escape.bin", "/absolute.bin", "folder/./file.bin", "folder\\\\file.bin").forEach { path ->
+        listOf("../escape.bin", "folder/../../escape.bin", "/absolute.bin", "folder/./file.bin", "folder\\\\file.bin", "folder//file.bin", "folder/file.bin/").forEach { path ->
             val error = runCatching {
                 InspectorTreeIndex.build(info(listOf(DumpForgeFile(path, 1))))
             }.exceptionOrNull()

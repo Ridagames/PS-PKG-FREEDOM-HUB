@@ -1554,13 +1554,16 @@ jobs:
           if source.count(old_runs) != 1:
               raise SystemExit("PFS check_runs anchor missing")
           source = source.replace(old_runs, new_runs, 1)
-          old_occupied = """for inode in self.inodes.iter().flatten() {
-                  if inode.blocks == 0 { continue; }
-                  let end = inode.block.checked_add(inode.blocks).ok_or_else(lost)?;
-                  if end > self.ndblock { return Err(damaged("inode extent exceeds PFS image")); }
-                  occupied.push((inode.block, end));
-              }"""
-          new_occupied = """for inode in self.inodes.iter().flatten() {
+          occupied_pattern = re.compile(
+              r"for inode in self\\.inodes\\.iter\\(\\)\\.flatten\\(\\) \\{\\n"
+              r"\\s*if inode\\.blocks == 0 \\{ continue; \\}\\n"
+              r"\\s*let end = inode\\.block\\.checked_add\\(inode\\.blocks\\)\\.ok_or_else\\(lost\\)\\?;\\n"
+              r"\\s*if end > self\\.ndblock \\{ return Err\\(damaged\\(\\"inode extent exceeds PFS image\\"\\)\\); \\}\\n"
+              r"\\s*occupied\\.push\\(\\(inode\\.block, end\\)\\);\\n"
+              r"\\s*\\}",
+              re.S,
+          )
+          occupied_replacement = """for inode in self.inodes.iter().flatten() {
                   if inode.blocks == 0 { continue; }
                   if inode.fragmented {
                       for &block in inode.direct_blocks.iter().take(inode.blocks as usize) {
@@ -1574,9 +1577,9 @@ jobs:
                       occupied.push((inode.block, end));
                   }
               }"""
-          if source.count(old_occupied) != 1:
+          source, count = occupied_pattern.subn(occupied_replacement, source, count=1)
+          if count != 1:
               raise SystemExit("PFS free-run allocator anchor missing")
-          source = source.replace(old_occupied, new_occupied, 1)
           old_new = """self.inodes[ino as usize] = Some(Inode {
                   mode, nlink, flags, size, block, blocks,
               });"""

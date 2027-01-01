@@ -3190,7 +3190,13 @@ open class PkgInspectorHost : ConverterActivity() {
                     treeStatus.text="MODIFICATIONS PS3 EN ATTENTE • ${org.json.JSONArray(combined).length()} opération(s)"
                     rebuildActionStrip()
                 }
-                2 -> beginPs3PkgRebuild(combined,source,payloads)
+                2 -> {
+                    queuedPs3PkgEditsJson=combined
+                    queuedPs3PkgAddUris=payloads
+                    queuedPs3PkgSource=source
+                    rebuildActionStrip()
+                    beginPs3PkgRebuild(combined,source,payloads)
+                }
             }
         }
     }
@@ -3222,7 +3228,13 @@ open class PkgInspectorHost : ConverterActivity() {
                     treeStatus.text="MODIFICATIONS FAKE PKG EN ATTENTE • ${org.json.JSONArray(combined).length()} opération(s)"
                     rebuildActionStrip()
                 }
-                2 -> beginFakePkgRebuild(combined,source,payloads)
+                2 -> {
+                    queuedFakePkgEditsJson=combined
+                    queuedFakePkgAddUris=payloads
+                    queuedFakePkgSource=source
+                    rebuildActionStrip()
+                    beginFakePkgRebuild(combined,source,payloads)
+                }
             }
         }
     }

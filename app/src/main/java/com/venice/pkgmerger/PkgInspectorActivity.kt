@@ -3131,12 +3131,20 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun mergeEditJson(existing:String?,incoming:String):String {
         val merged=org.json.JSONArray()
+        val seen=HashSet<String>()
+        fun appendUnique(edit:org.json.JSONObject) {
+            val operation=edit.optString("op")
+            val path=edit.optString("to").ifBlank { edit.optString("path") }
+            val from=edit.optString("from")
+            val key="$operation|$from|$path"
+            if(seen.add(key)) merged.put(edit)
+        }
         if(!existing.isNullOrBlank()) {
             val old=org.json.JSONArray(existing)
-            for(i in 0 until old.length()) merged.put(old.getJSONObject(i))
+            for(i in 0 until old.length()) old.optJSONObject(i)?.let(::appendUnique)
         }
         val next=org.json.JSONArray(incoming)
-        for(i in 0 until next.length()) merged.put(next.getJSONObject(i))
+        for(i in 0 until next.length()) next.optJSONObject(i)?.let(::appendUnique)
         return merged.toString()
     }
 

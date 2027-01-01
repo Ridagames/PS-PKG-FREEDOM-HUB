@@ -33,19 +33,14 @@ pfs = replace_once(
             .map_err(|why| self.bad(&format!("directory {prefix}: {why}")))?;""",
     "PFS directory parser call",
 )
-pfs = replace_once(
-    pfs,
-    """        if inode.mode & INODE_DIR == 0 || !budget.inodes.insert(dir) {
-            return Ok(());
-        }""",
-    """        if inode.mode & INODE_DIR == 0 {
-            return Err(self.bad(&format!("directory {prefix}: inode {dir} is not a directory")));
+cycle_guard = """        if inode.mode & INODE_DIR == 0 {
+            return Err(self.bad("a directory entry points to a non-directory inode"));
         }
         if !budget.inodes.insert(dir) {
-            return Err(self.bad(&format!("directory {prefix}: directory inode {dir} is linked more than once")));
-        }""",
-    "PFS cycle guard",
-)
+            return Err(self.bad("a directory inode is linked more than once (cycle or hard link)"));
+        }"""
+if pfs.count(cycle_guard) != 1:
+    raise SystemExit("PFS cycle guard from the preceding workflow step is missing or ambiguous")
 old_entries = """            if d.name == "." || d.name == ".." || d.name.is_empty() || d.name.contains('/') {
                 continue;
             }

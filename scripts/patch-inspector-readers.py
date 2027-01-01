@@ -638,7 +638,13 @@ helper = """fn parse_dirents(block: &[u8], directory: &str) -> Result<Vec<(usize
         let kind = crate::i32le(block, offset + 4);
         let name_len = le32(block, offset + 8) as usize;
         let entry_size = le32(block, offset + 12) as usize;
-        if entry_size < 16 || entry_size > left || name_len > entry_size - 16 {
+        if entry_size < 17
+            || entry_size % 8 != 0
+            || entry_size > in_block
+            || entry_size > left
+            || name_len == 0
+            || name_len > entry_size - 16
+        {
             return Err(fail("invalid or truncated directory-entry length"));
         }
         let raw_name = &block[offset + 16..offset + 16 + name_len];
@@ -887,6 +893,13 @@ mod inspector_dirent_tests {
     }
 
     #[test]
+    fn refuses_unaligned_pkg_directory_record_sizes() {
+        let mut bytes = record(DIRENT_FILE, b"file.bin");
+        bytes[12..16].copy_from_slice(&25u32.to_le_bytes());
+        assert!(parse_dirents(&bytes, "root").is_err());
+    }
+
+    #[test]
     fn reads_pkg_directory_entries_after_64k_padding() {
         let mut bytes = record(DIRENT_FILE, b"first.bin");
         bytes.resize(0x10000, 0);
@@ -1045,7 +1058,13 @@ fn find_pfs_image_inode(dir: &[u8]) -> Result<u32> {
         let kind = crate::i32le(dir, pos + 4);
         let name_len = le32(dir, pos + 8) as usize;
         let entry_size = le32(dir, pos + 12) as usize;
-        if entry_size < 16 || entry_size > left || entry_size > in_block || name_len == 0 || name_len > entry_size - 16 {
+        if entry_size < 17
+            || entry_size % 8 != 0
+            || entry_size > left
+            || entry_size > in_block
+            || name_len == 0
+            || name_len > entry_size - 16
+        {
             return format_err("the PS4 package's root directory has an invalid or truncated entry");
         }
         let name = &dir[pos + 16..pos + 16 + name_len];
@@ -1226,6 +1245,13 @@ mod inspector_root_dir_tests {
     #[test]
     fn rejects_an_unknown_root_directory_entry_type() {
         let bytes = record(7, 99, b"unknown");
+        assert!(find_pfs_image_inode(&bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_an_unaligned_root_directory_record_size() {
+        let mut bytes = record(7, DIRENT_FILE, b"pfs_image.dat");
+        bytes[12..16].copy_from_slice(&31u32.to_le_bytes());
         assert!(find_pfs_image_inode(&bytes).is_err());
     }
 }

@@ -187,6 +187,10 @@ internal object DumpForgeInspector {
         if (!result.startsWith("OK:")) return null
         return try {
             val json = JSONObject(result.removePrefix("OK:"))
+            // An inspection response without an explicit file index is not a valid tree.
+            // Keep a genuinely empty tree valid, but never turn a missing index into success.
+            val fileIndex = json.optJSONArray("files")
+                ?: throw IOException("Index PS3 absent : le lecteur n'a fourni aucune liste de fichiers.")
             fun str(key: String) = json.optString(key).takeUnless { it == "null" }.orEmpty()
             val details = json.optJSONArray("details")?.let { a ->
                 (0 until a.length()).mapNotNull { i -> a.optString(i).takeIf { it.isNotBlank() } }
@@ -194,7 +198,7 @@ internal object DumpForgeInspector {
             val findings = json.optJSONArray("findings")?.let { a ->
                 (0 until a.length()).mapNotNull { i -> a.optString(i).takeIf { it.isNotBlank() } }
             }.orEmpty()
-            val files = json.optJSONArray("files")?.let { array ->
+            val files = fileIndex.let { array ->
                 (0 until array.length()).map { i ->
                     val item=array.optJSONObject(i)
                     if(item==null) DumpForgeFile("[ENTRÉE PS3 INVALIDE #${i+1}]",-1L,0L,false)
@@ -236,6 +240,9 @@ internal object DumpForgeInspector {
         if (!result.startsWith("OK:")) return null
         return try {
             val json = JSONObject(result.removePrefix("OK:"))
+            // A missing file index is an inspection failure, not an empty package.
+            val fileIndex = json.optJSONArray("files")
+                ?: throw IOException("Index du package absent : le lecteur n'a fourni aucune liste de fichiers.")
             fun str(key: String) = json.optString(key).takeUnless { it == "null" }.orEmpty()
             fun strings(key: String): List<String> {
                 val array = json.optJSONArray(key) ?: return emptyList()
@@ -243,7 +250,7 @@ internal object DumpForgeInspector {
             }
             val param = json.optJSONObject("param_json")
             val title = str("title_name").ifBlank { param?.optString("localizedParameters").orEmpty() }
-            val files = json.optJSONArray("files")?.let { array ->
+            val files = fileIndex.let { array ->
                 (0 until array.length()).map { i ->
                     val item=array.optJSONObject(i)
                     if(item==null) DumpForgeFile("[ENTRÉE INVALIDE #${i+1}]",-1L,0L,false)

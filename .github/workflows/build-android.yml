@@ -1053,8 +1053,8 @@ jobs:
                   items.push(Ps3Item { path, size: file_size, offset, kind, is_directory, readable });
               }
               items.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()).then_with(|| a.path.cmp(&b.path)));
-              if items.windows(2).any(|pair| pair[0].path.eq_ignore_ascii_case(&pair[1].path)) {
-                  return Err("Duplicate or case-colliding PS3 internal path in package index".into());
+              if items.windows(2).any(|pair| pair[0].path == pair[1].path) {
+                  return Err("Duplicate PS3 internal path in package index".into());
               }
               Ok(items)
           }

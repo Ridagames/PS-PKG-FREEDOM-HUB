@@ -107,17 +107,22 @@ internal object DumpForgeInspector {
             } else {
                 val raw = try { NativeEngine.inspectRemote(remotePath, adapter) }
                     catch (error: Throwable) { "ERROR: " + (error.message ?: error.javaClass.simpleName) }
-                val standard = parse(raw)
+                val standardAttempt = runCatching { parse(raw) }
+                val standard = standardAttempt.getOrNull()
                 if (standard != null) standard
                 else if (safeExtension == "pkg") {
                     val ps3Raw = try { NativeEngine.inspectPs3Remote(remotePath, adapter) }
                         catch (error: Throwable) { "ERROR: " + (error.message ?: error.javaClass.simpleName) }
-                    parsePs3(ps3Raw) ?: throw IOException(
-                        "Dump Forge : " + raw.removePrefix("ERROR: ") +
-                            "\nAnalyse PS3 : " + ps3Raw.removePrefix("ERROR: ")
+                    val ps3Attempt = runCatching { parsePs3(ps3Raw) }
+                    ps3Attempt.getOrNull() ?: throw IOException(
+                        "Dump Forge : " + (standardAttempt.exceptionOrNull()?.message ?: raw.removePrefix("ERROR: ")) +
+                            "\nAnalyse PS3 : " + (ps3Attempt.exceptionOrNull()?.message ?: ps3Raw.removePrefix("ERROR: "))
                     )
                 } else {
-                    throw IOException(raw.removePrefix("ERROR: ").ifBlank { "Format non reconnu par Dump Forge." })
+                    throw IOException(
+                        standardAttempt.exceptionOrNull()?.message
+                            ?: raw.removePrefix("ERROR: ").ifBlank { "Format non reconnu par Dump Forge." }
+                    )
                 }
             }
         } finally { adapter.close() }

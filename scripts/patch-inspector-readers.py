@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 
 def replace_once(source: str, old: str, new: str, label: str) -> str:

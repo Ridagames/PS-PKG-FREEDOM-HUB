@@ -1335,6 +1335,10 @@ convert = replace_once(
     "Ok(image)",
     "Convert local filter boundary",
 )
+if "pub(crate) fn open_source_unfiltered(" not in convert:
+    raise SystemExit("Converter audit: unfiltered source implementation is missing")
+if "Ok(Box::new(JunkFiltered::new(image)))" in convert:
+    raise SystemExit("Converter audit: local junk filtering was not preserved at the conversion boundary")
 convert_path.write_text(convert)
 
 # Inspector paths use the unfiltered reader. Conversion still calls open_source().

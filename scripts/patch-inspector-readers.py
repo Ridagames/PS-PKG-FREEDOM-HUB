@@ -2032,13 +2032,14 @@ test = """    #[test]
         double_leaf[0..4].copy_from_slice(&1043u32.to_le_bytes());
         data_blocks.push((1042, double_leaf));
         data_blocks.push((1043, vec![0xA7]));
+        let root_size = root.len() as u64;
         let mut blocks = vec![(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root)];
         blocks.extend(data_blocks);
         let file_size = ((12 + BS / 4) * BS + 1) as u64;
         let img = image(
             &[
                 (0, 0, 0),
-                (INODE_DIR, root.len() as u64, 3),
+                (INODE_DIR, root_size, 3),
                 (INODE_FILE, file_size, 4),
             ],
             &blocks,
@@ -2058,7 +2059,7 @@ test = """    #[test]
         assert_eq!(bytes.len(), file_size as usize);
         assert_eq!(bytes[0], 4);
         assert_eq!(bytes[12 * BS], 17);
-        assert_eq!(bytes[(12 + BS / 4 - 1) * BS], 1040u8);
+        assert_eq!(bytes[(12 + BS / 4 - 1) * BS], 16);
         assert_eq!(bytes[(12 + BS / 4) * BS], 0xA7);
     }
 

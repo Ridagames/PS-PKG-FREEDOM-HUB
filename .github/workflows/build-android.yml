@@ -1902,6 +1902,7 @@ jobs:
       - name: "Rendre les lecteurs de l'Inspector exhaustifs et stricts"
         working-directory: native/ps5-dump-forge
         run: |
+          python3 -m py_compile "$GITHUB_WORKSPACE/scripts/patch-inspector-readers.py"
           python3 "$GITHUB_WORKSPACE/scripts/patch-inspector-readers.py"
 
       - name: Tests unitaires du moteur et des bibliothèques modifiées

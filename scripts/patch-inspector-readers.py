@@ -1418,6 +1418,12 @@ for old, new, label, expected in [
         "Inspector PFS wrapper",
         1,
     ),
+    (
+        "Box::new(JunkFiltered::new(tree))",
+        "Box::new(tree)",
+        "Inspector FFPSC wrapper",
+        1,
+    ),
 ]:
     if inspect.count(old) != expected:
         raise SystemExit(f"{label}: expected {expected} anchors, found {inspect.count(old)}")
@@ -1426,6 +1432,8 @@ if inspect.count("open_source_unfiltered(path, kind, &AtomicBool::new(false))?")
     raise SystemExit("Inspector reader audit: not all package opens use the unfiltered source")
 if "open_source(path, kind, &AtomicBool::new(false))?" in inspect:
     raise SystemExit("Inspector reader audit: a filtered package open remains")
+if "Box::new(JunkFiltered::new(tree))" in inspect:
+    raise SystemExit("Inspector reader audit: the FFPSC source is still junk-filtered")
 inspect_path.write_text(inspect)
 
 print("Reader audit patch applied: PFS records are strict, active names are retained, and Inspector reads unfiltered trees while conversion filtering remains unchanged.")

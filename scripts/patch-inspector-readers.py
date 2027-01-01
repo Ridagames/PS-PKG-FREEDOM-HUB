@@ -1981,14 +1981,15 @@ test = """    #[test]
         indirect[0..4].copy_from_slice(&17u32.to_le_bytes());
         data_blocks.push((16, indirect));
         data_blocks.push((17, vec![0xA7]));
+        let mut blocks = vec![(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root)];
+        blocks.extend(data_blocks);
         let img = image(
             &[
                 (0, 0, 0),
-                (INODE_DIR, root.len() as u64, 3),
+                (INODE_DIR, 24, 3),
                 (INODE_FILE, (12 * BS + 1) as u64, 4),
             ],
-            &[(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root)]
-                .into_iter().chain(data_blocks).collect::<Vec<_>>(),
+            &blocks,
             18,
         );
         let mut img = img;
@@ -2005,6 +2006,33 @@ test = """    #[test]
         assert_eq!(bytes[0], 4);
         assert_eq!(bytes[11 * BS], 15);
         assert_eq!(bytes[12 * BS], 0xA7);
+    }
+
+    #[test]
+    fn a_file_with_the_minus_one_marker_reads_its_contiguous_run() {
+        let root = dir_block(&[(2, DIRENT_FILE, "run.bin")]);
+        let img = image(
+            &[
+                (0, 0, 0),
+                (INODE_DIR, root.len() as u64, 3),
+                (INODE_FILE, (BS + 1) as u64, 4),
+            ],
+            &[
+                (2, dir_block(&[(1, DIRENT_DIR, "uroot")])),
+                (3, root),
+                (4, vec![0x31; BS]),
+                (5, vec![0x42]),
+            ],
+            6,
+        );
+        let mut img = img;
+        let inode_at = BS + 2 * INODE_LEN;
+        img[inode_at + 0x68..inode_at + 0x6C].copy_from_slice(&u32::MAX.to_le_bytes());
+        let mut src = open_image(img).unwrap();
+        let bytes = src.read("run.bin").unwrap();
+        assert_eq!(bytes.len(), BS + 1);
+        assert!(bytes[..BS].iter().all(|byte| *byte == 0x31));
+        assert_eq!(bytes[BS], 0x42);
     }
 
     #[test]

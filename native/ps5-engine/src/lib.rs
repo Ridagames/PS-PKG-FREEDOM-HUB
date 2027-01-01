@@ -89,29 +89,57 @@ impl Remote for AndroidSafRemote {
     fn stat(&self, path: &FlinkPath) -> io::Result<RemoteStat> {
         let json = self.call_string("stat", &path.path)?;
         let value: serde_json::Value = serde_json::from_str(&json).map_err(io::Error::other)?;
-        if value["exists"].as_bool() == Some(false) {
-            return Err(io::ErrorKind::NotFound.into());
+        match value["exists"].as_bool() {
+            Some(false) => return Err(io::ErrorKind::NotFound.into()),
+            Some(true) => {}
+            None => return Err(io::Error::other("SAF stat omitted its exists flag")),
         }
+        let dir = value["dir"].as_bool()
+            .ok_or_else(|| io::Error::other("SAF stat omitted or corrupted its directory flag"))?;
+        let size = value["size"].as_u64()
+            .ok_or_else(|| io::Error::other("SAF stat omitted or corrupted its file size"))?;
+        let link = value["link"].as_bool()
+            .ok_or_else(|| io::Error::other("SAF stat omitted or corrupted its link flag"))?;
         Ok(RemoteStat {
-            dir: value["dir"].as_bool().unwrap_or(false),
-            size: value["size"].as_u64().unwrap_or(0),
+            dir,
+            size,
             mtime: remote_mtime(&value["mtime"]),
-            link: value["link"].as_bool().unwrap_or(false),
+            link,
         })
     }
 
     fn list(&self, path: &FlinkPath) -> io::Result<Vec<RemoteEntry>> {
         let json = self.call_string("list", &path.path)?;
         let values: Vec<serde_json::Value> = serde_json::from_str(&json).map_err(io::Error::other)?;
-        Ok(values.into_iter().map(|v| RemoteEntry {
-            name: v["name"].as_str().unwrap_or_default().to_string(),
-            dir: v["dir"].as_bool().unwrap_or(false),
-            size: v["size"].as_u64().unwrap_or(0),
-            mtime: remote_mtime(&v["mtime"]),
-            link: v["link"].as_bool().unwrap_or(false),
-            special: v["special"].as_bool().unwrap_or(false),
-            bad_name: v["bad_name"].as_bool().unwrap_or(false),
-        }).collect())
+        let mut names = std::collections::HashSet::with_capacity(values.len());
+        let mut entries = Vec::with_capacity(values.len());
+        for (index, value) in values.into_iter().enumerate() {
+            let name = value["name"].as_str()
+                .filter(|name| !name.is_empty() && *name != "." && *name != ".." &&
+                    !name.contains('/') && !name.contains('\\\\') && !name.contains('\\0'))
+                .ok_or_else(|| io::Error::other(format!("SAF directory entry #{} has an invalid or missing name", index + 1)))?;
+            if !names.insert(name.to_owned()) {
+                return Err(io::Error::other(format!("SAF directory contains duplicate entry name: {name}")));
+            }
+            let dir = value["dir"].as_bool()
+                .ok_or_else(|| io::Error::other(format!("SAF directory entry {name} has no valid type flag")))?;
+            let size = value["size"].as_u64()
+                .ok_or_else(|| io::Error::other(format!("SAF directory entry {name} has no valid size")))?;
+            let link = value["link"].as_bool()
+                .ok_or_else(|| io::Error::other(format!("SAF directory entry {name} has no valid link flag")))?;
+            let special = value["special"].as_bool()
+                .ok_or_else(|| io::Error::other(format!("SAF directory entry {name} has no valid special-file flag")))?;
+            let bad_name = value["bad_name"].as_bool()
+                .ok_or_else(|| io::Error::other(format!("SAF directory entry {name} has no valid name-validation flag")))?;
+            if bad_name {
+                return Err(io::Error::other(format!("SAF directory entry {name} is marked as an invalid name")));
+            }
+            entries.push(RemoteEntry {
+                name: name.to_owned(), dir, size, mtime: remote_mtime(&value["mtime"]),
+                link, special, bad_name,
+            });
+        }
+        Ok(entries)
     }
 
     fn read_at(&self, path: &FlinkPath, offset: u64, len: usize) -> io::Result<Vec<u8>> {

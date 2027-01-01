@@ -1471,6 +1471,11 @@ jobs:
           path = Path("crates/ps5-dump-forge-pfs/src/edit.rs")
           source = path.read_text()
 
+          old_derive = "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\\npub struct Inode"
+          new_derive = "#[derive(Debug, Clone, PartialEq, Eq)]\\npub struct Inode"
+          if source.count(old_derive) != 1:
+              raise SystemExit("PFS Inode derive anchor missing")
+          source = source.replace(old_derive, new_derive, 1)
           old_struct = """pub struct Inode {
               pub mode: u16,
               pub nlink: u16,

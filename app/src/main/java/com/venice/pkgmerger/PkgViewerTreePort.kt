@@ -12,7 +12,11 @@ import java.util.LinkedHashSet
 internal object PkgViewerTreePort {
     private data class Candidate(val file: DumpForgeFile, val priority: Int)
 
-    fun adapt(data: DumpForgeInfo): DumpForgeInfo {
+    fun adapt(data: DumpForgeInfo, extension: String? = null): DumpForgeInfo {
+        val format = extension?.lowercase()
+        if (data.platform.equals("PS5", ignoreCase = true) && format in setOf("ffpkg", "exfat")) {
+            return adaptPs5GameRoot(data)
+        }
         if (!data.platform.equals("PS4", ignoreCase = true)) return data
         if (data.files.none { isLayerPath(it.path) } && data.emptyDirs.none { isLayerPath(it) }) return data
 
@@ -67,6 +71,38 @@ internal object PkgViewerTreePort {
             emptyDirs = emptyDirs.toList(),
             findings = findings.distinct()
         )
+    }
+
+    private fun adaptPs5GameRoot(data: DumpForgeInfo): DumpForgeInfo {
+        val suffix = "sce_sys/param.json"
+        val matches = data.files.filter { file ->
+            file.path.equals(suffix, true) || file.path.endsWith("/" + suffix, true)
+        }
+        if (matches.isEmpty()) throw IOException("PkgViewer PS5 : aucun sce_sys/param.json trouvé dans l'image.")
+        if (matches.size != 1) throw IOException("PkgViewer PS5 : plusieurs racines de jeu contiennent sce_sys/param.json.")
+        val paramPath = matches.single().path
+        val virtualRoot = if (paramPath.equals(suffix, true)) "" else paramPath.dropLast(suffix.length + 1)
+        if (virtualRoot.isEmpty()) return data
+
+        val prefix = virtualRoot + "/"
+        val files = data.files.filter { it.path.startsWith(prefix, true) }.map { file ->
+            val logical = file.path.substring(prefix.length)
+            if (safeDumpInternalPath(logical) != logical) {
+                throw IOException("PkgViewer PS5 : chemin invalide sous la racine du jeu : " + file.path)
+            }
+            file.copy(path = logical, sourcePath = file.sourcePath ?: file.path)
+        }
+        val emptyDirs = data.emptyDirs.mapNotNull { dir ->
+            when {
+                dir.equals(virtualRoot, true) -> null
+                dir.startsWith(prefix, true) -> dir.substring(prefix.length)
+                else -> null
+            }
+        }
+        if (files.none { it.path.equals(suffix, true) }) {
+            throw IOException("PkgViewer PS5 : sce_sys/param.json a disparu après résolution de la racine.")
+        }
+        return data.copy(files = files, emptyDirs = emptyDirs)
     }
 
     private fun isLayerPath(path: String): Boolean =

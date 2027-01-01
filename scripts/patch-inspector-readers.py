@@ -303,6 +303,343 @@ tests = """    #[test]
 pfs = replace_once(pfs, test_anchor, tests, "PFS no-silent-skip tests")
 pfs_path.write_text(pfs)
 
+
+# PS5 PKG: keep all paths and make directory parsing fail on malformed/truncated records.
+pkg_path = Path("vendor/ps5upload-fpkg/src/pkg_source.rs")
+pkg = pkg_path.read_text()
+pkg = replace_once(
+    pkg,
+    "use crate::source::{is_junk, SourceFile, SourceTree};",
+    "use crate::source::{SourceFile, SourceTree};",
+    "PKG source import",
+)
+pkg = replace_once(
+    pkg,
+    """        for (f, loc) in paired {
+            // Map every afid before filtering: ignored files still occupy space in a flat
+            // package. The visible tree follows the folder and image readers' junk rules.
+            if f.path.split('/').any(is_junk) {
+                continue;
+            }
+            self.files.push(f);
+            self.locations.push(loc);
+        }""",
+    """        for (f, loc) in paired {
+            self.files.push(f);
+            self.locations.push(loc);
+        }""",
+    "PKG visible file filter",
+)
+pkg = replace_once(
+    pkg,
+    "children += usize::from(!is_junk(&name));",
+    "children += 1;",
+    "PKG directory child count",
+)
+if pkg.count("children += 1;") != 2:
+    raise SystemExit("PKG directory child-count replacement did not apply twice")
+pkg = replace_once(
+    pkg,
+    "if children == 0 && !prefix.is_empty() && !prefix.split('/').any(is_junk) {",
+    "if children == 0 && !prefix.is_empty() {",
+    "PKG empty directory filter",
+)
+pkg = replace_once(
+    pkg,
+    "if e.size == 0 || self.files.iter().any(|f| f.path == path) {",
+    "if self.files.iter().any(|f| f.path == path) {",
+    "PKG zero-byte container entries",
+)
+pkg = replace_once(
+    pkg,
+    """            if path
+                .match_indices('/')
+                .any(|(at, _)| self.files.iter().any(|f| f.path == path[..at]))
+            {
+                continue;
+            }""",
+    """            if path
+                .match_indices('/')
+                .any(|(at, _)| self.files.iter().any(|f| f.path == path[..at]))
+            {
+                self.left_out.push(format!(
+                    "{path} was not restored because an existing file occupies one of its parent folders"
+                ));
+                continue;
+            }""",
+    "PKG container path conflict",
+)
+
+helper_anchor = """struct Walk<'a> {
+    region: &'a Region,"""
+helper = """fn parse_dirents(block: &[u8], directory: &str) -> Result<Vec<(usize, i32, String)>> {
+    let fail = |why: &str| bad(format!("{directory}: {why}"));
+    let mut entries = Vec::new();
+    let mut offset = 0usize;
+    while offset < block.len() {
+        let left = block.len() - offset;
+        if left < 16 {
+            if block[offset..].iter().all(|byte| *byte == 0) {
+                break;
+            }
+            return Err(fail("truncated directory-entry header"));
+        }
+        if block[offset..offset + 16].iter().all(|byte| *byte == 0) {
+            if block[offset..].iter().all(|byte| *byte == 0) {
+                break;
+            }
+            return Err(fail("non-zero data follows a zero directory-entry terminator"));
+        }
+        let child = le32(block, offset) as usize;
+        let kind = crate::i32le(block, offset + 4);
+        let name_len = le32(block, offset + 8) as usize;
+        let entry_size = le32(block, offset + 12) as usize;
+        if entry_size < 16 || entry_size > left || name_len > entry_size - 16 {
+            return Err(fail("invalid or truncated directory-entry length"));
+        }
+        let raw_name = &block[offset + 16..offset + 16 + name_len];
+        let name = std::str::from_utf8(raw_name)
+            .map_err(|_| fail("directory-entry name is not valid UTF-8"))?
+            .to_string();
+        if name.contains('/') || name.contains('\\0') {
+            return Err(fail("directory-entry name contains a slash or NUL"));
+        }
+        entries.push((child, kind, name));
+        offset += entry_size;
+    }
+    Ok(entries)
+}
+
+struct Walk<'a> {
+    region: &'a Region,"""
+pkg = replace_once(pkg, helper_anchor, helper, "PKG strict directory parser insertion")
+
+old_walk = """        if !block.is_empty() && !budget.blocks.insert(node.offset) {
+            return Err(bad(format!(
+                "the package's directories share the block at {:#x} (inode {ino})",
+                node.offset
+            )));
+        }
+        let mut children = 0usize;
+        let mut o = 0usize;
+        while block.len() - o >= 16 {
+            let child = le32(block, o) as usize;
+            let kind = crate::i32le(block, o + 4);
+            let name_len = le32(block, o + 8) as usize;
+            let ent_size = le32(block, o + 12) as usize;
+            // Compared as what is left, never added up: the two lengths are the file's.
+            let left = block.len() - o;
+            if ent_size == 0 || name_len > left - 16 {
+                break;
+            }
+            budget.listed += 1;
+            if budget.listed > MAX_ENTRIES {
+                return Err(bad(format!(
+                    "the package's directories hold more than {MAX_ENTRIES} entries"
+                )));
+            }
+            let name = String::from_utf8_lossy(&block[o + 16..o + 16 + name_len]).into_owned();
+            // An entry that claims to run past the block ends the directory after it.
+            o += ent_size.min(left);
+            if name == "." || name == ".." {
+                continue;
+            }
+            if name.is_empty() || name.contains('/') || name.contains('\\0') {
+                return Err(bad(format!(
+                    "the package holds an entry named {name:?}, which no folder can hold"
+                )));
+            }
+            let path = format!("{prefix}{name}");
+            budget.path_bytes += path.len();
+            if budget.path_bytes > MAX_PATH_BYTES {
+                return Err(bad("the package's paths are over 256 MiB"));
+            }
+            match kind {
+                DIRENT_DIR => {
+                    children += usize::from(!is_junk(&name));
+                    self.dir(child, &format!("{path}/"), depth + 1, budget, files, empty)?;
+                }
+                DIRENT_FILE => {
+                    children += usize::from(!is_junk(&name));
+                    let f = match self.inode(child) {
+                        Err(e) if self.base_only(&e) => {
+                            budget.in_base.push(path);
+                            continue;
+                        }
+                        f => f?,
+                    };
+                    if f.mode & 0x8000 == 0 {
+                        return Err(bad(format!("{path} is listed as a file but is not one")));
+                    }
+                    files.push(Found {
+                        path,
+                        size: f.size,
+                        logical: f.offset,
+                        afid: i64::from(f.afid),
+                    });
+                }
+                other => {
+                    return Err(bad(format!(
+                        "{path} has entry kind {other}, which this reader does not know"
+                    )))
+                }
+            }
+        }
+        if children == 0 && !prefix.is_empty() && !prefix.split('/').any(is_junk) {
+            empty.push(prefix.trim_end_matches('/').to_string());
+        }"""
+new_walk = """        if !block.is_empty() && !budget.blocks.insert(node.offset) {
+            return Err(bad(format!(
+                "the package's directories share the block at {:#x} (inode {ino})",
+                node.offset
+            )));
+        }
+        let entries = parse_dirents(block, &shown(prefix))?;
+        budget.listed += entries.len();
+        if budget.listed > MAX_ENTRIES {
+            return Err(bad(format!(
+                "the package's directories hold more than {MAX_ENTRIES} entries"
+            )));
+        }
+        let mut children = 0usize;
+        for (child, kind, name) in entries {
+            if name == "." || name == ".." {
+                continue;
+            }
+            if name.is_empty() {
+                return Err(bad(format!(
+                    "the package holds an empty entry name in {}",
+                    shown(prefix)
+                )));
+            }
+            let path = format!("{prefix}{name}");
+            budget.path_bytes += path.len();
+            if budget.path_bytes > MAX_PATH_BYTES {
+                return Err(bad("the package's paths are over 256 MiB"));
+            }
+            match kind {
+                DIRENT_DIR => {
+                    children += 1;
+                    self.dir(child, &format!("{path}/"), depth + 1, budget, files, empty)?;
+                }
+                DIRENT_FILE => {
+                    children += 1;
+                    let f = match self.inode(child) {
+                        Err(e) if self.base_only(&e) => {
+                            budget.in_base.push(path);
+                            continue;
+                        }
+                        f => f?,
+                    };
+                    if f.mode & 0x8000 == 0 {
+                        return Err(bad(format!("{path} is listed as a file but is not one")));
+                    }
+                    files.push(Found {
+                        path,
+                        size: f.size,
+                        logical: f.offset,
+                        afid: i64::from(f.afid),
+                    });
+                }
+                other => {
+                    return Err(bad(format!(
+                        "{path} has entry kind {other}, which this reader does not know"
+                    )))
+                }
+            }
+        }
+        if children == 0 && !prefix.is_empty() {
+            empty.push(prefix.trim_end_matches('/').to_string());
+        }"""
+pkg = replace_once(pkg, old_walk, new_walk, "PKG strict walk")
+pkg_path.write_text(pkg)
+
+# Surface reader notes, including protected entries that cannot be decrypted and patch entries
+# that are not physically carried by the selected package.
+inspect_path = Path("crates/ps5-dump-forge-core/src/inspect.rs")
+inspect = inspect_path.read_text()
+inspect = replace_once(
+    inspect,
+    """    let (mut info, mut findings) = match ps4 {
+        Some(k) => crate::ps4::input(k, path, tree.as_mut()),
+        None => preflight::input(tree.as_mut()),
+    };""",
+    """    let (mut info, mut findings) = match ps4 {
+        Some(k) => crate::ps4::input(k, path, tree.as_mut()),
+        None => preflight::input(tree.as_mut()),
+    };
+    let mut source_notes = tree.notes();""",
+    "Inspector source notes capture",
+)
+inspect = replace_once(
+    inspect,
+    """    if patch {
+        info.additional_content = false;
+        findings.clear();
+    }
+    findings.append(&mut pfs_findings);""",
+    """    if patch {
+        info.additional_content = false;
+        findings.clear();
+    }
+    findings.append(&mut source_notes);
+    findings.append(&mut pfs_findings);""",
+    "Inspector source notes display",
+)
+inspect_path.write_text(inspect)
+
+# Parser-level regression tests: names are retained; truncated, malformed and non-UTF-8
+# records are not silently accepted as a shorter tree.
+pkg = pkg_path.read_text()
+if "mod inspector_dirent_tests" in pkg:
+    raise SystemExit("PKG dirent regression tests already exist")
+pkg += """
+
+#[cfg(test)]
+mod inspector_dirent_tests {
+    use super::*;
+
+    fn record(kind: i32, name: &[u8]) -> Vec<u8> {
+        let size = (16 + name.len() + 7) & !7;
+        let mut bytes = vec![0u8; size];
+        bytes[0..4].copy_from_slice(&2u32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&(kind as u32).to_le_bytes());
+        bytes[8..12].copy_from_slice(&(name.len() as u32).to_le_bytes());
+        bytes[12..16].copy_from_slice(&(size as u32).to_le_bytes());
+        bytes[16..16 + name.len()].copy_from_slice(name);
+        bytes
+    }
+
+    #[test]
+    fn keeps_metadata_named_pkg_files() {
+        let parsed = parse_dirents(&record(DIRENT_FILE, b".DS_Store"), "root").unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].2, ".DS_Store");
+    }
+
+    #[test]
+    fn refuses_a_truncated_pkg_directory_entry() {
+        let mut bytes = record(DIRENT_FILE, b"file.bin");
+        bytes.truncate(18);
+        assert!(parse_dirents(&bytes, "root").is_err());
+    }
+
+    #[test]
+    fn refuses_non_utf8_pkg_names() {
+        let parsed = record(DIRENT_FILE, &[0xFF, 0xFE]);
+        assert!(parse_dirents(&parsed, "root").is_err());
+    }
+
+    #[test]
+    fn refuses_nonzero_data_after_a_pkg_directory_terminator() {
+        let mut bytes = vec![0u8; 32];
+        bytes[20] = 1;
+        assert!(parse_dirents(&bytes, "root").is_err());
+    }
+}
+"""
+pkg_path.write_text(pkg)
+
 # Keep the converter's existing junk policy, but let the Inspector read the original tree.
 convert_path = Path("crates/ps5-dump-forge-core/src/convert.rs")
 convert = convert_path.read_text()

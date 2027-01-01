@@ -1470,7 +1470,8 @@ jobs:
           import re
           path = Path("crates/ps5-dump-forge-pfs/src/edit.rs")
           source = path.read_text()
-          old = """pub struct Inode {
+
+          old_struct = """pub struct Inode {
               pub mode: u16,
               pub nlink: u16,
               pub flags: u32,
@@ -1479,21 +1480,26 @@ jobs:
               pub block: u64,
               pub blocks: u64,
           }"""
-          new = """pub struct Inode {
+          new_struct = """pub struct Inode {
               pub mode: u16,
               pub nlink: u16,
               pub flags: u32,
               pub size: u64,
               pub block: u64,
+              /// Total allocated blocks, including an indirect pointer block.
               pub blocks: u64,
-              pub direct_blocks: [u64; 12],
+              /// Physical data blocks for a fragmented direct/single-indirect inode.
+              pub data_blocks: Vec<u64>,
+              /// Physical single-indirect pointer blocks owned by this inode.
+              pub indirect_blocks: Vec<u64>,
               pub fragmented: bool,
           }"""
-          if source.count(old) != 1:
+          if source.count(old_struct) != 1:
               raise SystemExit("PFS Inode structure anchor missing")
-          source = source.replace(old, new, 1)
+          source = source.replace(old_struct, new_struct, 1)
+
           pattern = re.compile(r"fn parse_inode\(.*?\n\}\n\n(?=\#\[derive\(Debug, Clone, PartialEq, Eq\)\]\npub struct Node)", re.S)
-          replacement = """fn parse_inode(ino: u32, d: &[u8], fill: i32, ndblock: u64) -> Result<Option<Inode>, Vec<String>> {
+          replacement = """fn parse_inode(image: &mut File, ino: u32, d: &[u8], fill: i32, ndblock: u64) -> Result<Option<Inode>, Vec<String>> {
               if d.iter().all(|&b| b == 0) { return Ok(None); }
               let bad = || other_tool(format!("inode {ino}: unsupported block pointers"));
               let field = |at| le32(d, at).ok_or_else(bad);
@@ -1508,45 +1514,98 @@ jobs:
               if blocks < needed || blocks == 0 { return Err(other_tool(format!("inode {ino}: incomplete block pointers"))); }
               let mut direct = [0u64; 12];
               for index in 0..12 { direct[index] = u64::from(field(0x64 + index * 4)?); }
-              let indirect_clear = (0..5).all(|index| matches!(le32(d, 0x94 + index * 4), Some(0) | Some(0xFFFF_FFFF)));
-              if !indirect_clear { return Err(other_tool(format!("inode {ino}: indirect pointer layout is not supported"))); }
-              let contiguous = (1..12).all(|index| le32(d, 0x64 + index * 4) == Some(fill as u32));
+              let indirect: Vec<u64> = (0..5)
+                  .map(|index| field(0x94 + index * 4).map(u64::from))
+                  .collect::<Result<_, _>>()?;
+              let contiguous = (1..12).all(|index| le32(d, 0x64 + index * 4) == Some(fill as u32))
+                  && indirect.iter().all(|&block| block == 0 || block == u64::from(u32::MAX));
               if contiguous {
                   let first = direct[0];
                   if first == 0 || first >= ndblock || blocks > ndblock.saturating_sub(first) {
                       return Err(damaged(format!("inode {ino}: its run ends past the image")));
                   }
-                  return Ok(Some(Inode { mode, nlink: le16(d, 2).ok_or_else(bad)?, flags, size,
-                      block: first, blocks, direct_blocks: [0; 12], fragmented: false }));
+                  return Ok(Some(Inode {
+                      mode, nlink: le16(d, 2).ok_or_else(bad)?, flags, size,
+                      block: first, blocks, data_blocks: Vec::new(), indirect_blocks: Vec::new(),
+                      fragmented: false,
+                  }));
               }
-              if mode & crate::image::MODE_DIR != 0 || blocks > 12 || needed > 12 {
-                  return Err(other_tool(format!("inode {ino}: fragmented directory or indirect layout is not supported")));
+              if mode & crate::image::MODE_DIR != 0 {
+                  return Err(other_tool(format!("inode {ino}: fragmented directory layout is not supported")));
               }
+              let mut data_blocks = Vec::new();
+              let mut indirect_blocks = Vec::new();
               let mut seen = std::collections::HashSet::new();
-              for index in 0..blocks as usize {
-                  let block = direct[index];
-                  if block == 0 || block == u64::from(u32::MAX) || block >= ndblock || !seen.insert(block) {
-                      return Err(damaged(format!("inode {ino}: invalid or duplicate direct block")));
+              if needed <= 12 {
+                  if blocks != needed || indirect.iter().any(|&block| block != 0 && block != u64::from(u32::MAX)) {
+                      return Err(other_tool(format!("inode {ino}: unsupported short fragmented layout")));
                   }
-              }
-              for index in blocks as usize..12 {
-                  let value = direct[index];
-                  if value != u64::from(fill as u32) && value != 0 && value != u64::from(u32::MAX) {
-                      return Err(other_tool(format!("inode {ino}: unexpected unused direct pointer")));
+                  for &block in direct.iter().take(needed as usize) {
+                      if block == 0 || block == u64::from(u32::MAX) || block >= ndblock || !seen.insert(block) {
+                          return Err(damaged(format!("inode {ino}: invalid or duplicate direct block")));
+                      }
+                      data_blocks.push(block);
                   }
+                  for &block in direct.iter().skip(needed as usize) {
+                      if block != u64::from(fill as u32) && block != 0 && block != u64::from(u32::MAX) {
+                          return Err(other_tool(format!("inode {ino}: unexpected unused direct pointer")));
+                      }
+                  }
+              } else {
+                  if blocks != needed + 1 || indirect[0] == 0 || indirect[0] == u64::from(u32::MAX) ||
+                      indirect[0] >= ndblock ||
+                      indirect.iter().skip(1).any(|&block| block != 0 && block != u64::from(u32::MAX)) {
+                      return Err(other_tool(format!("inode {ino}: unsupported indirect pointer layout")));
+                  }
+                  for &block in &direct {
+                      if block == 0 || block == u64::from(u32::MAX) || block >= ndblock || !seen.insert(block) {
+                          return Err(damaged(format!("inode {ino}: invalid or duplicate direct block")));
+                      }
+                      data_blocks.push(block);
+                  }
+                  let pointer_block = indirect[0];
+                  if !seen.insert(pointer_block) {
+                      return Err(damaged(format!("inode {ino}: indirect pointer block overlaps file data")));
+                  }
+                  let pointer_offset = pointer_block.checked_mul(BLOCK)
+                      .ok_or_else(|| damaged(format!("inode {ino}: indirect pointer offset overflow")))?;
+                  let mut pointer_bytes = vec![0u8; BLOCK as usize];
+                  read_at(image, pointer_offset, &mut pointer_bytes)
+                      .map_err(|error| other_tool(format!("inode {ino}: cannot read single-indirect block: {error}")))?;
+                  for index in 0..(needed - 12) as usize {
+                      let at = index * 4;
+                      let block = u32::from_le_bytes(pointer_bytes[at..at + 4].try_into().unwrap()) as u64;
+                      if block == 0 || block == u64::from(u32::MAX) || block >= ndblock || !seen.insert(block) {
+                          return Err(damaged(format!("inode {ino}: invalid or duplicate indirect data block")));
+                      }
+                      data_blocks.push(block);
+                  }
+                  indirect_blocks.push(pointer_block);
               }
-              Ok(Some(Inode { mode, nlink: le16(d, 2).ok_or_else(bad)?, flags, size,
-                  block: direct[0], blocks, direct_blocks: direct, fragmented: true }))
+              Ok(Some(Inode {
+                  mode, nlink: le16(d, 2).ok_or_else(bad)?, flags, size,
+                  block: data_blocks[0], blocks, data_blocks, indirect_blocks, fragmented: true,
+              }))
           }
 
           """
           source, count = pattern.subn(replacement, source, count=1)
           if count != 1:
               raise SystemExit("PFS parse_inode function anchor missing")
+          old_call = "parse_inode(ino, d, if ino == 0 { 0 } else { -1 }, ndblock)?"
+          new_call = "parse_inode(image, ino, d, if ino == 0 { 0 } else { -1 }, ndblock)?"
+          if source.count(old_call) != 1:
+              raise SystemExit("PFS inode parser call anchor missing")
+          source = source.replace(old_call, new_call, 1)
+          if source.count("Ok(*i)") != 1:
+              raise SystemExit("PFS inode clone return anchor missing")
+          source = source.replace("Ok(*i)", "Ok(i.clone())", 1)
+
           old_runs = "runs.extend(self.inodes.iter().flatten().map(|i| (i.block, i.blocks)));"
           new_runs = """for inode in self.inodes.iter().flatten() {
                   if inode.fragmented {
-                      runs.extend(inode.direct_blocks.iter().take(inode.blocks as usize).map(|&block| (block, 1)));
+                      runs.extend(inode.data_blocks.iter().map(|&block| (block, 1)));
+                      runs.extend(inode.indirect_blocks.iter().map(|&block| (block, 1)));
                   } else {
                       runs.push((inode.block, inode.blocks));
                   }
@@ -1554,6 +1613,7 @@ jobs:
           if source.count(old_runs) != 1:
               raise SystemExit("PFS check_runs anchor missing")
           source = source.replace(old_runs, new_runs, 1)
+
           occupied_pattern = re.compile(
               r"for inode in self\.inodes\.iter\(\)\.flatten\(\) \{\n"
               r"\s*if inode\.blocks == 0 \{ continue; \}\n"
@@ -1566,7 +1626,7 @@ jobs:
           occupied_replacement = """for inode in self.inodes.iter().flatten() {
                   if inode.blocks == 0 { continue; }
                   if inode.fragmented {
-                      for &block in inode.direct_blocks.iter().take(inode.blocks as usize) {
+                      for &block in inode.data_blocks.iter().chain(inode.indirect_blocks.iter()) {
                           let end = block.checked_add(1).ok_or_else(lost)?;
                           if end > self.ndblock { return Err(damaged("fragmented inode block exceeds PFS image")); }
                           occupied.push((block, end));
@@ -1580,23 +1640,60 @@ jobs:
           source, count = occupied_pattern.subn(occupied_replacement, source, count=1)
           if count != 1:
               raise SystemExit("PFS free-run allocator anchor missing")
+
+          old_count = "let count = self.inodes.iter().filter(|inode| inode.is_some()).count() + unavailable.len();"
+          new_count = "let count = self.inodes.iter().flatten().map(|inode| if inode.fragmented { inode.data_blocks.len() + inode.indirect_blocks.len() } else { 1 }).sum::<usize>() + unavailable.len();"
+          if source.count(old_count) != 1:
+              raise SystemExit("PFS allocator memory-accounting anchor missing")
+          source = source.replace(old_count, new_count, 1)
+          old_runs_memory = """let used = self.inodes.iter().flatten().count();
+          let bytes = (used as u64 + 1) * size_of::<(u64, u64)>() as u64;
+          budget.charge(bytes)?;
+          let mut runs = Vec::with_capacity(used + 1);"""
+          new_runs_memory = """let run_count = self.inodes.iter().flatten().map(|inode| {
+              if inode.fragmented { inode.data_blocks.len() + inode.indirect_blocks.len() } else { 1 }
+          }).sum::<usize>() + 1;
+          let bytes = (run_count as u64) * size_of::<(u64, u64)>() as u64;
+          budget.charge(bytes)?;
+          let mut runs = Vec::with_capacity(run_count);"""
+          if source.count(old_runs_memory) != 1:
+              raise SystemExit("PFS run validation memory-accounting anchor missing")
+          source = source.replace(old_runs_memory, new_runs_memory, 1)
+
           old_new = """self.inodes[ino as usize] = Some(Inode {
                   mode, nlink, flags, size, block, blocks,
               });"""
           new_new = """self.inodes[ino as usize] = Some(Inode {
                   mode, nlink, flags, size, block, blocks,
-                  direct_blocks: [0; 12], fragmented: false,
+                  data_blocks: Vec::new(), indirect_blocks: Vec::new(), fragmented: false,
               });"""
           if source.count(old_new) != 1:
               raise SystemExit("PFS added inode constructor anchor missing")
           source = source.replace(old_new, new_new, 1)
+
+          old_delete = """if inode.fragmented {
+                      for &block in inode.direct_blocks.iter().take(inode.blocks as usize) {
+                          budget.grow(&mut c.unavailable)?;
+                          c.unavailable.push((block, 1));
+                      }
+                  } else {"""
+          new_delete = """if inode.fragmented {
+                      for &block in inode.data_blocks.iter().chain(inode.indirect_blocks.iter()) {
+                          budget.grow(&mut c.unavailable)?;
+                          c.unavailable.push((block, 1));
+                      }
+                  } else {"""
+          if source.count(old_delete) != 1:
+              raise SystemExit("PFS fragmented delete retirement anchor missing")
+          source = source.replace(old_delete, new_delete, 1)
+
           put_anchor = "let old = self.inode_mut(ino)?.clone();"
           put_branch = """let old = self.inode_mut(ino)?.clone();
               if old.fragmented {
                   if len != old.size {
                       return Ok(Err("a fragmented PFS file replacement must keep its original size".into()));
                   }
-                  let blocks: Vec<u64> = old.direct_blocks.iter().take(old.blocks as usize).copied().collect();
+                  let blocks = old.data_blocks.clone();
                   budget.reserve(&mut c.data, blocks.len().saturating_mul(2))?;
                   if let Data::Bytes(bytes) = data { budget.charge(bytes.len() as u64)?; }
                   mark(&mut c.inodes, ino, budget)?;
@@ -1606,9 +1703,7 @@ jobs:
                       let count = (len - logical).min(BLOCK);
                       let part = match data {
                           Data::Source { id, offset, .. } => Data::Source {
-                              id: *id,
-                              offset: offset.checked_add(logical).ok_or_else(lost)?,
-                              len: count,
+                              id: *id, offset: offset.checked_add(logical).ok_or_else(lost)?, len: count,
                           },
                           Data::Bytes(bytes) => {
                               let start = usize::try_from(logical).map_err(|_| lost())?;
@@ -1630,26 +1725,11 @@ jobs:
           if source.count(put_anchor) != 1:
               raise SystemExit("PFS fragmented replacement insertion point missing")
           source = source.replace(put_anchor, put_branch, 1)
-          old_count = "let count = self.inodes.iter().filter(|inode| inode.is_some()).count() + unavailable.len();"
-          new_count = "let count = self.inodes.iter().flatten().map(|inode| if inode.fragmented { inode.blocks as usize } else { 1 }).sum::<usize>() + unavailable.len();"
-          if source.count(old_count) != 1:
-              raise SystemExit("PFS allocator memory-accounting anchor missing")
-          source = source.replace(old_count, new_count, 1)
-          old_runs_memory = """let used = self.inodes.iter().flatten().count();
-          let bytes = (used as u64 + 1) * size_of::<(u64, u64)>() as u64;
-          budget.charge(bytes)?;
-          let mut runs = Vec::with_capacity(used + 1);"""
-          new_runs_memory = """let run_count = self.inodes.iter().flatten().map(|inode| {
-              if inode.fragmented { inode.blocks as usize } else { 1 }
-          }).sum::<usize>() + 1;
-          let bytes = (run_count as u64) * size_of::<(u64, u64)>() as u64;
-          budget.charge(bytes)?;
-          let mut runs = Vec::with_capacity(run_count);"""
-          if source.count(old_runs_memory) != 1:
-              raise SystemExit("PFS run validation memory-accounting anchor missing")
-          source = source.replace(old_runs_memory, new_runs_memory, 1)
+
+          if "direct_blocks" in source:
+              raise SystemExit("stale direct-only PFS pointer field remains")
           path.write_text(source)
-          print("PFS fragmented direct-block files can now remain allocated during add/mkdir and same-size replace planning.")
+          print("PFS direct and single-indirect fragmented files are supported by add/delete/replace planning.")
           PY
 
       - name: Tests unitaires du moteur et des bibliothèques modifiées

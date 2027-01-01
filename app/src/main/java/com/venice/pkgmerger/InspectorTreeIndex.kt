@@ -21,11 +21,13 @@ internal object InspectorTreeIndex {
     fun build(data: DumpForgeInfo): Pair<List<TreeEntry>, Map<String, List<TreeEntry>>> {
         fun normalize(raw: String): String {
             if (raw.contains('\\')) throw IOException("Séparateur de chemin non pris en charge dans l'index : $raw")
-            val separated = raw
-            if (separated.startsWith("/") || Regex("^[A-Za-z]:").containsMatchIn(separated)) {
+            if (raw.startsWith("/") || Regex("^[A-Za-z]:").containsMatchIn(raw)) {
                 throw IOException("Chemin absolu interdit dans l'index : $raw")
             }
-            val value = separated.replace(Regex("/+"), "/").trimEnd('/')
+            if (raw.endsWith("/") || raw.contains("//")) {
+                throw IOException("Séparateurs répétés ou finaux interdits dans l'index : $raw")
+            }
+            val value = raw
             if (value.isEmpty()) throw IOException("Chemin interne vide dans l'index.")
             val parts = value.split('/')
             if (parts.any { it.isEmpty() || it == "." || it == ".." || it.indexOf('\u0000') >= 0 }) {

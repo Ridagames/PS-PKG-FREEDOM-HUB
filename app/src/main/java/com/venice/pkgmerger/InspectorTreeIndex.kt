@@ -27,7 +27,7 @@ internal object InspectorTreeIndex {
             val value = separated.replace(Regex("/+"), "/").trimEnd('/')
             if (value.isEmpty()) throw IOException("Chemin interne vide dans l'index.")
             val parts = value.split('/')
-            if (parts.any { it.isEmpty() || it == "." || it == ".." || it.indexOf('\\u0000') >= 0 }) {
+            if (parts.any { it.isEmpty() || it == "." || it == ".." || it.indexOf('\u0000') >= 0 }) {
                 throw IOException("Chemin interne dangereux ou invalide : $raw")
             }
             return value

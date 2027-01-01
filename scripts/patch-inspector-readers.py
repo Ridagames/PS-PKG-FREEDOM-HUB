@@ -404,13 +404,13 @@ pfs = replace_once(
             return Err(self.bad(&format!("directory {prefix}: inode {dir} is not a directory")));
         }
         if !budget.inodes.insert(dir) {
-            return Err(self.bad(&format!("directory {prefix}: directory inode {dir} is linked more than once"));
+            return Err(self.bad(&format!("directory {prefix}: directory inode {dir} is linked more than once")));
         }""",
     """        if inode.mode & INODE_DIR == 0 {
             return Err(self.bad(&format!("directory {prefix}: inode {dir} is not a directory")));
         }
         if !budget.inodes.insert(dir) {
-            return Err(self.bad(&format!("directory {prefix}: directory inode {dir} is linked more than once"));
+            return Err(self.bad(&format!("directory {prefix}: directory inode {dir} is linked more than once")));
         }
         if !inode.contiguous() {
             return Err(self.bad(&format!(

@@ -2041,19 +2041,25 @@ open class PkgInspectorHost : ConverterActivity() {
                     catch (_:Exception) { null }
                     finally { otherInspector.close() }
             } else null
-            val index=runCatching { treeInfo?.let { buildTreeIndex(it) } }.getOrNull()
-            val classification=if(result!=null) runCatching { classifyPackage(uri,sourceExt) }.getOrDefault("") else ""
+            val indexAttempt=runCatching { treeInfo?.let { buildTreeIndex(it) } }
+            val index=indexAttempt.getOrNull()
+            val indexError=indexAttempt.exceptionOrNull()?.message
+            val classification=if(result!=null && index!=null) runCatching { classifyPackage(uri,sourceExt) }.getOrDefault("") else ""
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
                 analysisPulseAnimator?.cancel(); analysisPulseAnimator=null
                 analysisStatus.visibility=View.GONE
                 analysisProgress.visibility=View.GONE
-                if(result==null) {
+                if(result==null || index==null) {
                     inspection=null
                     treeEntries=emptyList()
                     childrenByParent=emptyMap()
                     tree.removeAllViews()
-                    if(otherFormatInfo!=null) {
+                    if(result!=null && index==null) {
+                        treeStatus.text="ÉCHEC DE CONSTRUCTION DE L'ARBORESCENCE"
+                        val detail=indexError?.takeIf { it.isNotBlank() } ?: "Le lecteur a retourné un index qui n'a pas pu être converti en arbre exploitable."
+                        metadata.text=styledInfo("LECTEUR : " + sourceExt.uppercase(Locale.ROOT) + "\nINDEX NATIF REÇU MAIS ARBORESCENCE INVALIDE\n\nDÉTAIL TECHNIQUE : " + detail + "\n\nAucun arbre vide ne sera affiché comme résultat valide.")
+                    } else if(otherFormatInfo!=null) {
                         treeStatus.text="IMAGE RECONNUE • EN-TÊTE VALIDÉ • ARBORESCENCE NON INDEXÉE"
                         val readerFailure=inspectionError?.takeIf { it.isNotBlank() }?.let { "\n\nÉCHEC DU LECTEUR COMPLET : "+it }.orEmpty()
                         metadata.text=styledInfo("FORMAT : "+sourceExt.uppercase(Locale.ROOT)+"\nEN-TÊTE NATIF VALIDÉ\n"+otherFormatInfo.toString(2)+"\n\nL'éditeur direct reste disponible. Cette vue ne prétend pas afficher tous les fichiers internes."+readerFailure)
@@ -2069,8 +2075,8 @@ open class PkgInspectorHost : ConverterActivity() {
                 indexedTrophies=result.files.filter { it.readable && isTrophyFile(it.path) }
                 indexedActivities=result.files.filter { it.readable && isActivityFile(it.path) }
                 indexedExecutables=result.files.filter { it.readable && isExecutableFile(it.path) }
-                treeEntries=index?.first.orEmpty()
-                childrenByParent=index?.second.orEmpty()
+                treeEntries=index.first
+                childrenByParent=index.second
                 val indexedFiles=treeEntries.count { !it.directory }
                 val indexedDirs=treeEntries.count { it.directory }
                 val sourceFiles=result.files.size

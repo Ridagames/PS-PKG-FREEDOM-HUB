@@ -50,6 +50,19 @@ class DdsArtworkDecoderTest {
     }
 
     @Test
+    fun decodesBc3InterpolatedAlpha() {
+        val payload = ByteArray(16)
+        payload[0] = 0xFF.toByte()
+        payload[1] = 0
+        payload[8] = 0x00
+        payload[9] = 0xF8.toByte()
+        payload[10] = 0xE0.toByte()
+        payload[11] = 0x07
+        val image = DdsArtworkDecoder.decode(dds("DXT5", payload))!!
+        assertEquals(0xFFFF0000.toInt(), image.pixels[0])
+    }
+
+    @Test
     fun rejectsTruncatedDdsAndUnknownFormats() {
         assertNull(DdsArtworkDecoder.decode(ByteArray(32)))
         assertNull(DdsArtworkDecoder.decode(dds("DXT7", ByteArray(16))))

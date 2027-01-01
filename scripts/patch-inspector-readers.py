@@ -372,8 +372,19 @@ pfs = replace_once(
     fn compressed(&self) -> bool {""",
     """impl Inode {
     fn contiguous(&self) -> bool {
-        self.direct.iter().skip(1).all(|&block| block == 0 || block == u32::MAX)
-            && self.indirect.iter().all(|&block| block == 0 || block == u32::MAX)
+        let mut previous = None;
+        let mut ended = false;
+        for &block in &self.direct {
+            if block == 0 || block == u32::MAX {
+                ended = true;
+                continue;
+            }
+            if ended || previous.is_some_and(|last: u32| block != last.saturating_add(1)) {
+                return false;
+            }
+            previous = Some(block);
+        }
+        self.indirect.iter().all(|&block| block == 0 || block == u32::MAX)
     }
     fn compressed(&self) -> bool {""",
     "PFS contiguous inode check",
@@ -503,6 +514,24 @@ pfs = replace_once(pfs, old_inode_literal, new_inode_literal, "PFS test inode li
 pfs_test_anchor = """    #[test]
     fn two_directories_sharing_a_block_are_refused() {"""
 pfs_tests = """    #[test]
+    fn contiguous_direct_inode_blocks_are_accepted_but_gaps_are_refused() {
+        let mut inode = Inode {
+            mode: INODE_FILE,
+            flags: 0,
+            size: 3 * BS as u64,
+            size_compressed: 3 * BS as u64,
+            first_block: 4,
+            direct: [4, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            indirect: [0; 5],
+        };
+        assert!(inode.contiguous());
+        inode.direct[1] = 7;
+        assert!(!inode.contiguous());
+        inode.direct = [4, 5, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert!(!inode.contiguous());
+    }
+
+    #[test]
     fn fragmented_file_is_reported_instead_of_reading_the_first_extent_as_the_whole_file() {
         let root = dir_block(&[(2, DIRENT_FILE, "fragmented.bin")]);
         let mut img = image(
@@ -960,7 +989,9 @@ ps4 = replace_once(
     "const PFSC_MAGIC: u32 = 0x4353_4650;",
     """const PFSC_MAGIC: u32 = 0x4353_4650;
 const DIRENT_FILE: i32 = 2;
-const DIRENT_DIR: i32 = 3;""",
+const DIRENT_DIR: i32 = 3;
+const DIRENT_DOT: i32 = 4;
+const DIRENT_DOTDOT: i32 = 5;""",
     "PS4 directory entry constants",
 )
 old_sce = """fn sce_sys_entries(c: &Cnt, passcode: &str) -> Vec<(String, Vec<u8>)> {
@@ -1103,7 +1134,11 @@ fn find_pfs_image_inode(dir: &[u8]) -> Result<u32> {
         if name.contains(&0) || name.contains(&b'/') || std::str::from_utf8(name).is_err() {
             return format_err("the PS4 package's root directory has an invalid entry name");
         }
-        if kind != DIRENT_FILE && kind != DIRENT_DIR {
+        if kind != DIRENT_FILE
+            && kind != DIRENT_DIR
+            && kind != DIRENT_DOT
+            && kind != DIRENT_DOTDOT
+        {
             return format_err(format!(
                 "the PS4 package's root directory has unsupported entry type {kind}"
             ));
@@ -1257,6 +1292,14 @@ mod inspector_root_dir_tests {
         bytes[12..16].copy_from_slice(&(size as u32).to_le_bytes());
         bytes[16..16 + name.len()].copy_from_slice(name);
         bytes
+    }
+
+    #[test]
+    fn accepts_standard_dot_and_dotdot_directory_entries() {
+        let mut bytes = record(1, DIRENT_DOT, b".");
+        bytes.extend(record(0, DIRENT_DOTDOT, b".."));
+        bytes.extend(record(7, DIRENT_FILE, b"pfs_image.dat"));
+        assert_eq!(find_pfs_image_inode(&bytes).unwrap(), 7);
     }
 
     #[test]

@@ -2963,7 +2963,7 @@ open class PkgInspectorHost : ConverterActivity() {
         val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
         val verifiedFakePkg=extension=="pkg" && selectedUri?.let { isSelectedFakePackage(it,"pkg") } == true
         val ps3Rebuildable=extension=="pkg" && selectedUri?.let { isSelectedPs3DebugPackage(it) } == true
-        val writable=(inspection?.platform!="PS3" && !isEncryptedPkgTree()) || ps3Rebuildable
+        val writable=canModifySelectedContainer()
         val canReplace=writable && (verifiedFakePkg || ps3Rebuildable || extension in setOf("exfat","ffpkg","ffpfs"))
         val canDelete=writable && (verifiedFakePkg || ps3Rebuildable || extension in setOf("exfat","ffpkg","ffpfs"))
         val actions=mutableListOf("👁  APERÇU","📤  EXTRAIRE")

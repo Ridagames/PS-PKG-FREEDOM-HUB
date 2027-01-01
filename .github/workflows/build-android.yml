@@ -112,33 +112,7 @@ jobs:
               '        assert_eq!(files, ["big.bin", "chain.bin", "junk/.DS_Store"]);\n        // Active files with desktop metadata names are preserved in the tree.\n        assert_eq!(source.empty_dirs(), ["empty", "nest/deeper"]);',
               "Arborescence exFAT",
           )
-          # Le lecteur PFS ne doit jamais transformer une entrée corrompue ou un cycle
-          # en arbre apparemment valide en ignorant silencieusement le sous-arbre.
-          replace_once(
-              "vendor/ps5upload-fpkg/src/pfs_source.rs",
-              "        // A directory reached twice is a loop or a hard link; either way it is read once.\n        if inode.mode & INODE_DIR == 0 || !budget.inodes.insert(dir) {\n            return Ok(());\n        }",
-              "        if inode.mode & INODE_DIR == 0 {\n            return Err(self.bad(\"a directory entry points to a non-directory inode\"));\n        }\n        if !budget.inodes.insert(dir) {\n            return Err(self.bad(\"a directory inode is linked more than once (cycle or hard link)\"));\n        }",
-              "Cycles PFS",
-          )
-          replace_once(
-              "vendor/ps5upload-fpkg/src/pfs_source.rs",
-              "            let Some(child) = inodes.get(d.inode as usize) else {\n                continue;\n            };",
-              "            let Some(child) = inodes.get(d.inode as usize) else {\n                return Err(self.bad(\"a directory entry points outside the inode table\"));\n            };",
-              "Inodes PFS absents",
-          )
-          replace_once(
-              "vendor/ps5upload-fpkg/src/pfs_source.rs",
-              "            if d.name == \".\" || d.name == \"..\" || d.name.is_empty() || d.name.contains('/') {\n                continue;\n            }",
-              "            if d.name == \".\" || d.name == \"..\" {\n                continue;\n            }\n            if d.name.is_empty() || d.name.contains('/') || d.name.as_bytes().contains(&0) {\n                return Err(self.bad(\"a directory entry has an invalid name\"));\n            }",
-              "Noms PFS invalides",
-          )
-          replace_once(
-              "vendor/ps5upload-fpkg/src/pfs_source.rs",
-              "                ));\n            }\n        }\n        if children == 0 && !prefix.is_empty() {",
-              "                ));\n            } else {\n                return Err(self.bad(\"a directory entry has an unsupported type or inode mismatch\"));\n            }\n        }\n        if children == 0 && !prefix.is_empty() {",
-              "Types d'entrées PFS",
-          )
-          print("Lecteurs UFS2, exFAT et PFS : chemins complets, cycles et entrées incohérentes refusés.")
+          print("Lecteurs UFS2 et exFAT : chemins complets et entrées incohérentes refusés.")
           PY
 
           # v0.7.3 gère nativement les reconstructions non destructives :

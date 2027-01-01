@@ -1689,8 +1689,14 @@ open class PkgInspectorHost : ConverterActivity() {
         analysisProgress.visibility=View.VISIBLE
         metadata.text=styledInfo("ANALYSE DU DUMP\nLecture de l'arborescence et des métadonnées.")
         tree.removeAllViews()
+        coverGlowAnimator?.cancel()
+        coverGlowAnimator=null
+        coverFrame.visibility=View.GONE
+        coverImage.setImageDrawable(null)
         worker.execute {
-            val result=runCatching { DumpForgeInspector.inspectFolder(this,treeUri) }.getOrNull()
+            val inspectionAttempt=runCatching { DumpForgeInspector.inspectFolder(this,treeUri) }
+            val result=inspectionAttempt.getOrNull()
+            val inspectionError=inspectionAttempt.exceptionOrNull()?.message
             val index=runCatching { result?.let { buildTreeIndex(it) } }.getOrNull()
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
@@ -1702,7 +1708,10 @@ open class PkgInspectorHost : ConverterActivity() {
                     treeEntries=emptyList()
                     childrenByParent=emptyMap()
                     treeStatus.text="DUMP NON RECONNU"
-                    metadata.text=styledInfo("Impossible d'analyser ce dossier comme un dump PS4/PS5. Vérifie que le dossier sélectionné contient bien les fichiers du dump.")
+                    metadata.text=styledInfo(buildString {
+                        append("Impossible d'analyser ce dossier comme un dump PS4/PS5. Vérifie que le dossier sélectionné contient bien les fichiers du dump.")
+                        inspectionError?.takeIf { it.isNotBlank() }?.let { append("\n\nERREUR TECHNIQUE : ").append(it) }
+                    })
                     return@runOnUiThread
                 }
                 inspection=result

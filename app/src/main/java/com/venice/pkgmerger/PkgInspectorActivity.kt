@@ -2034,11 +2034,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     return@runOnUiThread
                 }
                 inspection=treeInfo
-                val selectedExt=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-                val ps3CanRebuild=selectedUri?.let { isSelectedPs3DebugPackage(it) }==true
-                treeRootAddButton?.visibility=if(
-                    selectedExt !in setOf("pkg","exfat","ffpkg","ffpfs") || (result.platform=="PS3" && !ps3CanRebuild)
-                ) View.GONE else View.VISIBLE
+                treeRootAddButton?.visibility=if(canModifySelectedContainer()) View.VISIBLE else View.GONE
                 indexedTrophies=result.files.filter { isTrophyFile(it.path) }
                 indexedActivities=result.files.filter { isActivityFile(it.path) }
                 indexedExecutables=result.files.filter { isExecutableFile(it.path) }

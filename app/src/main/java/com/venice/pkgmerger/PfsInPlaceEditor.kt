@@ -46,23 +46,14 @@ internal class PfsInPlaceEditor(
     }
 
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
-        // This Kotlin mapper supports direct and single-indirect block pointers,
-        // including files which are not stored in one contiguous PFS run.
-        val normalized=internalPath.replace('\\','/').trim('/')
-        if(normalized.isBlank() || normalized.split('/').any { it.isBlank() || it=="." || it==".." }) {
-            throw IOException("Chemin interne PFS invalide")
-        }
-        val geometry=loadGeometry()
-        val parts=normalized.split('/')
-        var current=readInode(geometry,geometry.superRoot)
-        for(part in parts.dropLast(1)) {
-            if(!current.isDirectory()) throw IOException("Un composant du chemin PFS n'est pas un dossier")
-            current=readInode(geometry,findChild(geometry,current,part))
-        }
-        if(!current.isDirectory()) throw IOException("Le parent du fichier PFS n'est pas un dossier")
-        val target=readInode(geometry,findChild(geometry,current,parts.last()))
-        if(!target.isFile()) throw IOException("Le chemin PFS sélectionné n'est pas un fichier")
-        return replaceInode(geometry,target,replacementUri)
+        val result = SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "replace", internalPath, replacementUri)
+        return ReplaceResult(
+            0L,
+            result.optLong("replacementLength"),
+            result.optInt("writes"),
+            false,
+            false
+        )
     }
 
     fun addFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {

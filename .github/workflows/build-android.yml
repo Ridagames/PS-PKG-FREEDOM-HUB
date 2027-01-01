@@ -53,6 +53,68 @@ jobs:
           git clone https://github.com/quer3q/ps5-dump-forge.git native/ps5-dump-forge
           git -C native/ps5-dump-forge checkout 431ebd649ca35a1200d2ed271ebb8d16456d2032
 
+      - name: "Retirer les filtres de noms des lecteurs UFS2 et exFAT"
+        working-directory: native/ps5-dump-forge
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path, old, new, label):
+              p = Path(path)
+              source = p.read_text()
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: ancre attendue une fois, trouvée {count}")
+              p.write_text(source.replace(old, new, 1))
+
+          # L'inspection doit restituer tous les fichiers actifs, y compris les noms
+          # souvent classés comme fichiers annexes par les explorateurs de bureau.
+          replace_once(
+              "vendor/ps5upload-fpkg/src/ufs2_source.rs",
+              "use crate::source::{dir_label, is_junk, SourceFile, SourceTree};",
+              "use crate::source::{dir_label, SourceFile, SourceTree};",
+              "Import UFS2",
+          )
+          replace_once(
+              "vendor/ps5upload-fpkg/src/ufs2_source.rs",
+              ".filter(|e| !e.name.is_empty() && !is_junk(&e.name))",
+              ".filter(|e| !e.name.is_empty())",
+              "Filtre UFS2",
+          )
+
+          replace_once(
+              "vendor/ps5upload-fpkg/src/exfat.rs",
+              "use crate::source::{dir_label, is_junk, SourceFile, SourceTree};",
+              "use crate::source::{dir_label, SourceFile, SourceTree};",
+              "Import exFAT",
+          )
+          replace_once(
+              "vendor/ps5upload-fpkg/src/exfat.rs",
+              'if !name.is_empty() && name != "." && name != ".." && !is_junk(&name) {',
+              'if !name.is_empty() && name != "." && name != ".." {',
+              "Filtre exFAT",
+          )
+          replace_once(
+              "vendor/ps5upload-fpkg/src/exfat.rs",
+              "fn deleted_unused_and_junk_entries_are_skipped() {",
+              "fn deleted_entries_are_skipped_but_all_active_names_are_kept() {",
+              "Nom du test exFAT",
+          )
+          replace_once(
+              "vendor/ps5upload-fpkg/src/exfat.rs",
+              '        assert_eq!(entries.len(), 1);\n        assert_eq!(entries[0].name, "keep");',
+              '        assert_eq!(entries.len(), 2);\n        assert_eq!(entries[0].name, "keep");\n        assert_eq!(entries[1].name, ".DS_Store");',
+              "Attendus exFAT",
+          )
+          replace_once(
+              "vendor/ps5upload-fpkg/src/exfat.rs",
+              '        assert_eq!(files, ["big.bin", "chain.bin"]);\n        // A directory holding only junk is empty; one holding an empty directory is not.\n        assert_eq!(source.empty_dirs(), ["empty", "junk", "nest/deeper"]);',
+              '        assert_eq!(files, ["big.bin", "chain.bin", "junk/.DS_Store"]);\n        // Active files with desktop metadata names are preserved in the tree.\n        assert_eq!(source.empty_dirs(), ["empty", "nest/deeper"]);',
+              "Arborescence exFAT",
+          )
+          print("Lecteurs UFS2 et exFAT : aucun filtrage par nom de fichier actif.")
+          PY
+
           # v0.7.3 gère nativement les reconstructions non destructives :
           # un output distinct est détecté par edit_job::elsewhere(req), sans patch du core.
           python3 - <<'PY'

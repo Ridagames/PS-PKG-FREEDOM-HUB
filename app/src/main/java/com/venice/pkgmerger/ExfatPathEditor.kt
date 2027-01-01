@@ -148,9 +148,14 @@ internal class ExfatPathEditor(
                         val stagedPath=temporaryPath ?: throw IOException("Impossible de réserver un nom temporaire exFAT pour le remplacement")
                         try {
                             deletePath(normalizedPath)
+                        } catch(error:Exception) {
+                            runCatching { deletePath(stagedPath) }.onFailure(error::addSuppressed)
+                            throw IOException("Le fichier original est conservé ; remplacement impossible : "+(error.message ?: error.javaClass.simpleName),error)
+                        }
+                        try {
                             renameFilePath(stagedPath,normalizedPath)
                         } catch(error:Exception) {
-                            throw IOException("Le nouveau fichier est conservé sous « $stagedPath » ; finalisation du remplacement impossible : "+(error.message ?: error.javaClass.simpleName),error)
+                            throw IOException("Le nouveau fichier reste disponible sous « $stagedPath » ; renommage final impossible : "+(error.message ?: error.javaClass.simpleName),error)
                         }
                         return ExfatInPlaceEditor.ReplaceResult(replacementLength,0)
                     }

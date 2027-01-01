@@ -10,11 +10,12 @@ class InspectorTreeIndexTest {
     private fun info(
         files: List<DumpForgeFile>,
         emptyDirs: List<String> = emptyList(),
-        kind: String = "pkg"
+        kind: String = "pkg",
+        titleId: String = ""
     ) = DumpForgeInfo(
         kind = kind,
         title = "",
-        titleId = "",
+        titleId = titleId,
         contentId = "",
         version = "",
         firmware = "",
@@ -117,6 +118,35 @@ class InspectorTreeIndexTest {
             InspectorTreeIndex.build(info(listOf(DumpForgeFile("overflow.bin", 1L, Long.MAX_VALUE))))
         }.exceptionOrNull()
         assertTrue(overflow is IOException)
+    }
+
+    @Test
+    fun portsPs4Image0AndSc0ToPkgViewerLogicalLayoutAndKeepsPhysicalReadPaths() {
+        val source = info(
+            listOf(
+                DumpForgeFile("Image0/eboot.bin", 100),
+                DumpForgeFile("Sc0/param.sfo", 20),
+                DumpForgeFile("Sc0/sce_sys/param.sfo", 24)
+            ),
+            emptyDirs = listOf("Image0/data/empty", "Sc0/trophy"),
+            titleId = "CUSA12345"
+        )
+        val (entries, _) = InspectorTreeIndex.build(source)
+        val files = entries.filter { !it.directory }
+        assertTrue(files.any { it.path == "eboot.bin" && it.rawPath == "Image0/eboot.bin" })
+        assertTrue(files.any { it.path == "sce_sys/param.sfo" && it.rawPath == "Sc0/sce_sys/param.sfo" })
+        assertTrue(entries.any { it.directory && it.path == "data/empty" })
+        assertTrue(entries.any { it.directory && it.path == "sce_sys/trophy" })
+        assertTrue(PkgViewerTreePort.adapt(source).findings.any { it.contains("collision PS4") })
+    }
+
+    @Test
+    fun leavesPs5AndAlreadyFlattenedPs4TreesUnchanged() {
+        val ps5 = info(listOf(DumpForgeFile("Image0/eboot.bin", 10)), titleId = "PPSA12345")
+        assertEquals("Image0/eboot.bin", InspectorTreeIndex.build(ps5).first.single { !it.directory }.path)
+
+        val flatPs4 = info(listOf(DumpForgeFile("sce_sys/param.sfo", 10)), titleId = "CUSA12345")
+        assertEquals("sce_sys/param.sfo", InspectorTreeIndex.build(flatPs4).first.single { !it.directory }.path)
     }
 
     @Test

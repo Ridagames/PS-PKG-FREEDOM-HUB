@@ -30,9 +30,6 @@ internal object Gp4ProjectGenerator {
             val path = normalize(item.path) ?: return@mapNotNull null
             if (!item.readable || path.lowercase(Locale.ROOT) in generatedByPackageTools) null else path
         }.distinct().sorted()
-        require(normalizedFiles.any { it.equals("eboot.bin", true) }) {
-            "Le dump ne contient pas eboot.bin à sa racine."
-        }
         require(normalizedFiles.any { it.equals("sce_sys/param.sfo", true) }) {
             "Le dump ne contient pas sce_sys/param.sfo."
         }

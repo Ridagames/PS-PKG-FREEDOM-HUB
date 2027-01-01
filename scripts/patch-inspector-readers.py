@@ -543,6 +543,14 @@ pfs_tests = """    #[test]
     #[test]
     fn two_directories_sharing_a_block_are_refused() {"""
 pfs = replace_once(pfs, pfs_test_anchor, pfs_tests, "PFS fragmented map tests")
+
+# The decoder now returns Result: assert every production and test caller handles it.
+if pfs.count("dirents(&") != 5:
+    raise SystemExit("PFS dirent caller audit: expected five checked call sites")
+if "dirents(&blob).len()" in pfs or "dirents(&blob).into_iter()" in pfs:
+    raise SystemExit("PFS dirent caller audit: unchecked Result caller remains")
+if "is_junk" in pfs:
+    raise SystemExit("PFS reader audit: junk-name filtering remains in the Inspector tree")
 pfs_path.write_text(pfs)
 
 # PS5 PKG: keep all paths and make directory parsing fail on malformed/truncated records.

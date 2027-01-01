@@ -651,6 +651,328 @@ mod inspector_dirent_tests {
 """
 pkg_path.write_text(pkg)
 
+
+# PS4 PKG: strict root-directory parsing and visible warnings for unmapped container entries.
+ps4_path = Path("vendor/ps5upload-fpkg/src/ps4_pkg.rs")
+ps4 = ps4_path.read_text()
+ps4 = replace_once(
+    ps4,
+    "const PFSC_MAGIC: u32 = 0x4353_4650;",
+    """const PFSC_MAGIC: u32 = 0x4353_4650;
+const DIRENT_FILE: i32 = 2;
+const DIRENT_DIR: i32 = 3;""",
+    "PS4 directory entry constants",
+)
+old_sce = """fn sce_sys_entries(c: &Cnt, passcode: &str) -> Vec<(String, Vec<u8>)> {
+    let names = c.entry(NAMES_ID).map(|e| c.payload(e).to_vec());
+    let table = be32(&c.bytes, 0x18) as usize;
+    let mut out = Vec::new();
+    for (i, e) in c.entries.iter().enumerate() {
+        // Digests, keys, metadata and the names table are the container's own.
+        if e.id < 0x400 || e.id == 0x40A {
+            continue;
+        }
+        let named = names.as_ref().and_then(|blob| {
+            let rest = blob.get(e.name_off as usize..)?;
+            let end = rest.iter().position(|b| *b == 0)?;
+            std::str::from_utf8(&rest[..end]).ok().map(str::to_string)
+        });
+        let Some(name) = named
+            .filter(|n| !n.is_empty())
+            .or_else(|| system_name(e.id).map(str::to_string))
+        else {
+            continue;
+        };
+        if name.contains("..") || name.starts_with('/') {
+            continue;
+        }
+        let row = &c.bytes[table + i * 32..table + i * 32 + 32];
+        out.push((format!("sce_sys/{name}"), entry_bytes(c, e, row, passcode)));
+    }
+    out
+}"""
+new_sce = """fn sce_sys_entries(c: &Cnt, passcode: &str) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
+    let names = c.entry(NAMES_ID).map(|e| c.payload(e).to_vec());
+    let table = be32(&c.bytes, 0x18) as usize;
+    let mut out = Vec::new();
+    let mut notes = Vec::new();
+    for (i, e) in c.entries.iter().enumerate() {
+        // Digests, keys, metadata and the names table are the container's own.
+        if e.id < 0x400 || e.id == 0x40A {
+            continue;
+        }
+        let named = names.as_ref().and_then(|blob| {
+            let rest = blob.get(e.name_off as usize..)?;
+            let end = rest.iter().position(|b| *b == 0)?;
+            std::str::from_utf8(&rest[..end]).ok().map(str::to_string)
+        });
+        let Some(name) = named
+            .filter(|n| !n.is_empty())
+            .or_else(|| system_name(e.id).map(str::to_string))
+        else {
+            notes.push(format!(
+                "PS4 container entry {:#x} has no supported filename and was not listed",
+                e.id
+            ));
+            continue;
+        };
+        if name.starts_with('/')
+            || name.contains('\\\\')
+            || name.contains('\\0')
+            || name.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        {
+            notes.push(format!(
+                "PS4 container entry {:#x} has an unsafe path {name:?} and was not listed",
+                e.id
+            ));
+            continue;
+        }
+        let row = &c.bytes[table + i * 32..table + i * 32 + 32];
+        out.push((format!("sce_sys/{name}"), entry_bytes(c, e, row, passcode)));
+    }
+    (out, notes)
+}"""
+ps4 = replace_once(ps4, old_sce, new_sce, "PS4 sce_sys entry mapping")
+
+ps4 = replace_once(
+    ps4,
+    """pub struct Ps4Package {
+    info: Ps4Info,
+    inner: PfsSource,
+    extras: Vec<(String, Vec<u8>)>,
+    files: Vec<SourceFile>,
+    /// The inner image's empty folders, less those the container's files went into.
+    empty_dirs: Vec<String>,
+}""",
+    """pub struct Ps4Package {
+    info: Ps4Info,
+    inner: PfsSource,
+    extras: Vec<(String, Vec<u8>)>,
+    files: Vec<SourceFile>,
+    /// The inner image's empty folders, less those the container's files went into.
+    empty_dirs: Vec<String>,
+    /// Container entries that could not safely be mapped into the visible tree.
+    notes: Vec<String>,
+}""",
+    "PS4 package notes field",
+)
+
+root_helper_anchor = """/// What a PS4 package is: see the module docs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]"""
+root_helper = """/// Finds the pfs_image.dat inode in the PS4 package's root directory.
+/// Zero padding may move the next record to the following 64 KiB directory block.
+fn find_pfs_image_inode(dir: &[u8]) -> Result<u32> {
+    let mut pos = 0usize;
+    let mut found = None;
+    while pos < dir.len() {
+        let left = dir.len() - pos;
+        let in_block = 0x10000 - pos % 0x10000;
+        let available = left.min(16).min(in_block);
+        if available == 0 {
+            break;
+        }
+        if dir[pos..pos + available].iter().all(|byte| *byte == 0) {
+            let next = pos + in_block;
+            if !pos.is_multiple_of(0x10000) && next < dir.len() {
+                pos = next;
+                continue;
+            }
+            break;
+        }
+        if left < 16 {
+            return format_err("the PS4 package's root directory has a truncated entry header");
+        }
+        let ino = le32(dir, pos);
+        let kind = crate::i32le(dir, pos + 4);
+        let name_len = le32(dir, pos + 8) as usize;
+        let entry_size = le32(dir, pos + 12) as usize;
+        if entry_size < 16 || entry_size > left || entry_size > in_block || name_len > entry_size - 16 {
+            return format_err("the PS4 package's root directory has an invalid or truncated entry");
+        }
+        let name = &dir[pos + 16..pos + 16 + name_len];
+        if name.contains(&0) || name.contains(&b'/') {
+            return format_err("the PS4 package's root directory has an invalid entry name");
+        }
+        if kind != DIRENT_FILE && kind != DIRENT_DIR {
+            return format_err(format!(
+                "the PS4 package's root directory has unsupported entry type {kind}"
+            ));
+        }
+        if name == b"pfs_image.dat" {
+            if kind != DIRENT_FILE {
+                return format_err("pfs_image.dat is listed as a directory, not a file");
+            }
+            if found.replace(ino).is_some() {
+                return format_err("the PS4 package's root directory lists pfs_image.dat twice");
+            }
+        }
+        pos += entry_size;
+    }
+    found.ok_or_else(|| Error::Format("the PS4 package's image has no pfs_image.dat".to_string()))
+}
+
+/// What a PS4 package is: see the module docs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]"""
+ps4 = replace_once(ps4, root_helper_anchor, root_helper, "PS4 root directory parser insertion")
+
+old_root = """        let dir_len = (le64(uroot, 8) as usize).min(dir.len());
+        let mut image = None;
+        let mut pos = 0;
+        while pos + 16 <= dir_len {
+            let ino = le32(&dir, pos) as usize;
+            let name_len = le32(&dir, pos + 8) as usize;
+            let entry = le32(&dir, pos + 12) as usize;
+            if entry < 16 || entry > dir_len - pos || name_len > entry - 16 {
+                break;
+            }
+            if &dir[pos + 16..pos + 16 + name_len] == b"pfs_image.dat" {
+                image = inode(ino);
+            }
+            pos += entry;
+        }
+        let image = image.ok_or_else(|| {
+            Error::Format("the PS4 package's image has no pfs_image.dat".to_string())
+        })?;"""
+new_root = """        let dir_len = usize::try_from(le64(uroot, 8))
+            .map_err(|_| Error::Format("the PS4 package's root directory is too large to address".into()))?;
+        if dir.len() < dir_len {
+            return format_err("the PS4 package's root directory ended before its declared size");
+        }
+        let image_ino = find_pfs_image_inode(&dir[..dir_len])?;
+        let image = inode(image_ino as usize)
+            .ok_or_else(|| Error::Format(format!("pfs_image.dat points outside the PS4 inode table (inode {image_ino})")))?;"""
+ps4 = replace_once(ps4, old_root, new_root, "PS4 root directory walk")
+
+old_entries = """        let entries = if info.kind == Ps4Kind::Addon {
+            Vec::new()
+        } else {
+            sce_sys_entries(&c, passcode)
+        };
+        for (path, bytes) in entries {
+            if files.iter().any(|f| f.path.eq_ignore_ascii_case(&path)) {
+                continue;
+            }
+            files.push(SourceFile {
+                path: path.clone(),
+                size: bytes.len() as u64,
+            });
+            extras.push((path, bytes));
+        }"""
+new_entries = """        let (entries, mut notes) = if info.kind == Ps4Kind::Addon {
+            (Vec::new(), Vec::new())
+        } else {
+            sce_sys_entries(&c, passcode)
+        };
+        for (path, bytes) in entries {
+            if files.iter().any(|f| f.path.eq_ignore_ascii_case(&path)) {
+                notes.push(format!(
+                    "{path} was not added from the PS4 container because the image already contains that path"
+                ));
+                continue;
+            }
+            files.push(SourceFile {
+                path: path.clone(),
+                size: bytes.len() as u64,
+            });
+            extras.push((path, bytes));
+        }
+        notes.sort();"""
+ps4 = replace_once(ps4, old_entries, new_entries, "PS4 container extras and notes")
+
+ps4 = replace_once(
+    ps4,
+    """            extras,
+            files,
+            empty_dirs,
+        })""",
+    """            extras,
+            files,
+            empty_dirs,
+            notes,
+        })""",
+    "PS4 notes initialization",
+)
+
+ps4 = replace_once(
+    ps4,
+    """            !files.iter().any(|f| {
+                f.path.len() > dir.len()
+                    && f.path.as_bytes()[dir.len()] == b'/'
+                    && f.path[..dir.len()].eq_ignore_ascii_case(dir)
+            })""",
+    """            !files.iter().any(|f| {
+                f.path.as_bytes().get(dir.len()) == Some(&b'/')
+                    && f.path.get(..dir.len()).is_some_and(|prefix| prefix.eq_ignore_ascii_case(dir))
+            })""",
+    "PS4 empty directory UTF-8 boundary",
+)
+ps4 = replace_once(
+    ps4,
+    """    fn describe(&self) -> String {
+        let what = match self.info.kind {
+            Ps4Kind::Game => "PS4 package",
+            Ps4Kind::Patch => "PS4 update package",
+            Ps4Kind::Addon => "PS4 add-on package",
+        };
+        format!("{what}: {}", self.inner.describe())
+    }
+}""",
+    """    fn describe(&self) -> String {
+        let what = match self.info.kind {
+            Ps4Kind::Game => "PS4 package",
+            Ps4Kind::Patch => "PS4 update package",
+            Ps4Kind::Addon => "PS4 add-on package",
+        };
+        format!("{what}: {}", self.inner.describe())
+    }
+    fn notes(&self) -> Vec<String> {
+        self.notes.clone()
+    }
+}""",
+    "PS4 source notes",
+)
+
+ps4 += """
+
+#[cfg(test)]
+mod inspector_root_dir_tests {
+    use super::*;
+
+    fn record(inode: u32, kind: i32, name: &[u8]) -> Vec<u8> {
+        let size = (16 + name.len() + 7) & !7;
+        let mut bytes = vec![0u8; size];
+        bytes[0..4].copy_from_slice(&inode.to_le_bytes());
+        bytes[4..8].copy_from_slice(&(kind as u32).to_le_bytes());
+        bytes[8..12].copy_from_slice(&(name.len() as u32).to_le_bytes());
+        bytes[12..16].copy_from_slice(&(size as u32).to_le_bytes());
+        bytes[16..16 + name.len()].copy_from_slice(name);
+        bytes
+    }
+
+    #[test]
+    fn finds_pfs_image_after_directory_block_padding() {
+        let mut bytes = record(3, DIRENT_FILE, b"other.dat");
+        bytes.resize(0x10000, 0);
+        bytes.extend(record(7, DIRENT_FILE, b"pfs_image.dat"));
+        assert_eq!(find_pfs_image_inode(&bytes).unwrap(), 7);
+    }
+
+    #[test]
+    fn rejects_a_truncated_root_directory_entry() {
+        let mut bytes = record(7, DIRENT_FILE, b"pfs_image.dat");
+        bytes.truncate(18);
+        assert!(find_pfs_image_inode(&bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_an_unknown_root_directory_entry_type() {
+        let bytes = record(7, 99, b"unknown");
+        assert!(find_pfs_image_inode(&bytes).is_err());
+    }
+}
+"""
+ps4_path.write_text(ps4)
+
 # Keep the converter's existing junk policy, but let the Inspector read the original tree.
 convert_path = Path("crates/ps5-dump-forge-core/src/convert.rs")
 convert = convert_path.read_text()

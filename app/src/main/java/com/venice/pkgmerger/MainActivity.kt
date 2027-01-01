@@ -2391,8 +2391,9 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
                 startLoading = pkgIconLoading.add(key)
             }
         }
-        if (cached != null) {
-            if(target===pkgIconView) applyPkgIconBitmap(cached) else target.setImageBitmap(cached)
+        val cachedBitmap = cached
+        if (cachedBitmap != null) {
+            if(target===pkgIconView) applyPkgIconBitmap(cachedBitmap) else target.setImageBitmap(cachedBitmap)
             return
         }
         if (!startLoading) return

@@ -1696,24 +1696,24 @@ jobs:
           # The path-table collision resolver also creates an inode directly.
           # Keep this special inode contiguous while initializing the new map fields.
           old_resolver_inode = """*slot = Some(Inode {
-              mode: FILE_MODE,
-              nlink: 1,
-              flags: INTERNAL,
-              size: len,
-              block: at,
-              blocks: need,
-          });"""
+            mode: FILE_MODE,
+            nlink: 1,
+            flags: INTERNAL,
+            size: len,
+            block: at,
+            blocks: need,
+        });"""
           new_resolver_inode = """*slot = Some(Inode {
-              mode: FILE_MODE,
-              nlink: 1,
-              flags: INTERNAL,
-              size: len,
-              block: at,
-              blocks: need,
-              data_blocks: Vec::new(),
-              indirect_blocks: Vec::new(),
-              fragmented: false,
-          });"""
+            mode: FILE_MODE,
+            nlink: 1,
+            flags: INTERNAL,
+            size: len,
+            block: at,
+            blocks: need,
+            data_blocks: Vec::new(),
+            indirect_blocks: Vec::new(),
+            fragmented: false,
+        });"""
           if source.count(old_resolver_inode) != 1:
               raise SystemExit("PFS collision-resolver inode constructor anchor missing")
           source = source.replace(old_resolver_inode, new_resolver_inode, 1)

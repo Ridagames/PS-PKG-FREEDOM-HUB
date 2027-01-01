@@ -29,7 +29,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
 
     private lateinit var sourceHeader: Header
 
-    fun rebuild(source: Uri, output: Uri, editsJson: String, addedFile: Uri?,
+    fun rebuild(source: Uri, output: Uri, editsJson: String, addedFiles: Map<String,Uri>,
                 progress: (String, Long, Long) -> Unit): String {
         val pfd = context.contentResolver.openFileDescriptor(source, "r")
             ?: throw IOException("Impossible d'ouvrir le PKG PS3 source.")
@@ -55,7 +55,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                 val metaBlob = readAt(channel, h.metaOffset, metaLength)
                 val meta = metaBlob.copyOfRange(0, metaBlob.size - 0x40)
                 val original = readItems(channel, h)
-                val items = applyEdits(original, JSONArray(editsJson), addedFile)
+                val items = applyEdits(original, JSONArray(editsJson), addedFiles)
                 if (items.isEmpty()) throw IOException("Le PKG reconstruit ne peut pas être vide.")
                 val (table, dataSize) = makeTable(items)
                 val totalSize = Math.addExact(Math.addExact(h.dataOffset, dataSize), 0x60L)
@@ -250,9 +250,9 @@ internal class Ps3PkgRebuilder(private val context: Context) {
         return items
     }
 
-    private fun applyEdits(original: List<Item>, edits: JSONArray, addUri: Uri?): List<Item> {
+    private fun applyEdits(original: List<Item>, edits: JSONArray, addedFiles: Map<String,Uri>): List<Item> {
         val result = original.toMutableList()
-        var payloadUsed = false
+        val payloadsUsed = HashSet<String>()
         for (i in 0 until edits.length()) {
             val edit = edits.optJSONObject(i) ?: throw IOException("Modification PS3 invalide.")
             val op = edit.optString("op")
@@ -277,7 +277,12 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     result.add(Item(path, 0x80000004.toInt(), 0L, directory = true))
                 }
                 "add", "replace" -> {
-                    if (addUri == null || payloadUsed) throw IOException("Fichier à ajouter/remplacer manquant.")
+                    val payloadKey=edit.optString("from").ifBlank {
+                        if(addedFiles.size==1) addedFiles.keys.first() else ""
+                    }
+                    val addUri=addedFiles[payloadKey]
+                        ?: throw IOException("Fichier à ajouter/remplacer manquant pour $path.")
+                    if(!payloadsUsed.add(payloadKey)) throw IOException("Un même fichier source est utilisé plusieurs fois : $payloadKey")
                     val size = uriSize(addUri)
                     if (size < 0L) throw IOException("Taille du fichier ajouté inconnue.")
                     val index = result.indexOfFirst { it.path == path }
@@ -286,7 +291,6 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     val flags = if (index >= 0) result[index].flags else 0x80000003.toInt()
                     val replacement = Item(path, flags, size, added = addUri)
                     if (index >= 0) result[index] = replacement else result.add(replacement)
-                    payloadUsed = true
                 }
                 else -> throw IOException("Opération PS3 inconnue : $op")
             }

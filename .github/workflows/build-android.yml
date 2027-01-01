@@ -112,7 +112,82 @@ jobs:
               '        assert_eq!(files, ["big.bin", "chain.bin", "junk/.DS_Store"]);\n        // Active files with desktop metadata names are preserved in the tree.\n        assert_eq!(source.empty_dirs(), ["empty", "nest/deeper"]);',
               "Arborescence exFAT",
           )
-          print("Lecteurs UFS2 et exFAT : aucun filtrage par nom de fichier actif.")
+          # Le lecteur PFS ne doit jamais transformer une entrée corrompue ou un cycle
+          # en arbre apparemment valide en ignorant silencieusement le sous-arbre.
+          replace_once(
+              "vendor/ps5upload-fpkg/src/pfs_source.rs",
+              """        // A directory reached twice is a loop or a hard link; either way it is read once.
+                  if inode.mode & INODE_DIR == 0 || !budget.inodes.insert(dir) {
+                      return Ok(());
+                  }""",
+              """        if inode.mode & INODE_DIR == 0 {
+                      return Err(self.bad("a directory entry points to a non-directory inode"));
+                  }
+                  if !budget.inodes.insert(dir) {
+                      return Err(self.bad("a directory inode is linked more than once (cycle or hard link)"));
+                  }""",
+              "Cycles PFS",
+          )
+          replace_once(
+              "vendor/ps5upload-fpkg/src/pfs_source.rs",
+              """            let Some(child) = inodes.get(d.inode as usize) else {
+                          continue;
+                      };""",
+              """            let Some(child) = inodes.get(d.inode as usize) else {
+                          return Err(self.bad("a directory entry points outside the inode table"));
+                      };""",
+              "Inodes PFS absents",
+          )
+          replace_once(
+              "vendor/ps5upload-fpkg/src/pfs_source.rs",
+              """            if d.name == "." || d.name == ".." || d.name.is_empty() || d.name.contains('/') {
+                          continue;
+                      }""",
+              """            if d.name == "." || d.name == ".." {
+                          continue;
+                      }
+                      if d.name.is_empty() || d.name.contains('/') || d.name.as_bytes().contains(&0) {
+                          return Err(self.bad("a directory entry has an invalid name"));
+                      }""",
+              "Noms PFS invalides",
+          )
+          replace_once(
+              "vendor/ps5upload-fpkg/src/pfs_source.rs",
+              """                out.push((
+                          SourceFile {
+                              path,
+                              size: child.logical(),
+                          },
+                          Entry {
+                              base: u64::from(child.first_block) * self.block_size,
+                              stored: child.stored(),
+                              size: child.logical(),
+                              compressed: child.compressed(),
+                              offsets: None,
+                          },
+                      ));
+                  }
+              }""",
+              """                out.push((
+                          SourceFile {
+                              path,
+                              size: child.logical(),
+                          },
+                          Entry {
+                              base: u64::from(child.first_block) * self.block_size,
+                              stored: child.stored(),
+                              size: child.logical(),
+                              compressed: child.compressed(),
+                              offsets: None,
+                          },
+                      ));
+                  } else {
+                      return Err(self.bad("a directory entry has an unsupported type or inode mismatch"));
+                  }
+              }""",
+              "Types d'entrées PFS",
+          )
+          print("Lecteurs UFS2, exFAT et PFS : chemins complets, cycles et entrées incohérentes refusés.")
           PY
 
           # v0.7.3 gère nativement les reconstructions non destructives :

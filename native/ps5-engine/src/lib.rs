@@ -116,7 +116,7 @@ impl Remote for AndroidSafRemote {
         for (index, value) in values.into_iter().enumerate() {
             let name = value["name"].as_str()
                 .filter(|name| !name.is_empty() && *name != "." && *name != ".." &&
-                    !name.contains('/') && !name.contains('\\\\') && !name.contains('\\0'))
+                    !name.contains('/') && !name.contains('\\') && !name.contains('\0'))
                 .ok_or_else(|| io::Error::other(format!("SAF directory entry #{} has an invalid or missing name", index + 1)))?;
             if !names.insert(name.to_owned()) {
                 return Err(io::Error::other(format!("SAF directory contains duplicate entry name: {name}")));

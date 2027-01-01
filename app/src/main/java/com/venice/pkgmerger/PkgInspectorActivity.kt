@@ -5057,6 +5057,11 @@ open class PkgInspectorHost : ConverterActivity() {
         controls.addView(next,LinearLayout.LayoutParams(0,dp(40),1f))
         root.addView(controls,LinearLayout.LayoutParams(-1,dp(46)))
         val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        actions.addView(hubButton("COPIER PAGE","secondary",false) {
+            val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cb.setPrimaryClip(android.content.ClipData.newPlainText(path,content.text.toString()))
+            Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Page hex copiée."),Toast.LENGTH_SHORT).show()
+        },LinearLayout.LayoutParams(0,dp(40),1f))
         actions.addView(hubButton("📋 COPIER TOUT","primary",false) {
             if(fileSize>64L*1024L) {
                 showStyledText("COPIE HEX COMPLÈTE IMPOSSIBLE","Le fichier dépasse la taille sûre du presse-papiers Android. Utilise « Extraire » pour récupérer le fichier complet sans perte.",false)

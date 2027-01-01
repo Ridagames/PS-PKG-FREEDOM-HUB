@@ -37,6 +37,11 @@ import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.documentfile.provider.DocumentFile
 import java.io.IOException
+import java.io.File
+import java.io.FileOutputStream
+import java.io.BufferedWriter
+import java.io.OutputStreamWriter
+import androidx.core.content.FileProvider
 import java.util.Locale
 import java.util.Random
 import java.net.HttpURLConnection
@@ -5117,48 +5122,73 @@ open class PkgInspectorHost : ConverterActivity() {
             Toast.makeText(this@PkgInspectorHost,localizedInspectorText("Page hex copiée."),Toast.LENGTH_SHORT).show()
         },LinearLayout.LayoutParams(0,dp(40),1f))
         actions.addView(hubButton("📋 COPIER TOUT","primary",false) {
-            if(fileSize>64L*1024L) {
-                showStyledText("COPIE HEX COMPLÈTE IMPOSSIBLE","Le fichier dépasse la taille sûre du presse-papiers Android. Utilise « Extraire » pour récupérer le fichier complet sans perte.",false)
-            } else {
-                status.text="COPIE DE TOUT LE FICHIER…"
-                worker.execute {
-                    val complete=runCatching {
-                        buildString {
-                            append("OFFSET     HEX BYTES                                           ASCII\n")
-                            append("────────────────────────────────────────────────────────────────────────\n")
-                            var offset=0L
-                            while(offset<fileSize) {
-                                val amount=minOf(pageSize.toLong(),fileSize-offset).toInt()
-                                val data=if(treeEntry!=null) readTreeFileRange(uri,sourceExtension,treeEntry,offset,amount)
-                                    else readInspectorRange(uri,sourceExtension,path,offset,amount)
-                                if(data==null || data.isEmpty()) throw IOException("Lecture impossible à l'offset $offset")
-                                data.indices.step(16).forEach { row ->
-                                    val end=minOf(row+16,data.size)
-                                    append(String.format(Locale.ROOT,"%08X   ",offset+row))
-                                    for(i in row until row+16) {
-                                        if(i<end) append(String.format(Locale.ROOT,"%02X ",data[i].toInt() and 255)) else append("   ")
-                                    }
-                                    append(" ")
-                                    for(i in row until end) {
-                                        val value=data[i].toInt() and 255
-                                        append(if(value in 32..126) value.toChar() else '.')
-                                    }
-                                    append('\n')
+            status.text="COPIE DE TOUT LE FICHIER…"
+            worker.execute {
+                val output=File(cacheDir,"inspector-hex-${SystemClock.uptimeMillis()}.txt")
+                val copied=runCatching {
+                    cacheDir.listFiles()?.filter { it.name.startsWith("inspector-hex-") && it.name.endsWith(".txt") }?.forEach { old -> if(old!=output) old.delete() }
+                    BufferedWriter(OutputStreamWriter(FileOutputStream(output,false),Charsets.UTF_8),64*1024).use { writer ->
+                        writer.append("OFFSET     HEX BYTES                                           ASCII\n")
+                        writer.append("────────────────────────────────────────────────────────────────────────\n")
+                        var offset=0L
+                        while(offset<fileSize) {
+                            val amount=minOf(pageSize.toLong(),fileSize-offset).toInt()
+                            val data=if(treeEntry!=null) readTreeFileRange(uri,sourceExtension,treeEntry,offset,amount)
+                                else readInspectorRange(uri,sourceExtension,path,offset,amount)
+                            if(data==null || data.isEmpty()) throw IOException("Lecture impossible à l'offset $offset")
+                            data.indices.step(16).forEach { row ->
+                                val end=minOf(row+16,data.size)
+                                writer.append(String.format(Locale.ROOT,"%08X   ",offset+row))
+                                for(i in row until row+16) {
+                                    if(i<end) writer.append(String.format(Locale.ROOT,"%02X ",data[i].toInt() and 255)) else writer.append("   ")
                                 }
-                                offset=Math.addExact(offset,data.size.toLong())
+                                writer.append(" ")
+                                for(i in row until end) {
+                                    val value=data[i].toInt() and 255
+                                    writer.append(if(value in 32..126) value.toChar() else '.')
+                                }
+                                writer.append('\n')
                             }
+                            offset=Math.addExact(offset,data.size.toLong())
                         }
-                    }.getOrNull()
-                    runOnUiThread {
-                        if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
+                    }
+                    output
+                }.getOrNull()
+                runOnUiThread {
+                    if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) {
+                        copied?.delete()
+                        return@runOnUiThread
+                    }
+                    if(copied==null || !copied.isFile) {
+                        status.text="COPIE IMPOSSIBLE"
+                        Toast.makeText(this@PkgInspectorHost,"Lecture complète impossible.",Toast.LENGTH_LONG).show()
+                    } else if(copied.length()<=512L*1024L) {
+                        val complete=runCatching { copied.readText(Charsets.UTF_8) }.getOrNull()
                         if(complete==null) {
                             status.text="COPIE IMPOSSIBLE"
-                            Toast.makeText(this@PkgInspectorHost,"Lecture complète impossible.",Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@PkgInspectorHost,"Impossible de préparer le texte complet.",Toast.LENGTH_LONG).show()
                         } else {
                             val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             cb.setPrimaryClip(android.content.ClipData.newPlainText(path,complete))
                             status.text="FICHIER COMPLET • "+humanSize(fileSize)
                             Toast.makeText(this@PkgInspectorHost,"Fichier hex complet copié.",Toast.LENGTH_SHORT).show()
+                            copied.delete()
+                        }
+                    } else {
+                        runCatching {
+                            val contentUri=FileProvider.getUriForFile(this@PkgInspectorHost,packageName+".fileprovider",copied)
+                            val share=Intent(Intent.ACTION_SEND).apply {
+                                type="text/plain"
+                                putExtra(Intent.EXTRA_STREAM,contentUri)
+                                putExtra(Intent.EXTRA_SUBJECT,"Dump hexadécimal complet - "+path.substringAfterLast('/'))
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(Intent.createChooser(share,"Exporter le dump hexadécimal complet"))
+                            status.text="DUMP HEX COMPLET PRÊT • "+humanSize(fileSize)
+                        }.onFailure {
+                            copied.delete()
+                            status.text="EXPORT IMPOSSIBLE"
+                            Toast.makeText(this@PkgInspectorHost,"Impossible de partager le dump complet : ${it.message}",Toast.LENGTH_LONG).show()
                         }
                     }
                 }

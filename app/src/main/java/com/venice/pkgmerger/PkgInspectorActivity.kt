@@ -2034,12 +2034,14 @@ open class PkgInspectorHost : ConverterActivity() {
                 )
             } else result
             val inspectionError=inspectionAttempt.exceptionOrNull()?.message
-            val otherFormatInfo=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs" || sourceExt=="exfat")) {
-                val otherInspector=try { OtherFormatInspector(this,uri) } catch (_:Exception) { null }
-                if(otherInspector==null) null else try { otherInspector.inspect(sourceExt) }
-                    catch (_:Exception) { null }
-                    finally { otherInspector.close() }
+            val otherFormatAttempt=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs" || sourceExt=="exfat")) {
+                runCatching {
+                    val otherInspector=OtherFormatInspector(this,uri)
+                    try { otherInspector.inspect(sourceExt) } finally { otherInspector.close() }
+                }
             } else null
+            val otherFormatInfo=otherFormatAttempt?.getOrNull()
+            val otherFormatError=otherFormatAttempt?.exceptionOrNull()?.message
             val indexAttempt=runCatching { treeInfo?.let { buildTreeIndex(it) } }
             val index=indexAttempt.getOrNull()
             val indexError=indexAttempt.exceptionOrNull()?.message
@@ -2061,7 +2063,8 @@ open class PkgInspectorHost : ConverterActivity() {
                     } else if(otherFormatInfo!=null) {
                         treeStatus.text="IMAGE RECONNUE • EN-TÊTE VALIDÉ • ARBORESCENCE NON INDEXÉE"
                         val readerFailure=inspectionError?.takeIf { it.isNotBlank() }?.let { "\n\nÉCHEC DU LECTEUR COMPLET : "+it }.orEmpty()
-                        metadata.text=styledInfo("FORMAT : "+sourceExt.uppercase(Locale.ROOT)+"\nEN-TÊTE NATIF VALIDÉ\n"+otherFormatInfo.toString(2)+"\n\nL'éditeur direct reste disponible. Cette vue ne prétend pas afficher tous les fichiers internes."+readerFailure)
+                        val fallbackFailure=otherFormatError?.takeIf { it.isNotBlank() }?.let { "\n\nÉCHEC DE VALIDATION SECONDAIRE : "+it }.orEmpty()
+                        metadata.text=styledInfo("FORMAT : "+sourceExt.uppercase(Locale.ROOT)+"\nEN-TÊTE / SUPERBLOC VALIDÉ UNIQUEMENT\n"+otherFormatInfo.toString(2)+"\n\nLECTURE INCOMPLÈTE : aucun arbre de fichiers n'a été construit. L'extraction et l'aperçu internes ne sont pas déclarés disponibles par cette validation."+readerFailure+fallbackFailure)
                     } else {
                         treeStatus.text="INSPECTION IMPOSSIBLE"
                         val baseError=if(sourceExt=="exfat") "Volume exFAT invalide, illisible ou non pris en charge." else "Package chiffré, illisible ou non pris en charge."

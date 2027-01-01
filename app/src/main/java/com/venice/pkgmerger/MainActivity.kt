@@ -2362,7 +2362,7 @@ private var pkgIconGlowAnimator: ValueAnimator? = null
         }
     }
     private fun applyPkgIconBitmap(bitmap:Bitmap) {
-        val ps3Landscape=bitmap.width>bitmap.height && bitmap.width.toFloat()/bitmap.height.toFloat()>1.5f
+        val ps3Landscape=bitmap.width==320 && bitmap.height==176
         pkgIconView.setImageBitmap(bitmap)
         val frameWidth=if(ps3Landscape) dp(120) else dp(80)
         val frameHeight=if(ps3Landscape) dp(70) else dp(80)

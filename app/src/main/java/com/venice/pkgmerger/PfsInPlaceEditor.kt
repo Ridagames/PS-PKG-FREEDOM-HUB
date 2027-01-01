@@ -25,7 +25,7 @@ internal class PfsInPlaceEditor(
     data class ReplaceResult(val inodeNumber: Long, val length: Long, val segmentCount: Int, val filesystemReadOnly: Boolean, val fileReadOnly: Boolean)
 
     private data class Geometry(
-        val blockSize: Int, val inodeCount: Long, val dataBlockCount: Long,
+        val blockSize: Int, val inodeCount: Long, val imageBlockCount: Long,
         val inodeBlockCount: Long, val superRoot: Long, val filesystemReadOnly: Boolean, val caseInsensitive: Boolean,
         val superblockBytes:ByteArray
     )
@@ -129,7 +129,7 @@ internal class PfsInPlaceEditor(
         }
         val blockSize = json.getInt("blockSize")
         val inodeBlocks = json.getLong("inodeBlockCount")
-        val dataBlocks = json.getLong("dataBlockCount")
+        val imageBlockCount = json.getLong("imageBlockCount")
         val inodeCount = json.getLong("inodeCount")
         val superRoot = json.getLong("superrootInode")
         val filesystemReadOnly = json.optBoolean("filesystemReadOnly")
@@ -140,9 +140,11 @@ internal class PfsInPlaceEditor(
         }
         val inodeStartBlock = Math.addExact(1L, inodeBlocks)
         val inodeEnd = Math.multiplyExact(inodeStartBlock, blockSize.toLong())
-        val dataEnd = Math.addExact(inodeEnd, Math.multiplyExact(dataBlocks, blockSize.toLong()))
-        if (dataEnd > source.sourceSize()) throw IOException("Les blocs PFS dépassent la taille de l'image")
-        return Geometry(blockSize, inodeCount, dataBlocks, inodeBlocks, superRoot, filesystemReadOnly, caseInsensitive,header.copyOf())
+        val imageEnd = Math.multiplyExact(imageBlockCount, blockSize.toLong())
+        if (imageBlockCount <= inodeStartBlock || inodeEnd >= imageEnd || imageEnd > source.sourceSize()) {
+            throw IOException("Géométrie PFS : table d'inodes ou taille totale de l'image incohérente")
+        }
+        return Geometry(blockSize, inodeCount, imageBlockCount, inodeBlocks, superRoot, filesystemReadOnly, caseInsensitive,header.copyOf())
     }
 
     private fun readInode(g: Geometry, number: Long): Inode {

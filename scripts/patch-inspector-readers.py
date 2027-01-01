@@ -561,7 +561,11 @@ required_dirent_calls = [
 if pfs.count("dirents(&") != len(required_dirent_calls):
     raise SystemExit("PFS dirent caller audit: unexpected number of call sites")
 for call in required_dirent_calls:
-    if pfs.count(call) != 1:
+    if call == "dirents(&payload).map_err":
+        count = len(re.findall(r"dirents\\(&payload\\)\\s*\\.map_err", pfs))
+    else:
+        count = pfs.count(call)
+    if count != 1:
         raise SystemExit(f"PFS dirent caller audit: missing or duplicate call: {call}")
 if "is_junk" in pfs:
     raise SystemExit("PFS reader audit: junk-name filtering remains in the Inspector tree")

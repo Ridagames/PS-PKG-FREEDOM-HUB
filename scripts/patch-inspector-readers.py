@@ -946,6 +946,10 @@ mod inspector_dirent_tests {
     }
 }
 """
+if "is_junk" in pkg:
+    raise SystemExit("PKG reader audit: junk-name filtering remains in the Inspector tree")
+if "parse_dirents(block, &shown(prefix))?" not in pkg:
+    raise SystemExit("PKG reader audit: strict directory parser is not connected to the tree walk")
 pkg_path.write_text(pkg)
 
 
@@ -1285,6 +1289,12 @@ mod inspector_root_dir_tests {
     }
 }
 """
+if "fn sce_sys_entries(c: &Cnt, passcode: &str) -> Vec<(String, Vec<u8>)>" in ps4:
+    raise SystemExit("PS4 reader audit: legacy container-entry return type remains")
+if ps4.count("sce_sys_entries(&c, passcode)") != 1:
+    raise SystemExit("PS4 reader audit: container entry mapping call is missing or ambiguous")
+if ps4.count("fn notes(&self) -> Vec<String>") != 1:
+    raise SystemExit("PS4 reader audit: unmapped container notes are not exposed")
 ps4_path.write_text(ps4)
 
 # Keep the converter's existing junk policy, but let the Inspector read the original tree.
@@ -1359,6 +1369,10 @@ for old, new, label, expected in [
     if inspect.count(old) != expected:
         raise SystemExit(f"{label}: expected {expected} anchors, found {inspect.count(old)}")
     inspect = inspect.replace(old, new)
+if inspect.count("open_source_unfiltered(path, kind, &AtomicBool::new(false))?") != 2:
+    raise SystemExit("Inspector reader audit: not all package opens use the unfiltered source")
+if "open_source(path, kind, &AtomicBool::new(false))?" in inspect:
+    raise SystemExit("Inspector reader audit: a filtered package open remains")
 inspect_path.write_text(inspect)
 
 print("Reader audit patch applied: PFS records are strict, active names are retained, and Inspector reads unfiltered trees while conversion filtering remains unchanged.")

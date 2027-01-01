@@ -48,11 +48,11 @@ internal class PfsInPlaceEditor(
     fun replaceFileByPath(internalPath: String, replacementUri: Uri): ReplaceResult {
         val result = SafNativeVolumeEditor.edit(app, sourceUri, "ffpfs", "replace", internalPath, replacementUri)
         return ReplaceResult(
-            0L,
+            result.optLong("inode"),
             result.optLong("replacementLength"),
             result.optInt("writes"),
-            false,
-            false
+            result.optBoolean("filesystemReadOnly"),
+            result.optBoolean("fileReadOnly")
         )
     }
 

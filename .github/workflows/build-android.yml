@@ -1601,7 +1601,7 @@ jobs:
           new_call = """let fill = if ino == 0 { 0 } else { -1 };
               let indirect_present = le32(d, 0x94).is_some_and(|block| block != 0 && block != u32::MAX);
               let contiguous = (1..12).all(|index| le32(d, 0x64 + index * 4) == Some(fill as u32)) && !indirect_present;
-              if !contiguous {
+              if !d.iter().all(|&byte| byte == 0) && !contiguous {
                   let size = le64(d, 8).unwrap_or(0);
                   let needed = size.div_ceil(BLOCK).max(1);
                   let pointer_bytes = needed.saturating_mul(std::mem::size_of::<u64>() as u64)
@@ -1609,6 +1609,7 @@ jobs:
                   budget.charge(pointer_bytes)?;
               }
               let parsed = parse_inode(image, ino, d, fill, ndblock)?;
+              if indirect_present && !d.iter().all(|&byte| byte == 0) { budget.release(BLOCK); }
               out.push(parsed);"""
           if source.count(old_call) != 1:
               raise SystemExit("PFS inode parser call anchor missing")

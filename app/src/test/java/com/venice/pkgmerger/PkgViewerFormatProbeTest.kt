@@ -8,7 +8,7 @@ import java.nio.ByteOrder
 class PkgViewerFormatProbeTest {
     @Test
     fun recognizesPs4AndPs5PackageMagic() {
-        for (magic in listOf(byteArrayOf(0x7f, 'F'.code.toByte(), 'I'.code.toByte(), 'H'.code.toByte()),
+        for (magic in listOf(byteArrayOf(0x7f.toByte(), 'F'.code.toByte(), 'I'.code.toByte(), 'H'.code.toByte()),
             byteArrayOf(0x7f, 'L'.code.toByte(), 'I'.code.toByte(), 'H'.code.toByte()),
             byteArrayOf(0x7f, 'C'.code.toByte(), 'N'.code.toByte(), 'T'.code.toByte()))) {
             assertEquals("pkg", PkgViewerFormatProbe.resolveFromHeader(magic, byteArrayOf(), "ffpkg"))

@@ -104,14 +104,21 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     var streamPosition = 0L
                     FileInputStream(table.file).use { input ->
                         val buffer=ByteArray(512*1024)
-                        while(true) {
-                            val count=input.read(buffer)
-                            if(count<0) break
-                            if(count==0) continue
+                        var remaining=table.length
+                        while(remaining>0L) {
+                            val count=minOf(buffer.size.toLong(),remaining).toInt()
+                            var copied=0
+                            while(copied<count) {
+                                val read=input.read(buffer,copied,count-copied)
+                                if(read<0) throw IOException("Index temporaire PS3 tronqué pendant l'écriture.")
+                                if(read==0) continue
+                                copied+=read
+                            }
                             if(count%16!=0) throw IOException("Index PS3 non aligné sur 16 octets.")
                             val chunk=if(count==buffer.size) buffer else buffer.copyOf(count)
                             emit(cryptDebug(chunk,qaKey,streamPosition))
                             streamPosition=Math.addExact(streamPosition,count.toLong())
+                            remaining-=count.toLong()
                         }
                     }
                     if(streamPosition!=table.length) throw IOException("Index PS3 incomplet pendant la reconstruction.")

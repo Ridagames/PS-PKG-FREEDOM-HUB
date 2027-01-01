@@ -1022,7 +1022,7 @@ jobs:
               let table = decrypt_bounded(r, &h, 0, table_len, size)
                   .ok_or("PS3 item table could not be decrypted")?;
               let mut items = Vec::new();
-              for entry in table.chunks_exact(32) {
+              for (index, entry) in table.chunks_exact(32).enumerate() {
                   let name_off = u64::from(be32(entry, 0));
                   let name_size = u64::from(be32(entry, 4));
                   let file_off = be64(entry, 8);
@@ -1030,27 +1030,31 @@ jobs:
                   let kind = ps3_item_type(be32(entry, 24));
                   let is_directory = kind == 4;
                   let readable = matches!(kind, 1 | 2 | 3);
-                  let name_end = name_off.checked_add(name_size);
-                  let file_end = file_off.checked_add(file_size);
-                  if name_size == 0 || name_size > MAX_ITEM_NAME || name_end.map_or(true, |v| v > h.data_size)
-                      || file_end.map_or(true, |v| v > h.data_size) {
-                      continue;
+                  let invalid = || format!("PS3 item #{index}: invalid name/file offsets or sizes");
+                  let name_end = name_off.checked_add(name_size).ok_or_else(invalid)?;
+                  let file_end = file_off.checked_add(file_size).ok_or_else(invalid)?;
+                  if name_size == 0 || name_size > MAX_ITEM_NAME || name_end > h.data_size || file_end > h.data_size {
+                      return Err(invalid());
                   }
-                  let Some(raw_name) = decrypt_bounded(r, &h, name_off, name_size, size) else { continue; };
-                  let Ok(decoded_name) = String::from_utf8(raw_name) else { continue; };
+                  let raw_name = decrypt_bounded(r, &h, name_off, name_size, size)
+                      .ok_or_else(|| format!("PS3 item #{index}: name could not be decrypted"))?;
+                  let decoded_name = String::from_utf8(raw_name)
+                      .map_err(|_| format!("PS3 item #{index}: path is not valid UTF-8"))?;
                   let name = decoded_name.trim_end_matches('\0').replace('\\', "/");
                   let path = name.trim_matches('/').to_string();
                   if path.is_empty() || path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains(':') || p.chars().any(char::is_control)) {
-                      continue;
+                      return Err(format!("PS3 item #{index}: invalid internal path"));
                   }
-                  let Some(offset) = h.data_off.checked_add(file_off) else { continue; };
-                  let Some(end) = offset.checked_add(file_size) else { continue; };
-                  if end > size { continue; }
+                  let offset = h.data_off.checked_add(file_off)
+                      .ok_or_else(|| format!("PS3 item #{index}: absolute offset overflow"))?;
+                  let end = offset.checked_add(file_size)
+                      .ok_or_else(|| format!("PS3 item #{index}: absolute file extent overflow"))?;
+                  if end > size { return Err(format!("PS3 item #{index}: file extent exceeds package size")); }
                   items.push(Ps3Item { path, size: file_size, offset, kind, is_directory, readable });
               }
               items.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()).then_with(|| a.path.cmp(&b.path)));
-              if items.windows(2).any(|pair| pair[0].path == pair[1].path) {
-                  return Err("Duplicate PS3 internal path in package index".into());
+              if items.windows(2).any(|pair| pair[0].path.eq_ignore_ascii_case(&pair[1].path)) {
+                  return Err("Duplicate or case-colliding PS3 internal path in package index".into());
               }
               Ok(items)
           }

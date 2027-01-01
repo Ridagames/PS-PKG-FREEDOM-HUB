@@ -2737,7 +2737,7 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
         private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> =
-            InspectorTreeIndex.build(data)
+            InspectorTreeIndex.build(data, selectedExtension)
 
         private fun renderTree() {
         if(inspection==null) return

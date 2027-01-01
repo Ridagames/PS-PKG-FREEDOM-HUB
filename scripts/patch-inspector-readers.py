@@ -550,8 +550,11 @@ pfs_tests = """    #[test]
         );
         let inode_at = BS + 2 * INODE_LEN;
         img[inode_at + 0x68..inode_at + 0x6C].copy_from_slice(&6u32.to_le_bytes());
-        let error = refusal(img);
-        assert!(error.contains("fragmented PFS file blocks"), "{error}");
+        let mut src = open_image(img).unwrap();
+        let bytes = src.read("fragmented.bin").unwrap();
+        assert_eq!(bytes.len(), BS + 1);
+        assert!(bytes[..BS].iter().all(|byte| *byte == 0x41));
+        assert_eq!(bytes[BS], 0x42);
     }
 
     #[test]
@@ -572,8 +575,8 @@ pfs_tests = """    #[test]
         );
         let inode_at = BS + INODE_LEN;
         img[inode_at + 0x68..inode_at + 0x6C].copy_from_slice(&5u32.to_le_bytes());
-        let error = refusal(img);
-        assert!(error.contains("fragmented PFS directory blocks"), "{error}");
+        let src = open_image(img).unwrap();
+        assert_eq!(src.files().iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["file.bin"]);
     }
 
     #[test]
@@ -1488,8 +1491,9 @@ map_methods = """    /// Expands the inode's twelve direct pointers and five sin
         }
         let total_blocks = self.image_len / self.block_size;
         let mut result = Vec::with_capacity(needed);
-        let mut append = |block: u32| -> Result<()> {
-            let block = u64::from(block);
+        for &pointer in &inode.direct {
+            if result.len() == needed { break; }
+            let block = u64::from(pointer);
             if block == 0 || block == u64::from(u32::MAX)
                 || block < self.data_start_block || block >= total_blocks
             {
@@ -1499,12 +1503,6 @@ map_methods = """    /// Expands the inode's twelve direct pointers and five sin
                 return Err(self.bad("an inode maps the same PFS data block more than once"));
             }
             result.push(block);
-            Ok(())
-        };
-
-        for &block in &inode.direct {
-            if result.len() == needed { break; }
-            append(block)?;
         }
         for &indirect_block in &inode.indirect {
             if result.len() == needed { break; }
@@ -1522,7 +1520,14 @@ map_methods = """    /// Expands the inode's twelve direct pointers and five sin
                 if block == 0 || block == u32::MAX {
                     return Err(self.bad("the PFS indirect block ends before the file's declared size"));
                 }
-                append(block)?;
+                let block = u64::from(block);
+                if block < self.data_start_block || block >= total_blocks {
+                    return Err(self.bad("an indirect pointer references a block outside the PFS data area"));
+                }
+                if result.contains(&block) {
+                    return Err(self.bad("an inode maps the same PFS data block more than once"));
+                }
+                result.push(block);
             }
         }
         if result.len() != needed {
@@ -1639,11 +1644,11 @@ pfs = replace_once(
             (e.base, e.stored, e.size)
         };
         let head = self.bytes(base, PFSC_HEADER_LEN as u64)?;""",
-    """        let (blocks, stored, size) = {
+    """        let (file_blocks, stored, size) = {
             let e = &self.entries[i];
             (e.blocks.clone(), e.stored, e.size)
         };
-        let head = self.read_mapped_range(&blocks, 0, PFSC_HEADER_LEN as u64)?;""",
+        let head = self.read_mapped_range(&file_blocks, 0, PFSC_HEADER_LEN as u64)?;""",
     "PFS fragmented PFSC header",
 )
 pfs = replace_once(
@@ -1655,7 +1660,7 @@ pfs = replace_once(
                 .ok_or_else(|| self.bad("a compressed file's block table is out of range"))?,
         )?;""",
     """        let table = self.read_mapped_range(
-            &self.entries[i].blocks.clone(),
+            &file_blocks,
             le64(&head, 0x18),
             table_len(blocks)
                 .ok_or_else(|| self.bad("a compressed file's block table is out of range"))?,

@@ -2080,7 +2080,6 @@ open class PkgInspectorHost : ConverterActivity() {
                 val indexedDirs=treeEntries.count { it.directory }
                 val sourceFiles=result.files.size
                 val unreadableFiles=result.files.count { !it.readable || it.size<0L }
-                val duplicateCount=(sourceFiles-indexedFiles).coerceAtLeast(0)
                 val ps3CanRebuild = sourceExt=="pkg" && selectedUri?.let { isSelectedPs3DebugPackage(it) } == true
                 treeStatus.text=if(result.platform=="PS3") {
                     val integrity=if(unreadableFiles>0) "INDEX PS3 PARTIEL • $unreadableFiles ENTRÉE(S) NON LISIBLE(S)" else "INDEX PS3 VALIDÉ"
@@ -2091,8 +2090,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     "INDEX INTERNE DU PKG  •  "+sourceFiles+" FICHIERS"+(if(unreadableFiles>0) "  •  $unreadableFiles NON LISIBLE(S)" else "")+"  •  APERÇU / EXTRACTION  •  MODIFICATION INTERNE NON DISPONIBLE"
                 } else {
                     localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers affichés","displayed files","archivos mostrados","ficheiros apresentados","angezeigte Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
-                        (if(unreadableFiles>0) "  •  $unreadableFiles entrée(s) non lisible(s)" else "")+
-                        if(duplicateCount>0) "  •  $duplicateCount entrée(s) non affichée(s)" else ""
+                        if(unreadableFiles>0) "  •  $unreadableFiles entrée(s) non lisible(s)" else ""
                 }
                 // Ouvrir toute la hiérarchie dès le chargement : aucun fichier n'est
                 // caché derrière un dossier replié. Le rendu reste progressif par lots.

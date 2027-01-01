@@ -2785,6 +2785,9 @@ open class PkgInspectorHost : ConverterActivity() {
             if(canModifySelectedContainer()) {
                 rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions("") },
                     LinearLayout.LayoutParams(dp(124),dp(44)))
+            } else if(selectedExtension.equals("pkg",ignoreCase=true)) {
+                rootRow.addView(hubButton("EXTRAIRE TOUT","primary",true) { selectAllReadableForExport() },
+                    LinearLayout.LayoutParams(dp(132),dp(44)))
             }
             tree.addView(rootRow,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
         }
@@ -3861,6 +3864,15 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
+
+    private fun selectAllReadableForExport() {
+        selectedForBatch.clear()
+        treeEntries.filter { !it.directory && it.readable }.forEach { entry ->
+            selectedForBatch[treeEntryKey(entry)]=entry
+        }
+        treeStatus.text=localizedInspectorText("Sélection pour extraction : ")+selectedForBatch.size
+        requestBatchExport()
+    }
 
     private fun requestBatchExport() {
         val source = selectedUri

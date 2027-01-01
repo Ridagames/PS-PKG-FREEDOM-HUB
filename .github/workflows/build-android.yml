@@ -1672,9 +1672,9 @@ jobs:
           source = source.replace(old_new, new_new, 1)
 
           delete_pattern = re.compile(
-              r"if inode\\.fragmented \\{\\s*for &block in inode\\.direct_blocks\\.iter\\(\\)\\.take\\(inode\\.blocks as usize\\) \\{"
-              r"\\s*budget\\.grow\\(&mut c\\.unavailable\\)\\?;\\s*"
-              r"c\\.unavailable\\.push\\(\\(block, 1\\)\\);\\s*\\}\\s*\\} else \\{",
+              r"if inode\.fragmented \{\s*for &block in inode\.direct_blocks\.iter\(\)\.take\(inode\.blocks as usize\) \{"
+              r"\s*budget\.grow\(&mut c\.unavailable\)\?;\s*"
+              r"c\.unavailable\.push\(\(block, 1\)\);\s*\}\s*\} else \{",
               re.S,
           )
           delete_replacement = """if inode.fragmented {

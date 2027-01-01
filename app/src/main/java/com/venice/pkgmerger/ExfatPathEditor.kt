@@ -2,6 +2,7 @@ package com.venice.pkgmerger
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -122,12 +123,16 @@ internal class ExfatPathEditor(
                 if ((item.optInt("attributes") and 0x10) != 0) throw IOException("Le chemin sélectionné est un dossier, pas un fichier")
                 val first=item.getLong("firstCluster")
                 val dataLength=item.getLong("dataLength")
-                // Un remplacement de taille différente reçoit d'abord une nouvelle plage de clusters.
-                // L'ancien fichier reste intact jusqu'à ce que le nouveau soit écrit et indexé.
+                // Keep same-size replacements on the direct path; stage only when size is unknown or different.
+                val knownReplacementLength=sourceLength(replacementUri)
+                if(knownReplacementLength!=null && knownReplacementLength==dataLength) {
+                    return direct.replaceFile(normalizedPath,replacementUri)
+                }
                 val staged=File.createTempFile("exfat-replace-",".bin",app.cacheDir)
                 try {
                     val replacementLength=copyAddSource(replacementUri,staged)
                     if(replacementLength<=0L) throw IOException("Le fichier de remplacement est vide")
+                    if(replacementLength==dataLength) return direct.replaceFile(normalizedPath,replacementUri)
                     if(replacementLength!=dataLength) {
                         val parentPath=parts.dropLast(1).joinToString("/")
                         val originalName=parts.last()
@@ -764,6 +769,24 @@ internal class ExfatPathEditor(
             throw IOException("Échec du renommage final exFAT",error)
         }
         clearVolumeDirty(dirty,null)
+    }
+
+    private fun sourceLength(uri:Uri):Long? {
+        runCatching {
+            app.contentResolver.openFileDescriptor(uri,"r")?.use { descriptor ->
+                if(descriptor.statSize>=0L) return descriptor.statSize
+            }
+        }
+        runCatching {
+            app.contentResolver.query(uri,arrayOf(OpenableColumns.SIZE),null,null,null)?.use { cursor ->
+                val index=cursor.getColumnIndex(OpenableColumns.SIZE)
+                if(index>=0 && cursor.moveToFirst() && !cursor.isNull(index)) {
+                    val size=cursor.getLong(index)
+                    if(size>=0L) return size
+                }
+            }
+        }
+        return DocumentFile.fromSingleUri(app,uri)?.length()?.takeIf { it>=0L }
     }
 
     private fun copyAddSource(uri:Uri,destination:File):Long {

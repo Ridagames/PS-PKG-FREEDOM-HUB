@@ -5,7 +5,9 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
-import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.nio.ByteBuffer
@@ -26,6 +28,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
         val path: String, val flags: Int, val size: Long, val offset: Long = 0L,
         val added: Uri? = null, val directory: Boolean = false
     )
+    private data class Table(val file: File, val length: Long, val dataSize: Long)
 
     private lateinit var sourceHeader: Header
 
@@ -57,7 +60,9 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                 val original = readItems(channel, h)
                 val items = applyEdits(original, JSONArray(editsJson), addedFiles)
                 if (items.isEmpty()) throw IOException("Le PKG reconstruit ne peut pas être vide.")
-                val (table, dataSize) = makeTable(items)
+                val table = makeTable(items)
+                try {
+                val dataSize = table.dataSize
                 val totalSize = Math.addExact(Math.addExact(h.dataOffset, dataSize), 0x60L)
                 val patchedMeta = patchMeta(meta, h, totalSize, dataSize)
                 val qaHeader = rawHeader.copyOf()
@@ -78,7 +83,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     }
                 }
                 qa.update(qaHeader)
-                qa.update(table)
+                updateDigestFromFile(qa,table.file,table.length)
                 val qaKey = qa.digest().copyOfRange(0, 16)
 
                 val finalHeader = rawHeader.copyOf()
@@ -97,8 +102,19 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     emit(patchedMeta)
                     emit(metaDigest)
                     var streamPosition = 0L
-                    emit(cryptDebug(table, qaKey, streamPosition))
-                    streamPosition += table.size
+                    FileInputStream(table.file).use { input ->
+                        val buffer=ByteArray(512*1024)
+                        while(true) {
+                            val count=input.read(buffer)
+                            if(count<0) break
+                            if(count==0) continue
+                            if(count%16!=0) throw IOException("Index PS3 non aligné sur 16 octets.")
+                            val chunk=if(count==buffer.size) buffer else buffer.copyOf(count)
+                            emit(cryptDebug(chunk,qaKey,streamPosition))
+                            streamPosition=Math.addExact(streamPosition,count.toLong())
+                        }
+                    }
+                    if(streamPosition!=table.length) throw IOException("Index PS3 incomplet pendant la reconstruction.")
                     var written = 0L
                     val writeTotal = items.sumOf { if (it.directory) 0L else align16(it.size) }.coerceAtLeast(1L)
                     for (item in items) {
@@ -140,12 +156,15 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                 }
                 progress("Vérification terminée", 1L, 1L)
                 return "OK: Nouveau PKG PS3 DEBUG créé et vérifié : ${items.size} entrées, ${totalSize} octets. Original conservé."
+                } finally {
+                    table.file.delete()
+                }
         }
     }
 
     private fun verifyOutput(
         output: Uri, header: ByteArray, headerDigest: ByteArray, meta: ByteArray,
-        metaDigest: ByteArray, table: ByteArray, qaKey: ByteArray, dataOffset: Long,
+        metaDigest: ByteArray, table: Table, qaKey: ByteArray, dataOffset: Long,
         totalSize: Long, items: List<Item>, sourceChannel: FileChannel
     ) {
         val pfd = context.contentResolver.openFileDescriptor(output, "r")
@@ -160,17 +179,32 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                     throw IOException("Métadonnées du PKG reconstruit différentes de celles attendues.")
                 if (!readAt(channel, 0xC0L + meta.size, metaDigest.size).contentEquals(metaDigest))
                     throw IOException("Bloc de contrôle des métadonnées PS3 invalide.")
-                val encryptedTableSize = align16(table.size.toLong()).toInt()
-                val decryptedTable = cryptDebug(readAt(channel, dataOffset, encryptedTableSize), qaKey, 0L)
-                if (!decryptedTable.copyOfRange(0, table.size).contentEquals(table))
-                    throw IOException("La table des fichiers du PKG reconstruit ne passe pas la vérification.")
-                val records = ByteBuffer.wrap(decryptedTable).order(ByteOrder.BIG_ENDIAN)
+                if(table.length%16L!=0L) throw IOException("Index PS3 non aligné.")
+                FileInputStream(table.file).use { expectedInput ->
+                    var tablePosition=0L
+                    val buffer=ByteArray(512*1024)
+                    while(tablePosition<table.length) {
+                        val count=minOf(buffer.size.toLong(),table.length-tablePosition).toInt()
+                        var copied=0
+                        while(copied<count) {
+                            val read=expectedInput.read(buffer,copied,count-copied)
+                            if(read<0) throw IOException("Index temporaire PS3 tronqué.")
+                            if(read==0) continue
+                            copied+=read
+                        }
+                        val expected=buffer.copyOf(count)
+                        val encrypted=readAt(channel,dataOffset+tablePosition,count)
+                        val decrypted=cryptDebug(encrypted,qaKey,tablePosition)
+                        if(!decrypted.contentEquals(expected)) throw IOException("La table des fichiers du PKG reconstruit ne passe pas la vérification.")
+                        tablePosition=Math.addExact(tablePosition,count.toLong())
+                    }
+                }
                 val qaCheck = MessageDigest.getInstance("SHA-1")
-                items.forEachIndexed { index, item ->
-                    if (item.directory) return@forEachIndexed
-                    val recordOffset = index * 0x20
-                    val fileOffset = records.getLong(recordOffset + 8)
-                    val fileSize = records.getLong(recordOffset + 16)
+                var nextFileOffset=table.length
+                items.forEach { item ->
+                    if (item.directory) return@forEach
+                    val fileOffset=nextFileOffset
+                    val fileSize=item.size
                     if (fileSize != item.size || fileOffset < table.size.toLong() ||
                         fileOffset > totalSize - dataOffset - 0x60L || fileSize > totalSize - dataOffset - 0x60L - fileOffset) {
                         throw IOException("Disposition du fichier PS3 reconstruite invalide : ${item.path}")
@@ -193,7 +227,7 @@ internal class Ps3PkgRebuilder(private val context: Context) {
                 }
                 val qaHeader = header.copyOf().apply { fill(0, 0x30, 0x80) }
                 qaCheck.update(qaHeader)
-                qaCheck.update(table)
+                updateDigestFromFile(qaCheck,table.file,table.length)
                 if (!qaCheck.digest().copyOfRange(0, 16).contentEquals(qaKey))
                     throw IOException("Le contrôle QA NPDRM du PKG reconstruit est invalide.")
                 val digestOffset = totalSize - 0x20L
@@ -298,49 +332,70 @@ internal class Ps3PkgRebuilder(private val context: Context) {
         return result
     }
 
-    private fun makeTable(items: List<Item>): Pair<ByteArray, Long> {
-        val recordsLength = Math.multiplyExact(items.size.toLong(), 0x20L)
-        val names = items.map { item ->
-            val bytes = item.path.toByteArray(Charsets.UTF_8)
-            if (bytes.size !in 1..4096) throw IOException("Nom PS3 trop long.")
-            bytes
+    private fun makeTable(items:List<Item>):Table {
+        if(items.isEmpty() || items.size>500000) throw IOException("Trop d'entrées dans l'index PS3.")
+        val recordsLength=Math.multiplyExact(items.size.toLong(),0x20L)
+        val nameOffsets=LongArray(items.size)
+        val nameLengths=IntArray(items.size)
+        var namesLength=0L
+        items.forEachIndexed { index,item ->
+            val length=item.path.toByteArray(Charsets.UTF_8).size
+            if(length !in 1..4096) throw IOException("Nom PS3 trop long.")
+            nameOffsets[index]=Math.addExact(recordsLength,namesLength)
+            nameLengths[index]=length
+            namesLength=Math.addExact(namesLength,align16(length.toLong()))
         }
-        var namesLength = 0L
-        for (bytes in names) namesLength = Math.addExact(namesLength, align16(bytes.size.toLong()))
-        // The encrypted index (records + names) is an in-memory table; file payload
-        // offsets and total package data may legitimately exceed 2 GiB.
-        val indexLength = Math.addExact(recordsLength, namesLength)
-        if (indexLength > 64L * 1024 * 1024) {
-            throw IOException("Index PS3 trop volumineux (plus de 64 Mio de métadonnées).")
+        val indexLength=Math.addExact(recordsLength,namesLength)
+        // The on-disk name offset is 32-bit; stream larger tables up to that format limit.
+        if(indexLength>Int.MAX_VALUE.toLong()) throw IOException("Index PS3 supérieur à la limite structurelle des offsets 32 bits.")
+        val fileOffsets=LongArray(items.size)
+        var dataSize=indexLength
+        items.forEachIndexed { index,item ->
+            fileOffsets[index]=dataSize
+            if(!item.directory) dataSize=Math.addExact(dataSize,align16(item.size))
         }
-        val nameOffsets = LongArray(items.size)
-        var namesPosition = recordsLength
-        names.forEachIndexed { index, bytes ->
-            nameOffsets[index] = namesPosition
-            namesPosition = Math.addExact(namesPosition, align16(bytes.size.toLong()))
-        }
-        var position = indexLength
-        val fileOffsets = LongArray(items.size)
-        items.forEachIndexed { index, item ->
-            fileOffsets[index] = position
-            if (!item.directory) position = Math.addExact(position, align16(item.size))
-        }
-        val records = ByteBuffer.allocate(Math.toIntExact(recordsLength)).order(ByteOrder.BIG_ENDIAN)
-        items.forEachIndexed { index, item ->
+        val records=ByteBuffer.allocate(Math.toIntExact(recordsLength)).order(ByteOrder.BIG_ENDIAN)
+        items.forEachIndexed { index,item ->
             records.putInt(Math.toIntExact(nameOffsets[index]))
-            records.putInt(names[index].size)
+            records.putInt(nameLengths[index])
             records.putLong(fileOffsets[index])
-            records.putLong(if (item.directory) 0L else item.size)
+            records.putLong(if(item.directory) 0L else item.size)
             records.putInt(item.flags)
             records.putInt(0)
         }
-        val table = ByteArrayOutputStream(Math.toIntExact(indexLength))
-        table.write(records.array())
-        names.forEach { bytes ->
-            table.write(bytes)
-            repeat((align16(bytes.size.toLong()) - bytes.size).toInt()) { table.write(0) }
+        val file=File.createTempFile("ps3-pkg-index-",".bin",context.cacheDir)
+        try {
+            FileOutputStream(file).use { output ->
+                output.write(records.array())
+                items.forEach { item ->
+                    val bytes=item.path.toByteArray(Charsets.UTF_8)
+                    output.write(bytes)
+                    repeat((align16(bytes.size.toLong())-bytes.size).toInt()) { output.write(0) }
+                }
+                output.flush()
+                output.fd.sync()
+            }
+            if(file.length()!=indexLength) throw IOException("Index temporaire PS3 incomplet.")
+            return Table(file,indexLength,dataSize)
+        } catch(error:Exception) {
+            file.delete()
+            throw error
         }
-        return table.toByteArray() to position
+    }
+
+    private fun updateDigestFromFile(digest:MessageDigest,file:File,length:Long) {
+        FileInputStream(file).use { input ->
+            val buffer=ByteArray(512*1024)
+            var remaining=length
+            while(remaining>0L) {
+                val count=input.read(buffer,0,minOf(buffer.size.toLong(),remaining).toInt())
+                if(count<0) throw IOException("Index temporaire PS3 tronqué pendant le contrôle.")
+                if(count==0) continue
+                digest.update(buffer,0,count)
+                remaining-=count.toLong()
+            }
+            if(input.read()!=-1) throw IOException("Index temporaire PS3 plus long que prévu.")
+        }
     }
 
     private fun patchMeta(meta: ByteArray, h: Header, total: Long, data: Long): ByteArray {

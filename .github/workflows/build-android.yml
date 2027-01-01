@@ -1511,6 +1511,17 @@ jobs:
               "ps3_item_flags_distinguish_directories_from_files",
           ]:
               need("vendor/ps5upload-pkg/src/ps3.rs", needle)
+          ps3_source = (root / "vendor/ps5upload-pkg/src/ps3.rs").read_text()
+          ps3_start = ps3_source.index("pub fn list_ps3_items<")
+          ps3_end = ps3_source.index("Ok(items)", ps3_start)
+          if "continue;" in ps3_source[ps3_start:ps3_end]:
+              errors.append("PS3: le lecteur d'index ignore encore silencieusement des entrées")
+          for source_path in [
+              "vendor/ps5upload-fpkg/src/ufs2_source.rs",
+              "vendor/ps5upload-fpkg/src/exfat.rs",
+          ]:
+              if "is_junk" in (root / source_path).read_text():
+                  errors.append(f"{source_path}: filtre de noms encore présent dans le lecteur")
           writer = (root / "vendor/ps5upload-fpkg/src/ps4_pkg_write.rs").read_text()
           for needle in [
               "fn write_at(out: &mut dyn crate::PkgOut, at: u64, data: &[u8]) -> Result<()> {",

@@ -141,6 +141,17 @@ class InspectorTreeIndexTest {
     }
 
     @Test
+    fun rejectsCaseOnlyDuplicatePathsInPs4LikePkgViewer() {
+        val error = runCatching {
+            InspectorTreeIndex.build(info(listOf(
+                DumpForgeFile("Image0/Foo.bin", 1),
+                DumpForgeFile("Image0/foo.bin", 2)
+            ), titleId = "CUSA12345"))
+        }.exceptionOrNull()
+        assertTrue(error is IOException)
+    }
+
+    @Test
     fun leavesPs5AndAlreadyFlattenedPs4TreesUnchanged() {
         val ps5 = info(listOf(DumpForgeFile("Image0/eboot.bin", 10)), titleId = "PPSA12345")
         assertEquals("Image0/eboot.bin", InspectorTreeIndex.build(ps5).first.single { !it.directory }.path)

@@ -1590,8 +1590,48 @@ jobs:
           if source.count(old_new) != 1:
               raise SystemExit("PFS added inode constructor anchor missing")
           source = source.replace(old_new, new_new, 1)
+          put_anchor = "let old = self.inode_mut(ino)?.clone();"
+          put_branch = """let old = self.inode_mut(ino)?.clone();
+              if old.fragmented {
+                  if len != old.size {
+                      return Ok(Err("a fragmented PFS file replacement must keep its original size".into()));
+                  }
+                  let blocks: Vec<u64> = old.direct_blocks.iter().take(old.blocks as usize).copied().collect();
+                  budget.reserve(&mut c.data, blocks.len().saturating_mul(2))?;
+                  if let Data::Bytes(bytes) = data { budget.charge(bytes.len() as u64)?; }
+                  mark(&mut c.inodes, ino, budget)?;
+                  let mut logical = 0u64;
+                  for block in blocks {
+                      if logical >= len { break; }
+                      let count = (len - logical).min(BLOCK);
+                      let part = match data {
+                          Data::Source { id, offset, .. } => Data::Source {
+                              id: *id,
+                              offset: offset.checked_add(logical).ok_or_else(lost)?,
+                              len: count,
+                          },
+                          Data::Bytes(bytes) => {
+                              let start = usize::try_from(logical).map_err(|_| lost())?;
+                              let end = start.checked_add(count as usize).ok_or_else(lost)?;
+                              Data::Bytes(bytes.get(start..end).ok_or_else(lost)?.to_vec())
+                          },
+                          Data::Zero(_) => Data::Zero(count),
+                      };
+                      let start = block.checked_mul(BLOCK).ok_or_else(lost)?;
+                      c.data.push(live(start, part));
+                      if count < BLOCK { c.data.push(live(start + count, Data::Zero(BLOCK - count))); }
+                      logical = logical.checked_add(count).ok_or_else(lost)?;
+                  }
+                  if logical != len { return Ok(Err("fragmented PFS block map is shorter than the replacement".into())); }
+                  if let Some(node) = self.nodes.get_mut(at) { node.size = len; }
+                  self.inode_mut(ino)?.size = len;
+                  return Ok(Ok(()));
+              }"""
+          if source.count(put_anchor) != 1:
+              raise SystemExit("PFS fragmented replacement insertion point missing")
+          source = source.replace(put_anchor, put_branch, 1)
           path.write_text(source)
-          print("PFS fragmented direct-block files can now remain allocated during add/mkdir planning.")
+          print("PFS fragmented direct-block files can now remain allocated during add/mkdir and same-size replace planning.")
           PY
 
       - name: Tests unitaires du moteur et des bibliothèques modifiées

@@ -587,19 +587,7 @@ pkg = replace_once(
         }""",
     "PKG visible file filter",
 )
-for _ in range(2):
-    pkg = replace_once(
-        pkg,
-        "children += usize::from(!is_junk(&name));",
-        "children += 1;",
-        "PKG directory child count",
-    )
-pkg = replace_once(
-    pkg,
-    "if children == 0 && !prefix.is_empty() && !prefix.split('/').any(is_junk) {",
-    "if children == 0 && !prefix.is_empty() {",
-    "PKG empty directory filter",
-)
+# These junk counters and the empty-directory rule are changed together in old_walk below.
 pkg = replace_once(
     pkg,
     "let block = match self.region.at(node.offset, node.size.min(MAX_META_BYTES)) {",

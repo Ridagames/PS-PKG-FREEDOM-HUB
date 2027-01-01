@@ -4871,9 +4871,22 @@ open class PkgInspectorHost : ConverterActivity() {
             applyPackageCover(bitmap)
             return
         }
-        val artwork=inspection?.files.orEmpty().firstOrNull {
-            it.path.substringAfterLast('/').equals("icon0.png",true) || it.path.substringAfterLast('/').equals("pic0.png",true)
-        }
+        val artwork=inspection?.files.orEmpty()
+            .filter { file ->
+                file.readable && file.size>0L && file.size<=8L*1024L*1024L &&
+                    file.path.substringAfterLast('/').lowercase(Locale.ROOT) in
+                    setOf("icon0.png","pic0.png","pic1.png","cover.png")
+            }
+            .sortedWith(compareBy<DumpForgeFile>(
+                { if(it.path.substringBeforeLast('/',"").equals("sce_sys",true)) 0 else 1 },
+                { when(it.path.substringAfterLast('/').lowercase(Locale.ROOT)) {
+                    "icon0.png" -> 0
+                    "pic0.png" -> 1
+                    "pic1.png" -> 2
+                    else -> 3
+                } },
+                { it.path.length }
+            )).firstOrNull()
         if(artwork==null) {
             Toast.makeText(this,localizedInspectorText("Aucune jaquette reconnue dans ce package."),Toast.LENGTH_SHORT).show()
             return
@@ -4883,9 +4896,11 @@ open class PkgInspectorHost : ConverterActivity() {
         val generation=inspectionGeneration
         worker.execute {
             val bytes=runCatching {
-                if(ext=="dump") DumpForgeInspector.readFolderRange(this,uri,artwork.path,0L,minOf(artwork.size,8L*1024L*1024L).toInt())
-                else if(inspection?.platform=="PS3") DumpForgeInspector.readPs3Item(this,uri,ext,artwork.path)
-                else DumpForgeInspector.readRange(this,uri,ext,artwork.path,0L,minOf(artwork.size,8L*1024L*1024L).toInt())
+                val expected=artwork.size.toInt()
+                val data=if(ext=="dump") DumpForgeInspector.readFolderRange(this,uri,artwork.path,0L,expected)
+                    else if(inspection?.platform=="PS3") DumpForgeInspector.readPs3Item(this,uri,ext,artwork.path)
+                    else DumpForgeInspector.readRange(this,uri,ext,artwork.path,0L,expected)
+                data?.takeIf { it.size==expected }
             }.getOrNull()
             val decoded=bytes?.let { BitmapFactory.decodeByteArray(it,0,it.size) }
             runOnUiThread {

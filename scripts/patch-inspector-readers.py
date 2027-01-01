@@ -137,7 +137,12 @@ new_entries = """            if d.name == "." || d.name == ".." {
                 }
                 other => return Err(self.bad(&format!("{path}: unsupported PFS directory entry type {other}"))),
             }"""
-pfs = replace_once(pfs, old_entries, new_entries, "PFS entry classification")
+entry_pattern = re.compile(
+    r'(?ms)^            if d\\.name == "\\.".*?(?=^        if children == 0)'
+)
+pfs, changed = entry_pattern.subn(new_entries + "\\n        }\\n", pfs, count=1)
+if changed != 1:
+    raise SystemExit("PFS entry classification block missing or ambiguous")
 old_dirents = """fn dirents(blob: &[u8]) -> Vec<Dirent> {
     const DIR_BLOCK: usize = 0x10000;
     let mut out = Vec::new();

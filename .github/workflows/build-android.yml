@@ -1627,8 +1627,8 @@ jobs:
                       runs.push((inode.block, inode.blocks));
                   }
               }"""
-          if source.count(old_runs) != 1:
-              raise SystemExit("PFS check_runs anchor missing")
+          if source.count(old_runs) != 2:
+              raise SystemExit("PFS check_runs/put anchors missing or ambiguous")
           source = source.replace(old_runs, new_runs, 1)
 
           occupied_pattern = re.compile(

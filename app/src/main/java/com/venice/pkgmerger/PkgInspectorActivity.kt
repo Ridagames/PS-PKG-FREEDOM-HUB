@@ -1727,16 +1727,16 @@ open class PkgInspectorHost : ConverterActivity() {
                 treeStatus.text="DUMP "+result.platform+" • "+result.files.size+" FICHIERS"+(if(unreadableCount>0) " • INDEX PARTIEL : $unreadableCount NON LISIBLE(S)" else "")+" • "+humanSize(result.totalBytes)
                 metadata.text=styledInfo(buildString {
                     append("DOSSIER : ").append(folderName)
-                    append("\\nTYPE : ").append(result.kind)
-                    append("\\nPLATEFORME : ").append(result.platform)
-                    append("\\nJEU : ").append(result.title.ifBlank { "—" })
-                    append("\\nTITLE ID : ").append(result.titleId.ifBlank { "—" })
-                    append("\\nCONTENT ID : ").append(result.contentId.ifBlank { "—" })
-                    append("\\nVERSION : ").append(result.version.ifBlank { "—" })
-                    append("\\nFICHIERS : ").append(result.files.size)
-                    append("\\nTAILLE DES DONNÉES : ").append(humanSize(result.totalBytes))
-                    result.details.forEach { append("\\n• ").append(it) }
-                    result.findings.forEach { append("\\n⚠ ").append(it) }
+                    append("\nTYPE : ").append(result.kind)
+                    append("\nPLATEFORME : ").append(result.platform)
+                    append("\nJEU : ").append(result.title.ifBlank { "—" })
+                    append("\nTITLE ID : ").append(result.titleId.ifBlank { "—" })
+                    append("\nCONTENT ID : ").append(result.contentId.ifBlank { "—" })
+                    append("\nVERSION : ").append(result.version.ifBlank { "—" })
+                    append("\nFICHIERS : ").append(result.files.size)
+                    append("\nTAILLE DES DONNÉES : ").append(humanSize(result.totalBytes))
+                    result.details.forEach { append("\n• ").append(it) }
+                    result.findings.forEach { append("\n⚠ ").append(it) }
                 })
                 showArtwork()
                 renderTree()
@@ -4886,7 +4886,7 @@ open class PkgInspectorHost : ConverterActivity() {
         }
         val artwork=inspection?.files.orEmpty()
             .filter { file ->
-                file.readable && file.size>0L && file.size<=8L*1024L*1024L &&
+                file.readable && file.size>0L && file.size<=4L*1024L*1024L &&
                     file.path.substringAfterLast('/').lowercase(Locale.ROOT) in
                     setOf("icon0.png","pic0.png","pic1.png","cover.png")
             }

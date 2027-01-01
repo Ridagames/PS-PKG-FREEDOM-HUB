@@ -429,9 +429,15 @@ pfs = replace_once(
 pfs = replace_once(
     pfs,
     """                DIRENT_FILE => {
+                    if child.mode & INODE_FILE == 0 {
+                        return Err(self.bad(&format!("{path}: file entry points to a non-regular-file inode")));
+                    }
                     children += 1;
                     // Checked now, so a truncated image is refused before a build starts and""",
     """                DIRENT_FILE => {
+                    if child.mode & INODE_FILE == 0 {
+                        return Err(self.bad(&format!("{path}: file entry points to a non-regular-file inode")));
+                    }
                     children += 1;
                     if !child.contiguous() {
                         return Err(self.bad(&format!(

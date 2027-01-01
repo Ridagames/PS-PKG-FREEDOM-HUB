@@ -1745,6 +1745,8 @@ jobs:
 
           if "direct_blocks" in source:
               raise SystemExit("stale direct-only PFS pointer field remains")
+          if "direct_blocks" in source:
+              raise SystemExit("stale direct-only PFS pointer field remains")
           path.write_text(source)
           print("PFS direct and single-indirect fragmented files are supported by add/delete/replace planning.")
           PY

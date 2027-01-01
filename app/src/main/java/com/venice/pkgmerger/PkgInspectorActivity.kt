@@ -5023,7 +5023,7 @@ open class PkgInspectorHost : ConverterActivity() {
             runOnUiThread {
                 loading.dismiss()
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
-                if(bytes==null) { Toast.makeText(this,localizedInspectorText("Aperçu impossible."),Toast.LENGTH_SHORT).show(); return@runOnUiThread }
+                if(bytes==null || (count>0 && bytes.size!=count)) { Toast.makeText(this,localizedInspectorText("Aperçu impossible."),Toast.LENGTH_SHORT).show(); return@runOnUiThread }
                 when {
                     image -> {
                         val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
@@ -5084,7 +5084,7 @@ open class PkgInspectorHost : ConverterActivity() {
                         if(treeEntry!=null) readTreeFileRange(uri,sourceExtension,treeEntry,requested,amount)
                         else readInspectorRange(uri,sourceExtension,path,requested,amount)
                     } catch (_:Exception) { null }
-                    val rendered=bytes?.toString(Charsets.UTF_8)?.replace("\u0000","")
+                    val rendered=if(bytes==null || (amount>0 && bytes.size!=amount)) null else bytes.toString(Charsets.UTF_8).replace("\u0000","")
                     runOnUiThread {
                         busy=false
                         if(isFinishing || isDestroyed || generation!=inspectionGeneration || !dialog.isShowing) return@runOnUiThread
@@ -5145,7 +5145,7 @@ open class PkgInspectorHost : ConverterActivity() {
                             val amount=minOf(pageSize.toLong(),fileSize-offset).toInt()
                             val data=if(treeEntry!=null) readTreeFileRange(uri,sourceExtension,treeEntry,offset,amount)
                                 else readInspectorRange(uri,sourceExtension,path,offset,amount)
-                            if(data==null || data.isEmpty()) throw IOException("Lecture impossible à l'offset $offset")
+                            if(data==null || data.size!=amount) throw IOException("Lecture incomplète à l'offset $offset : ${data?.size ?: 0}/$amount octets")
                             data.indices.step(16).forEach { row ->
                                 val end=minOf(row+16,data.size)
                                 writer.append(String.format(Locale.ROOT,"%08X   ",offset+row))
@@ -5221,7 +5221,7 @@ open class PkgInspectorHost : ConverterActivity() {
                         if(treeEntry!=null) readTreeFileRange(uri,sourceExtension,treeEntry,requested,amount)
                         else readInspectorRange(uri,sourceExtension,path,requested,amount)
                     } catch (_:Exception) { null }
-                    val rendered=bytes?.let { data ->
+                    val rendered=if(bytes==null || (amount>0 && bytes.size!=amount)) null else bytes.let { data ->
                         buildString {
                             append(String.format(Locale.ROOT,"OFFSET     HEX BYTES                                           ASCII%n"))
                             append("────────────────────────────────────────────────────────────────────────\n")

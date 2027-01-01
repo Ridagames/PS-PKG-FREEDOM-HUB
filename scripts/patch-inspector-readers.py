@@ -316,7 +316,8 @@ tests = """    #[test]
         );
         let src = open_image(img).unwrap();
         assert!(src.files().is_empty());
-        assert_eq!(src.empty_dirs(), ["empty"]);
+        let dirs: Vec<&str> = src.empty_dirs().iter().map(String::as_str).collect();
+        assert_eq!(dirs, ["empty"]);
     }
 
     #[test]

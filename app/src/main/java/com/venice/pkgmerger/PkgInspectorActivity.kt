@@ -3148,30 +3148,49 @@ open class PkgInspectorHost : ConverterActivity() {
         return merged.toString()
     }
 
+    private fun bindPayloadToEdits(editsJson:String,payloadKey:String,fakePkg:Boolean):String {
+        val edits=org.json.JSONArray(editsJson)
+        var payloadOperations=0
+        for(index in 0 until edits.length()) {
+            val edit=edits.optJSONObject(index) ?: continue
+            if(edit.optString("op")=="add" || edit.optString("op")=="replace") {
+                val from=if(fakePkg) "flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/$payloadKey" else payloadKey
+                edit.put("from",from)
+                payloadOperations++
+            }
+        }
+        if(payloadOperations!=1) throw IOException("Une seule opération d'ajout/remplacement est attendue par fichier sélectionné.")
+        return edits.toString()
+    }
+
     private fun queueOrStartPs3PkgEdit(editsJson:String,source:Uri,addUri:Uri?=null) {
         if(queuedPs3PkgSource!=null && queuedPs3PkgSource!=source) {
             showStyledText("MODIFICATIONS PS3 EN ATTENTE","Termine ou annule les modifications en attente avant de changer de PKG.",false)
             return
         }
-        if(addUri!=null && queuedPs3PkgAddUri!=null) {
-            showStyledText("MODIFICATIONS PS3","Une seule opération d'ajout/remplacement avec fichier externe est actuellement autorisée par reconstruction. Reconstruis d'abord les modifications en attente.",false)
-            return
+        val payloads=linkedMapOf<String,Uri>().apply { putAll(queuedPs3PkgAddUris) }
+        var incoming=editsJson
+        if(addUri!=null) {
+            val key="payload_${payloads.size}"
+            incoming=runCatching { bindPayloadToEdits(editsJson,key,false) }.getOrElse {
+                showStyledText("FICHIER PS3 INVALIDE",it.message ?: "Opération invalide.",false); return
+            }
+            payloads[key]=addUri
         }
-        val combined=runCatching { mergeEditJson(queuedPs3PkgEditsJson,editsJson) }.getOrElse {
+        val combined=runCatching { mergeEditJson(queuedPs3PkgEditsJson,incoming) }.getOrElse {
             showStyledText("MODIFICATION PS3 INVALIDE",it.message ?: "Opération invalide.",false); return
         }
-        val payload=addUri ?: queuedPs3PkgAddUri
         val description=pkgEditDescription(editsJson)
         showStyledChoices(description+"\nLe PKG original restera intact. Tu peux continuer à modifier l'arborescence avant de créer le nouveau package.",listOf("ANNULER","CONTINUER LES MODIFICATIONS","RECONSTRUIRE LE PKG")) { choice ->
             when(choice) {
                 1 -> {
                     queuedPs3PkgEditsJson=combined
-                    queuedPs3PkgAddUri=payload
+                    queuedPs3PkgAddUris=payloads
                     queuedPs3PkgSource=source
                     treeStatus.text="MODIFICATIONS PS3 EN ATTENTE • ${org.json.JSONArray(combined).length()} opération(s)"
                     rebuildActionStrip()
                 }
-                2 -> beginPs3PkgRebuild(combined,source,payload)
+                2 -> beginPs3PkgRebuild(combined,source,payloads)
             }
         }
     }
@@ -3181,25 +3200,29 @@ open class PkgInspectorHost : ConverterActivity() {
             showStyledText("MODIFICATIONS FAKE PKG EN ATTENTE","Termine ou annule les modifications en attente avant de changer de PKG.",false)
             return
         }
-        if(addUri!=null && queuedFakePkgAddUri!=null) {
-            showStyledText("MODIFICATIONS FAKE PKG","Une seule opération d'ajout/remplacement avec fichier externe est actuellement autorisée par reconstruction. Reconstruis d'abord les modifications en attente.",false)
-            return
+        val payloads=linkedMapOf<String,Uri>().apply { putAll(queuedFakePkgAddUris) }
+        var incoming=editsJson
+        if(addUri!=null) {
+            val key="payload_${payloads.size}.bin"
+            incoming=runCatching { bindPayloadToEdits(editsJson,key,true) }.getOrElse {
+                showStyledText("FICHIER FAKE PKG INVALIDE",it.message ?: "Opération invalide.",false); return
+            }
+            payloads[key]=addUri
         }
-        val combined=runCatching { mergeEditJson(queuedFakePkgEditsJson,editsJson) }.getOrElse {
+        val combined=runCatching { mergeEditJson(queuedFakePkgEditsJson,incoming) }.getOrElse {
             showStyledText("MODIFICATION FAKE PKG INVALIDE",it.message ?: "Opération invalide.",false); return
         }
-        val payload=addUri ?: queuedFakePkgAddUri
         val description=pkgEditDescription(editsJson)
         showStyledChoices(description+"\nLe package original restera intact. Tu peux continuer à modifier l'arborescence avant de créer le nouveau package.",listOf("ANNULER","CONTINUER LES MODIFICATIONS","RECONSTRUIRE LE PKG")) { choice ->
             when(choice) {
                 1 -> {
                     queuedFakePkgEditsJson=combined
-                    queuedFakePkgAddUri=payload
+                    queuedFakePkgAddUris=payloads
                     queuedFakePkgSource=source
                     treeStatus.text="MODIFICATIONS FAKE PKG EN ATTENTE • ${org.json.JSONArray(combined).length()} opération(s)"
                     rebuildActionStrip()
                 }
-                2 -> beginFakePkgRebuild(combined,source,payload)
+                2 -> beginFakePkgRebuild(combined,source,payloads)
             }
         }
     }

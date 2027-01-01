@@ -5024,7 +5024,7 @@ open class PkgInspectorHost : ConverterActivity() {
                     val complete=runCatching {
                         buildString {
                             append("OFFSET     HEX BYTES                                           ASCII\n")
-                            append("────────────────────────────────────────────────────────────────────────\\n")
+                            append("────────────────────────────────────────────────────────────────────────\n")
                             var offset=0L
                             while(offset<fileSize) {
                                 val amount=minOf(pageSize.toLong(),fileSize-offset).toInt()

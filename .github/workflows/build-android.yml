@@ -145,18 +145,18 @@ jobs:
           # un output distinct est détecté par edit_job::elsewhere(req), sans patch du core.
           python3 - <<'PY'
           from pathlib import Path
-          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/convert.rs")
+          path = Path("crates/ps5-dump-forge-core/src/convert.rs")
           source = path.read_text()
           expected = "    let in_place = rebuild && !crate::edit_job::elsewhere(req);"
           if source.count(expected) != 1:
               raise SystemExit("Dump Forge v0.7.3 : gestion native de la reconstruction non destructive absente")
           import subprocess
           commit = subprocess.check_output(
-              ["git", "-C", "native/ps5-dump-forge", "rev-parse", "HEAD"], text=True
+              ["git", "-C", ".", "rev-parse", "HEAD"], text=True
           ).strip()
           if commit != "431ebd649ca35a1200d2ed271ebb8d16456d2032":
               raise SystemExit(f"Révision Dump Forge inattendue : {commit}")
-          writer = Path("native/ps5-dump-forge/vendor/ps5upload-fpkg/src/ps4_pkg_write.rs").read_text()
+          writer = Path("vendor/ps5upload-fpkg/src/ps4_pkg_write.rs").read_text()
           for feature in ["pub chunks: usize,", "pub left_out_trophy: Option<String>,"]:
               if writer.count(feature) != 1:
                   raise SystemExit(f"Dump Forge v0.7.3 : fonctionnalité PS4 PlayGo/trophées absente : {feature}")
@@ -167,7 +167,7 @@ jobs:
           # via SafOutputAdapter ; seuls SMB/NFS/FTP restent bloqués comme sources/sorties réseau.
           python3 - <<'PY'
           from pathlib import Path
-          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/edit_job.rs")
+          path = Path("crates/ps5-dump-forge-core/src/edit_job.rs")
           source = path.read_text()
           replacements = [
               (
@@ -208,7 +208,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          root = Path("native/ps5-dump-forge")
+          root = Path(".")
           if not (root / "Cargo.toml").is_file():
               root = Path(".")
           if not (root / "Cargo.toml").is_file():
@@ -301,14 +301,14 @@ jobs:
           PY
 
           # Android SAF works with bounded buffers: avoid the desktop 64 MiB staging windows.
-          REMOTE_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-core/src/remote.rs
+          REMOTE_FILE=crates/ps5-dump-forge-core/src/remote.rs
           sed -i 's/const WINDOW_MAX: usize = 64 << 20;/const WINDOW_MAX: usize = 4 << 20;/' "$REMOTE_FILE"
           sed -i 's/const WRITE_CHUNK: usize = 64 << 20;/const WRITE_CHUNK: usize = 4 << 20;/' "$REMOTE_FILE"
 
           # PFS has no on-disk free-block bitmap: derive free contiguous runs from live inode extents.
           python3 - <<'PY'
           from pathlib import Path
-          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-pfs/src/edit.rs")
+          path = Path("crates/ps5-dump-forge-pfs/src/edit.rs")
           source = path.read_text()
           needle = "    fn put(\n        &mut self,\n        c: &mut Changes,"
           allocator = """    /// Finds a contiguous run not referenced by any live inode.
@@ -350,7 +350,7 @@ jobs:
           source = source.replace(needle, allocator + needle, 1)
 
           # Reuse deleted inode slots and their released extents for new PFS files and folders.
-          image_path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-pfs/src/image.rs")
+          image_path = Path("crates/ps5-dump-forge-pfs/src/image.rs")
           image_source = image_path.read_text()
           inode_signature = "pub(crate) fn inode(\n"
           plain_signature = "fn inode(\n"
@@ -670,7 +670,7 @@ jobs:
           path.write_text(source)
 
           # Allow crash-journal recovery through an already-open SAF descriptor.
-          patch_path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-patch/src/lib.rs")
+          patch_path = Path("crates/ps5-dump-forge-patch/src/lib.rs")
           patch_source = patch_path.read_text()
           recover_anchor = "/// Refuses writes past the image's end and a free write overlapping any other."
           recover_impl = """/// Recover a transaction through a caller-owned seekable descriptor.
@@ -691,11 +691,11 @@ jobs:
           PY
 
           # Le pont Android est ajouté au workspace amont pour réutiliser son Cargo.lock.
-          cp -R native/ps5-engine native/ps5-dump-forge/android-bridge
+          cp -R ../ps5-engine android-bridge
           python3 - <<'PY'
           from pathlib import Path
 
-          root = Path("native/ps5-dump-forge")
+          root = Path(".")
           workspace = root / "Cargo.toml"
           manifest = workspace.read_text()
           needle = '  "app/src-tauri",'
@@ -733,7 +733,7 @@ jobs:
           # Ajoute au core un accès borné à un fichier interne, sans extraction.
           python3 - <<'PY'
           from pathlib import Path
-          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/lib.rs")
+          path = Path("crates/ps5-dump-forge-core/src/lib.rs")
           source = path.read_text()
           needle = 'pub fn inspect(path: &Path) -> anyhow::Result<Inspection> {'
           addition = '''/// Reads a bounded range from one indexed file without extracting the package.
@@ -759,7 +759,7 @@ jobs:
           path.write_text(source)
           PY
 
-          TREE_FILE=native/ps5-dump-forge/crates/ps5-dump-forge-fpkg/src/tree.rs
+          TREE_FILE=crates/ps5-dump-forge-fpkg/src/tree.rs
           sed -i 's/const MAX_INODES: u64 = 4_000_000;/const MAX_INODES: u64 = 500_000;/' "$TREE_FILE"
           sed -i 's/const MAX_ENTRIES: usize = 1_000_000;/const MAX_ENTRIES: usize = 250_000;/' "$TREE_FILE"
           sed -i 's/const MAX_PATH_BYTES: usize = 256 << 20;/const MAX_PATH_BYTES: usize = 32 << 20;/' "$TREE_FILE"
@@ -769,7 +769,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/remote.rs")
+          path = Path("crates/ps5-dump-forge-core/src/remote.rs")
           source = path.read_text()
           old = '''        // ponytail: a `.pkg` or an archive isn't read (their readers take a local path).
                   Kind::Pkg | Kind::Archive(_) => bail!(
@@ -819,7 +819,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          convert = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/convert.rs")
+          convert = Path("crates/ps5-dump-forge-core/src/convert.rs")
           source = convert.read_text()
           old = (
               "    if crate::net::is_network(path) {\n"
@@ -839,7 +839,7 @@ jobs:
               raise SystemExit("Routage open_source Dump Forge introuvable ou ambigu")
           convert.write_text(source.replace(old, new, 1))
 
-          inspect = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/inspect.rs")
+          inspect = Path("crates/ps5-dump-forge-core/src/inspect.rs")
           source = inspect.read_text()
           old = "    let net = crate::net::is_network(path);"
           new = "    let net = crate::net::is_network(path) || crate::remote::is_remote(path);"
@@ -850,7 +850,7 @@ jobs:
           # Le test amont attendait l'ancien refus de tous les PKG distants.
           # Désormais un PKG distant est réellement ouvert : son faux PKG doit échouer
           # au contrôle de format, tandis que les opérations d'écriture restent refusées.
-          net = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/net.rs")
+          net = Path("crates/ps5-dump-forge-core/src/net.rs")
           source = net.read_text()
           start = source.index("    fn a_peer_is_read_only_here() {")
           end = source.find("\n    #[test]", start)
@@ -870,7 +870,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          path = Path("native/ps5-dump-forge/vendor/ps5upload-pkg/src/ps3.rs")
+          path = Path("vendor/ps5upload-pkg/src/ps3.rs")
           source = path.read_text()
           pattern = re.compile(
               r"(?m)^(?P<i>[ \t]*)if name_size == 0\r?\n"
@@ -906,7 +906,7 @@ jobs:
           # Expose un index PS3 borné et validé pour Pkg Inspector (lecture seule).
           python3 - <<'PY'
           from pathlib import Path
-          path = Path("native/ps5-dump-forge/vendor/ps5upload-pkg/src/ps3.rs")
+          path = Path("vendor/ps5upload-pkg/src/ps3.rs")
           source = path.read_text()
           marker = "/// Reads a PS3 package. `size` is the file's length (for \"complete\")."
           if marker not in source:
@@ -1112,7 +1112,7 @@ jobs:
           # PS4 writer: sortie SAF distante et vérification sans copie locale.
           python3 - <<'PY'
           from pathlib import Path
-          root = Path("native/ps5-dump-forge")
+          root = Path(".")
 
           # Preserve File::set_len semantics; writing at the new EOF does not truncate.
           pkg_lib = root / "vendor/ps5upload-fpkg/src/lib.rs"
@@ -1391,7 +1391,7 @@ jobs:
           # le lecteur réseau le refusera ensuite explicitement (copie locale requise).
           python3 - <<'PY'
           from pathlib import Path
-          path = Path("native/ps5-dump-forge/crates/ps5-dump-forge-core/src/convert.rs")
+          path = Path("crates/ps5-dump-forge-core/src/convert.rs")
           source = path.read_text()
           needle = '        let net = crate::net::is_network(path);\n'
           addition = '''        if net && path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("pkg")) {
@@ -1408,7 +1408,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          root = Path("native/ps5-dump-forge")
+          root = Path(".")
           errors = []
           checks = 0
           def need(path, needle, expected=1, label=None):

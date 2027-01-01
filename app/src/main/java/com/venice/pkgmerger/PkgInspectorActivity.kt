@@ -1708,10 +1708,14 @@ open class PkgInspectorHost : ConverterActivity() {
                 inspection=result
                 treeEntries=index.first
                 childrenByParent=index.second
+                indexedTrophies=result.files.filter { it.readable && isTrophyFile(it.path) }
+                indexedActivities=result.files.filter { it.readable && isActivityFile(it.path) }
+                indexedExecutables=result.files.filter { it.readable && isExecutableFile(it.path) }
                 expanded.clear()
                 expanded.addAll(treeEntries.filter { it.directory }.map { it.path })
                 treeRootAddButton?.visibility=View.GONE
-                treeStatus.text="DUMP "+result.platform+" • "+result.files.size+" FICHIERS • "+humanSize(result.totalBytes)
+                val unreadableCount=result.files.count { !it.readable || it.size<0L }
+                treeStatus.text="DUMP "+result.platform+" • "+result.files.size+" FICHIERS"+(if(unreadableCount>0) " • INDEX PARTIEL : $unreadableCount NON LISIBLE(S)" else "")+" • "+humanSize(result.totalBytes)
                 metadata.text=styledInfo(buildString {
                     append("DOSSIER : ").append(folderName)
                     append("\\nTYPE : ").append(result.kind)

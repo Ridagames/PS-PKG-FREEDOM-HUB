@@ -1598,12 +1598,17 @@ jobs:
           if count != 1:
               raise SystemExit("PFS parse_inode function anchor missing")
           old_call = "out.push(parse_inode(ino, d, if ino == 0 { 0 } else { -1 }, ndblock)?);"
-          new_call = """let parsed = parse_inode(image, ino, d, if ino == 0 { 0 } else { -1 }, ndblock)?;
-              if let Some(inode) = &parsed {
-                  let pointer_bytes = (inode.data_blocks.len() + inode.indirect_blocks.len())
-                      .saturating_mul(std::mem::size_of::<u64>()) as u64;
+          new_call = """let fill = if ino == 0 { 0 } else { -1 };
+              let indirect_present = le32(d, 0x94).is_some_and(|block| block != 0 && block != u32::MAX);
+              let contiguous = (1..12).all(|index| le32(d, 0x64 + index * 4) == Some(fill as u32)) && !indirect_present;
+              if !contiguous {
+                  let size = le64(d, 8).unwrap_or(0);
+                  let needed = size.div_ceil(BLOCK).max(1);
+                  let pointer_bytes = needed.saturating_mul(std::mem::size_of::<u64>() as u64)
+                      .saturating_add(if indirect_present { BLOCK } else { 0 });
                   budget.charge(pointer_bytes)?;
               }
+              let parsed = parse_inode(image, ino, d, fill, ndblock)?;
               out.push(parsed);"""
           if source.count(old_call) != 1:
               raise SystemExit("PFS inode parser call anchor missing")

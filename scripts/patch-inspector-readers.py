@@ -408,16 +408,16 @@ pfs = replace_once(
 pfs = replace_once(
     pfs,
     """        if inode.mode & INODE_DIR == 0 {
-            return Err(self.bad(&format!("directory {prefix}: inode {dir} is not a directory")));
+            return Err(self.bad("a directory entry points to a non-directory inode"));
         }
         if !budget.inodes.insert(dir) {
-            return Err(self.bad(&format!("directory {prefix}: directory inode {dir} is linked more than once")));
+            return Err(self.bad("a directory inode is linked more than once (cycle or hard link)"));
         }""",
     """        if inode.mode & INODE_DIR == 0 {
-            return Err(self.bad(&format!("directory {prefix}: inode {dir} is not a directory")));
+            return Err(self.bad("a directory entry points to a non-directory inode"));
         }
         if !budget.inodes.insert(dir) {
-            return Err(self.bad(&format!("directory {prefix}: directory inode {dir} is linked more than once")));
+            return Err(self.bad("a directory inode is linked more than once (cycle or hard link)"));
         }
         if !inode.contiguous() {
             return Err(self.bad(&format!(

@@ -8,6 +8,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Résolution de chemins exFAT depuis la racine d'un volume/partition exFAT brut.
@@ -121,6 +122,41 @@ internal class ExfatPathEditor(
                 if ((item.optInt("attributes") and 0x10) != 0) throw IOException("Le chemin sélectionné est un dossier, pas un fichier")
                 val first=item.getLong("firstCluster")
                 val dataLength=item.getLong("dataLength")
+                // Un remplacement de taille différente reçoit d'abord une nouvelle plage de clusters.
+                // L'ancien fichier reste intact jusqu'à ce que le nouveau soit écrit et indexé.
+                val staged=File.createTempFile("exfat-replace-",".bin",app.cacheDir)
+                try {
+                    val replacementLength=copyAddSource(replacementUri,staged)
+                    if(replacementLength<=0L) throw IOException("Le fichier de remplacement est vide")
+                    if(replacementLength!=dataLength) {
+                        val parentPath=parts.dropLast(1).joinToString("/")
+                        val originalName=parts.last()
+                        var temporaryPath:String?=null
+                        repeat(64) {
+                            if(temporaryPath!=null) return@repeat
+                            val token=UUID.randomUUID().toString().replace("-","").uppercase(Locale.ROOT)
+                            val tempName=if(originalName.length<=token.length) token.take(originalName.length)
+                                else (token+"R".repeat(originalName.length-token.length))
+                            val candidate=if(parentPath.isBlank()) tempName else "$parentPath/$tempName"
+                            try {
+                                addEntry(candidate,staged,replacementLength,false)
+                                temporaryPath=candidate
+                            } catch(error:Exception) {
+                                if(!error.message.orEmpty().contains("existe déjà",true)) throw error
+                            }
+                        }
+                        val stagedPath=temporaryPath ?: throw IOException("Impossible de réserver un nom temporaire exFAT pour le remplacement")
+                        try {
+                            deletePath(normalizedPath)
+                            renameFilePath(stagedPath,normalizedPath)
+                        } catch(error:Exception) {
+                            throw IOException("Le nouveau fichier est conservé sous « $stagedPath » ; finalisation du remplacement impossible : "+(error.message ?: error.javaClass.simpleName),error)
+                        }
+                        return ExfatInPlaceEditor.ReplaceResult(replacementLength,0)
+                    }
+                } finally {
+                    staged.delete()
+                }
                 if(dataLength<=0L) {
                     throw IOException("Fichier exFAT vide : remplacement direct impossible")
                 }
@@ -601,6 +637,118 @@ internal class ExfatPathEditor(
         } finally {
             directoryPayload?.delete()
         }
+    }
+
+    /** Renomme un fichier après remplacement en conservant exactement le nombre d'entrées secondaires. */
+    private fun renameFilePath(oldPath:String,newPath:String) {
+        val oldParts=oldPath.replace('\\','/').trim('/').split('/')
+        val newParts=newPath.replace('\\','/').trim('/').split('/')
+        if(oldParts.size!=newParts.size || oldParts.dropLast(1)!=newParts.dropLast(1)) {
+            throw IOException("Le renommage exFAT de remplacement doit rester dans le même dossier")
+        }
+        val oldName=oldParts.last()
+        val newName=newParts.last()
+        if(oldName.length!=newName.length) throw IOException("Le nom temporaire exFAT ne correspond pas à la longueur du nom original")
+        val boot=source.readSourceRange(partitionOffset,512)
+        if(boot.size<512 || !boot.copyOfRange(3,11).contentEquals("EXFAT   ".toByteArray())) throw IOException("Boot exFAT invalide pendant le renommage")
+        val sectorShift=boot[108].toInt() and 255
+        val clusterShift=boot[109].toInt() and 255
+        if(sectorShift !in 9..12 || clusterShift>25 || (boot[110].toInt() and 255)!=1) throw IOException("Géométrie exFAT non prise en charge pendant le renommage")
+        val sectorSize=1L shl sectorShift
+        val clusterSize=sectorSize*(1L shl clusterShift)
+        val volumeLength=u64(boot,72)
+        val fatOffset=u32(boot,80)
+        val fatLength=u32(boot,84)
+        val heapOffset=u32(boot,88)
+        val clusterCount=u32(boot,92)
+        val rootCluster=u32(boot,96)
+        val fatBytesLength=Math.multiplyExact(fatLength,sectorSize)
+        val volumeBytes=Math.multiplyExact(volumeLength,sectorSize)
+        if(clusterSize<=0L || clusterSize>MAX_DIRECTORY_BYTES || fatBytesLength<=0L || fatBytesLength>MAX_FAT_BYTES ||
+            fatBytesLength>Int.MAX_VALUE || volumeBytes<=0L || partitionOffset>source.sourceSize() ||
+            volumeBytes>source.sourceSize()-partitionOffset) throw IOException("Géométrie exFAT invalide pendant le renommage")
+        val fatAt=Math.addExact(partitionOffset,Math.multiplyExact(fatOffset,sectorSize))
+        val fat=source.readSourceRange(fatAt,fatBytesLength.toInt())
+        val volume=Volume(sectorSize,clusterSize,heapOffset,clusterCount,fat)
+        val rootDirectory=volume.readDirectory(rootCluster)
+        var upcaseOffset=0
+        var upcaseFirst=-1L
+        var upcaseLength=-1L
+        var upcaseChecksum=-1L
+        while(upcaseOffset+ENTRY_SIZE<=rootDirectory.size) {
+            val kind=rootDirectory[upcaseOffset].toInt() and 255
+            if(kind==0) break
+            if(kind==0x82) {
+                upcaseChecksum=u32(rootDirectory,upcaseOffset+4)
+                upcaseFirst=u32(rootDirectory,upcaseOffset+20)
+                upcaseLength=u64(rootDirectory,upcaseOffset+24)
+                break
+            }
+            upcaseOffset+=ENTRY_SIZE
+        }
+        if(upcaseFirst<2L || upcaseLength<=0L || upcaseLength>MAX_DIRECTORY_BYTES || upcaseLength>Int.MAX_VALUE) {
+            throw IOException("Table up-case exFAT introuvable pendant le renommage")
+        }
+        val upcaseBytes=volume.readDirectory(upcaseFirst,upcaseLength,true)
+        if(upcaseBytes.size.toLong()!=upcaseLength) throw IOException("Lecture de la table up-case exFAT incomplète")
+        val upcase=decodeUpcaseTable(upcaseBytes,upcaseChecksum)
+        var directoryFirst=rootCluster
+        var directoryNoFatChain=false
+        var directory=rootDirectory
+        for(part in oldParts.dropLast(1)) {
+            val folder=findEntryWithUpcase(directory,part,upcase) ?: throw IOException("Dossier parent exFAT introuvable : $part")
+            if((folder.optInt("attributes") and 0x10)==0) throw IOException("Le parent du fichier n'est pas un dossier")
+            directoryFirst=folder.getLong("firstCluster")
+            val length=folder.getLong("dataLength")
+            directoryNoFatChain=folder.optBoolean("noFatChain")
+            if(directoryFirst<2L || length<=0L) throw IOException("Dossier parent exFAT invalide")
+            directory=volume.readDirectory(directoryFirst,length,directoryNoFatChain)
+        }
+        if(findEntryWithUpcase(directory,newName,upcase)!=null) throw IOException("Un fichier portant déjà le nom original existe dans le dossier")
+        val item=findEntryWithUpcase(directory,oldName,upcase) ?: throw IOException("Fichier temporaire exFAT introuvable après remplacement")
+        val recordOffset=item.getLong("recordOffset")
+        if(recordOffset<0L || recordOffset>directory.size.toLong()-ENTRY_SIZE) throw IOException("Entry-set exFAT hors limites pendant le renommage")
+        val secondaryCount=directory[recordOffset.toInt()+1].toInt() and 255
+        val entrySetLength=(secondaryCount+1)*ENTRY_SIZE
+        val nameUnits=newName.toCharArray()
+        val filenameEntries=(nameUnits.size+14)/15
+        if(secondaryCount!=filenameEntries+1 || recordOffset>directory.size.toLong()-entrySetLength) {
+            throw IOException("Entry-set exFAT incompatible avec le nom original")
+        }
+        val entrySet=directory.copyOfRange(recordOffset.toInt(),recordOffset.toInt()+entrySetLength)
+        for(index in 0 until filenameEntries) {
+            val at=(2+index)*ENTRY_SIZE
+            for(unit in 0 until 15) {
+                val nameIndex=index*15+unit
+                val value=if(nameIndex<nameUnits.size) nameUnits[nameIndex].code else 0
+                entrySet[at+2+unit*2]=(value and 255).toByte()
+                entrySet[at+3+unit*2]=((value ushr 8) and 255).toByte()
+            }
+        }
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(ENTRY_SIZE+4,exfatNameHash(nameUnits,upcase).toShort())
+        ByteBuffer.wrap(entrySet).order(ByteOrder.LITTLE_ENDIAN).putShort(2,exfatEntrySetChecksum(entrySet).toShort())
+        val segments=volume.mapRange(directoryFirst,directory.size.toLong(),directoryNoFatChain,recordOffset,entrySetLength.toLong())
+        val patches=ArrayList<SourceRangePatch>()
+        var covered=0
+        for(segment in segments) {
+            val relative=segment.logicalOffset-recordOffset
+            if(relative!=covered.toLong() || segment.length<=0 || relative<0L || relative>entrySet.size.toLong()-segment.length) {
+                throw IOException("Cartographie de renommage exFAT incohérente")
+            }
+            val expected=source.readSourceRange(segment.sourceOffset,segment.length)
+            val indexed=directory.copyOfRange(segment.logicalOffset.toInt(),segment.logicalOffset.toInt()+segment.length)
+            if(!expected.contentEquals(indexed)) throw IOException("Le répertoire exFAT a changé pendant le renommage")
+            patches+=SourceRangePatch(segment.sourceOffset,expected,entrySet.copyOfRange(relative.toInt(),relative.toInt()+segment.length))
+            covered+=segment.length
+        }
+        if(covered!=entrySetLength) throw IOException("Renommage exFAT incomplet")
+        val dirty=markVolumeDirty(boot,sectorSize)
+        try { source.writeSourceSegments(patches) }
+        catch(error:Exception) {
+            if(!error.message.orEmpty().contains("restauration impossible",true)) runCatching { clearVolumeDirty(dirty,null) }.onFailure(error::addSuppressed)
+            throw IOException("Échec du renommage final exFAT",error)
+        }
+        clearVolumeDirty(dirty,null)
     }
 
     private fun copyAddSource(uri:Uri,destination:File):Long {

@@ -1693,6 +1693,31 @@ jobs:
               raise SystemExit("PFS added inode constructor anchor missing")
           source = source.replace(old_new, new_new, 1)
 
+          # The path-table collision resolver also creates an inode directly.
+          # Keep this special inode contiguous while initializing the new map fields.
+          old_resolver_inode = """*slot = Some(Inode {
+              mode: FILE_MODE,
+              nlink: 1,
+              flags: INTERNAL,
+              size: len,
+              block: at,
+              blocks: need,
+          });"""
+          new_resolver_inode = """*slot = Some(Inode {
+              mode: FILE_MODE,
+              nlink: 1,
+              flags: INTERNAL,
+              size: len,
+              block: at,
+              blocks: need,
+              data_blocks: Vec::new(),
+              indirect_blocks: Vec::new(),
+              fragmented: false,
+          });"""
+          if source.count(old_resolver_inode) != 1:
+              raise SystemExit("PFS collision-resolver inode constructor anchor missing")
+          source = source.replace(old_resolver_inode, new_resolver_inode, 1)
+
           delete_pattern = re.compile(
               r"if inode\.fragmented \{\s*for &block in inode\.direct_blocks\.iter\(\)\.take\(inode\.blocks as usize\) \{"
               r"\s*budget\.grow\(&mut c\.unavailable\)\?;\s*"

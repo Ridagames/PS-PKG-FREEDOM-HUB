@@ -1664,10 +1664,10 @@ jobs:
               raise SystemExit("PFS allocator memory-accounting anchor missing")
           source = source.replace(old_count, new_count, 1)
           runs_memory_pattern = re.compile(
-              r"let used = self\\.inodes\\.iter\\(\\)\\.flatten\\(\\)\\.count\\(\\);\\n"
-              r"\\s*let bytes = \\(used as u64 \\+ 1\\) \\* size_of::<\\(u64, u64\\)>\\(\\) as u64;\\n"
-              r"\\s*budget\\.charge\\(bytes\\)\\?;\\n"
-              r"\\s*let mut runs = Vec::with_capacity\\(used \\+ 1\\);",
+              r"let used = self\.inodes\.iter\(\)\.flatten\(\)\.count\(\);\n"
+              r"\s*let bytes = \(used as u64 \+ 1\) \* size_of::<\(u64, u64\)>\(\) as u64;\n"
+              r"\s*budget\.charge\(bytes\)\?;\n"
+              r"\s*let mut runs = Vec::with_capacity\(used \+ 1\);",
               re.S,
           )
           runs_memory_replacement = """let run_count = self.inodes.iter().flatten().map(|inode| {

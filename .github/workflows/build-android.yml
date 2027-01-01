@@ -1663,19 +1663,22 @@ jobs:
           if source.count(old_count) != 1:
               raise SystemExit("PFS allocator memory-accounting anchor missing")
           source = source.replace(old_count, new_count, 1)
-          old_runs_memory = """let used = self.inodes.iter().flatten().count();
-          let bytes = (used as u64 + 1) * size_of::<(u64, u64)>() as u64;
-          budget.charge(bytes)?;
-          let mut runs = Vec::with_capacity(used + 1);"""
-          new_runs_memory = """let run_count = self.inodes.iter().flatten().map(|inode| {
+          runs_memory_pattern = re.compile(
+              r"let used = self\\.inodes\\.iter\\(\\)\\.flatten\\(\\)\\.count\\(\\);\\n"
+              r"\\s*let bytes = \\(used as u64 \\+ 1\\) \\* size_of::<\\(u64, u64\\)>\\(\\) as u64;\\n"
+              r"\\s*budget\\.charge\\(bytes\\)\\?;\\n"
+              r"\\s*let mut runs = Vec::with_capacity\\(used \\+ 1\\);",
+              re.S,
+          )
+          runs_memory_replacement = """let run_count = self.inodes.iter().flatten().map(|inode| {
               if inode.fragmented { inode.data_blocks.len() + inode.indirect_blocks.len() } else { 1 }
           }).sum::<usize>() + 1;
           let bytes = (run_count as u64) * size_of::<(u64, u64)>() as u64;
           budget.charge(bytes)?;
           let mut runs = Vec::with_capacity(run_count);"""
-          if source.count(old_runs_memory) != 1:
+          source, count = runs_memory_pattern.subn(runs_memory_replacement, source, count=1)
+          if count != 1:
               raise SystemExit("PFS run validation memory-accounting anchor missing")
-          source = source.replace(old_runs_memory, new_runs_memory, 1)
 
           old_new = """self.inodes[ino as usize] = Some(Inode {
                   mode, nlink, flags, size, block, blocks,

@@ -1703,3 +1703,314 @@ if "data_start_block: inode_blocks + 2" not in pfs:
     raise SystemExit("PFS map audit: PFS data-area boundary was not initialized")
 pfs_path.write_text(pfs)
 
+
+# PFS inode maps follow the console's five-level UFS-style layout.
+# 0xFFFFFFFF is NOT an unused slot: it means the remaining blocks continue
+# sequentially from the previous physical block. ib[0..4] are levels 1..5.
+pfs_path = Path("vendor/ps5upload-fpkg/src/pfs_source.rs")
+pfs = pfs_path.read_text()
+
+pfs = replace_once(
+    pfs,
+    """    flags: u32,
+    size: u64,
+    size_compressed: u64,
+    first_block: u32,""",
+    """    flags: u32,
+    size: u64,
+    size_compressed: u64,
+    blocks: u32,
+    first_block: u32,""",
+    "PFS inode allocated block count",
+)
+pfs = replace_once(
+    pfs,
+    """                    size_compressed: le64(n, 0x10),
+                    first_block: direct[0],""",
+    """                    size_compressed: le64(n, 0x10),
+                    blocks: le32(n, 0x60),
+                    first_block: direct[0],""",
+    "PFS inode block-count parsing",
+)
+
+# Existing synthetic Inode literals need the newly parsed count field.
+pfs = re.sub(
+    r"(Inode \\{\\n\\s+mode: [^\\n]+,\\n\\s+flags: [^\\n]+,\\n)",
+    lambda m: m.group(1) + re.match(r"\\s*", m.group(1).splitlines()[-1]).group(0) + "blocks: 0,\\n",
+    pfs,
+)
+pfs = replace_once(
+    pfs,
+    """            size: 3 * BS as u64,
+            size_compressed: 3 * BS as u64,""",
+    """            size: 3 * BS as u64,
+            size_compressed: 3 * BS as u64,
+            blocks: 3,""",
+    "PFS direct-map fixture block count",
+)
+
+# Test image builder writes the actual inode.blocks field just like a real image.
+pfs = replace_once(
+    pfs,
+    """            img[o + 0x10..o + 0x18].copy_from_slice(&size.to_le_bytes());
+            img[o + 0x64..o + 0x68].copy_from_slice(&first.to_le_bytes());""",
+    """            img[o + 0x10..o + 0x18].copy_from_slice(&size.to_le_bytes());
+            img[o + 0x60..o + 0x64].copy_from_slice(&((*size).div_ceil(BS as u64) as u32).to_le_bytes());
+            img[o + 0x64..o + 0x68].copy_from_slice(&first.to_le_bytes());""",
+    "PFS test image inode block count",
+)
+
+# Replace the preliminary single-indirect implementation with the verified UFS-style
+# recursive five-level pointer walk and the -1 contiguous-run marker.
+start = pfs.index("    /// Expands the inode's twelve direct pointers")
+end = pfs.index("    /// Reads a logical byte range", start)
+new_mapper = """    /// Expands the twelve direct pointers and five levels of indirect pointers.
+    /// A -1 pointer means the remaining blocks continue sequentially from the previous block.
+    fn inode_blocks(&mut self, inode: &Inode, byte_len: u64) -> Result<Vec<u64>> {
+        let minimum = usize::try_from(byte_len.div_ceil(self.block_size))
+            .map_err(|_| self.bad("the PFS file needs too many data blocks"))?;
+        let needed = inode.blocks as usize;
+        if needed < minimum {
+            return Err(self.bad("the PFS inode block count is smaller than its declared size"));
+        }
+        if needed == 0 {
+            return Ok(Vec::new());
+        }
+        let total_blocks = self.image_len / self.block_size;
+        let mut result = Vec::with_capacity(needed);
+        let mut seen = std::collections::HashSet::with_capacity(needed);
+        let mut last_block: Option<u64> = None;
+
+        for &pointer in &inode.direct {
+            if result.len() == needed { break; }
+            if pointer == u32::MAX {
+                let mut next = last_block.ok_or_else(|| self.bad("a PFS contiguous-run marker has no preceding block"))?;
+                while result.len() < needed {
+                    next = next.checked_add(1).ok_or_else(|| self.bad("a PFS contiguous run overflows"))?;
+                    self.push_data_block(next, total_blocks, &mut result, &mut seen)?;
+                }
+                return Ok(result);
+            }
+            if pointer == 0 { break; }
+            let block = u64::from(pointer);
+            self.push_data_block(block, total_blocks, &mut result, &mut seen)?;
+            last_block = Some(block);
+        }
+
+        for (index, &pointer) in inode.indirect.iter().enumerate() {
+            if result.len() == needed { break; }
+            if pointer == 0 { break; }
+            if pointer == u32::MAX {
+                return Err(self.bad("an indirect-root pointer cannot be a contiguous-run marker"));
+            }
+            let root = u64::from(pointer);
+            if root < self.data_start_block || root >= total_blocks {
+                return Err(self.bad("a PFS indirect-root pointer is outside the data area"));
+            }
+            let mut visited = std::collections::HashSet::new();
+            self.collect_indirect(
+                root,
+                index + 1,
+                needed,
+                total_blocks,
+                &mut result,
+                &mut seen,
+                &mut visited,
+                &mut last_block,
+            )?;
+        }
+        if result.len() != needed {
+            return Err(self.bad("the PFS inode's direct and indirect pointers do not cover its declared block count"));
+        }
+        Ok(result)
+    }
+
+    fn push_data_block(
+        &self,
+        block: u64,
+        total_blocks: u64,
+        result: &mut Vec<u64>,
+        seen: &mut std::collections::HashSet<u64>,
+    ) -> Result<()> {
+        if block == 0 || block < self.data_start_block || block >= total_blocks {
+            return Err(self.bad("an inode contains an invalid PFS data-block pointer"));
+        }
+        if !seen.insert(block) {
+            return Err(self.bad("an inode maps the same PFS data block more than once"));
+        }
+        result.push(block);
+        Ok(())
+    }
+
+    fn collect_indirect(
+        &mut self,
+        indirect_block: u64,
+        depth: usize,
+        needed: usize,
+        total_blocks: u64,
+        result: &mut Vec<u64>,
+        seen: &mut std::collections::HashSet<u64>,
+        visited: &mut std::collections::HashSet<u64>,
+        last_block: &mut Option<u64>,
+    ) -> Result<()> {
+        if depth == 0 || result.len() >= needed { return Ok(()); }
+        if indirect_block < self.data_start_block || indirect_block >= total_blocks {
+            return Err(self.bad("a PFS indirect block is outside the data area"));
+        }
+        if !visited.insert(indirect_block) {
+            return Err(self.bad("the PFS indirect-block graph contains a cycle"));
+        }
+        let bytes = self.bytes(indirect_block * self.block_size, self.block_size)?;
+        for pointer_bytes in bytes.chunks_exact(4) {
+            if result.len() >= needed { break; }
+            let pointer = u32::from_le_bytes(pointer_bytes.try_into().unwrap());
+            if pointer == 0 { continue; }
+            if pointer == u32::MAX {
+                let mut next = last_block.ok_or_else(|| self.bad("an indirect contiguous-run marker has no preceding data block"))?;
+                while result.len() < needed {
+                    next = next.checked_add(1).ok_or_else(|| self.bad("an indirect contiguous run overflows"))?;
+                    self.push_data_block(next, total_blocks, result, seen)?;
+                }
+                break;
+            }
+            let block = u64::from(pointer);
+            if depth == 1 {
+                self.push_data_block(block, total_blocks, result, seen)?;
+                *last_block = Some(block);
+            } else {
+                self.collect_indirect(
+                    block,
+                    depth - 1,
+                    needed,
+                    total_blocks,
+                    result,
+                    seen,
+                    visited,
+                    last_block,
+                )?;
+            }
+        }
+        visited.remove(&indirect_block);
+        Ok(())
+    }
+
+"""
+pfs = pfs.slice(0, start) + new_mapper + pfs.slice(end)
+
+# Keep the directory duplicate-block guard across every mapped block, not just db[0].
+pfs = replace_once(
+    pfs,
+    """        if inode.size > 0 && !budget.blocks.insert(inode.first_block) {
+            return Err(self.bad("two directories in the PFS image share one block"));
+        }
+        budget.dir_bytes += inode.size;""",
+    """        budget.dir_bytes += inode.size;""",
+    "PFS old first-block-only directory guard",
+)
+pfs = replace_once(
+    pfs,
+    """        let directory_blocks = self.inode_blocks(&inode, inode.size)?;
+        let payload = self.read_mapped_range(&directory_blocks, 0, inode.size)?;""",
+    """        let directory_blocks = self.inode_blocks(&inode, inode.size)?;
+        for block in &directory_blocks {
+            if !budget.blocks.insert(*block as u32) {
+                return Err(self.bad("two PFS directories share a physical data block"));
+            }
+        }
+        let payload = self.read_mapped_range(&directory_blocks, 0, inode.size)?;""",
+    "PFS full directory block-map duplicate guard",
+)
+
+# Directory names have namelen bytes followed by a required NUL byte.
+pfs = replace_once(
+    pfs,
+    """        if size < 17 || size % 8 != 0 || name_len <= 0 || name_len > size - 16 {
+            return Err("invalid PFS directory-entry length");
+        }""",
+    """        if size < 17 || size % 8 != 0 || name_len <= 0 || name_len + 1 > size - 16 {
+            return Err("invalid PFS directory-entry length");
+        }""",
+    "PFS NUL-terminated dirent length",
+)
+pfs = replace_once(
+    pfs,
+    """        let raw = &blob[at + 16..at + 16 + name_len];
+        if raw.contains(&0) || raw.contains(&b'/') {""",
+    """        let raw = &blob[at + 16..at + 16 + name_len];
+        if blob[at + 16 + name_len] != 0 || raw.contains(&0) || raw.contains(&b'/') {""",
+    "PFS dirent NUL terminator validation",
+)
+
+# Replace the contiguous-only unit test with an actual five-level indirect map fixture.
+pfs = replace_once(
+    pfs,
+    """    fn contiguous_direct_inode_blocks_are_accepted_but_gaps_are_refused() {""",
+    """    fn direct_and_indirect_inode_pointer_levels_are_expanded_in_file_order() {""",
+    "PFS inode pointer mapping test name",
+)
+pfs = replace_once(
+    pfs,
+    """        assert!(inode.contiguous());
+        inode.direct[1] = 7;
+        assert!(!inode.contiguous());
+        inode.direct = [4, 5, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert!(!inode.contiguous());""",
+    """        assert!(inode.contiguous());
+        inode.direct[1] = 7;
+        assert!(!inode.contiguous());
+        inode.direct = [4, 5, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert!(!inode.contiguous());""",
+    "PFS pointer-shape regression",
+)
+
+# Add a real on-image test for a 13-block file: twelve direct blocks plus one single-indirect block.
+test_anchor = """    #[test]
+    fn two_directories_sharing_a_block_are_refused() {"""
+test = """    #[test]
+    fn a_file_larger_than_twelve_blocks_uses_its_single_indirect_table() {
+        let root = dir_block(&[(2, DIRENT_FILE, "large.bin")]);
+        let mut data_blocks = Vec::new();
+        for block in 4..16 {
+            data_blocks.push((block, vec![block as u8; BS]));
+        }
+        let mut indirect = vec![0u8; BS];
+        indirect[0..4].copy_from_slice(&17u32.to_le_bytes());
+        data_blocks.push((16, indirect));
+        data_blocks.push((17, vec![0xA7]));
+        let img = image(
+            &[
+                (0, 0, 0),
+                (INODE_DIR, root.len() as u64, 3),
+                (INODE_FILE, (12 * BS + 1) as u64, 4),
+            ],
+            &[(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root)]
+                .into_iter().chain(data_blocks).collect::<Vec<_>>(),
+            18,
+        );
+        let mut img = img;
+        let inode_at = BS + 2 * INODE_LEN;
+        for index in 0..12 {
+            let block = (4 + index) as u32;
+            let at = inode_at + 0x64 + index * 4;
+            img[at..at + 4].copy_from_slice(&block.to_le_bytes());
+        }
+        img[inode_at + 0x94..inode_at + 0x98].copy_from_slice(&16u32.to_le_bytes());
+        let mut src = open_image(img).unwrap();
+        let bytes = src.read("large.bin").unwrap();
+        assert_eq!(bytes.len(), 12 * BS + 1);
+        assert_eq!(bytes[0], 4);
+        assert_eq!(bytes[11 * BS], 15);
+        assert_eq!(bytes[12 * BS], 0xA7);
+    }
+
+    #[test]
+    fn two_directories_sharing_a_block_are_refused() {"""
+pfs = replace_once(pfs, test_anchor, test, "PFS single-indirect integration test")
+if "fn collect_indirect(" not in pfs or "index + 1" not in pfs:
+    raise SystemExit("PFS pointer audit: five indirect levels are not connected")
+if "blocks: le32(n, 0x60)" not in pfs:
+    raise SystemExit("PFS pointer audit: inode block count is not parsed")
+if "fragmented PFS file blocks are not supported" in pfs:
+    raise SystemExit("PFS pointer audit: fragmented-file refusal remains")
+pfs_path.write_text(pfs)
+

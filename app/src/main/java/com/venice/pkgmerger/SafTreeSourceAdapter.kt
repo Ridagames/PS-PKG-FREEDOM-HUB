@@ -109,9 +109,11 @@ internal class SafTreeSourceAdapter(
             val relativeDirectory=path.removePrefix(rootPath).trim('/').replace('\\','/')
             val isSceSysResource=relativeDirectory.equals("sce_sys",ignoreCase=true) ||
                 relativeDirectory.startsWith("sce_sys/",ignoreCase=true)
+            val isKnownArtwork=name.lowercase(java.util.Locale.ROOT) in
+                setOf("icon0.png","pic0.png","pic1.png","cover.png")
             if (child.isFile &&
                 name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in IGNORED_NON_DUMP_EXTENSIONS &&
-                !isSceSysResource) {
+                !isSceSysResource && !isKnownArtwork) {
                 return@forEach
             }
             result.put(JSONObject()

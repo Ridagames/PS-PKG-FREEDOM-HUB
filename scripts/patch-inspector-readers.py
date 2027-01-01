@@ -389,17 +389,21 @@ helper = """fn parse_dirents(block: &[u8], directory: &str) -> Result<Vec<(usize
     let mut offset = 0usize;
     while offset < block.len() {
         let left = block.len() - offset;
-        if left < 16 {
-            if block[offset..].iter().all(|byte| *byte == 0) {
-                break;
+        let in_block = 0x10000 - offset % 0x10000;
+        let available = left.min(16).min(in_block);
+        if block[offset..offset + available].iter().all(|byte| *byte == 0) {
+            let next = offset + in_block;
+            if !offset.is_multiple_of(0x10000) && next < block.len() {
+                offset = next;
+                continue;
             }
-            return Err(fail("truncated directory-entry header"));
-        }
-        if block[offset..offset + 16].iter().all(|byte| *byte == 0) {
             if block[offset..].iter().all(|byte| *byte == 0) {
                 break;
             }
             return Err(fail("non-zero data follows a zero directory-entry terminator"));
+        }
+        if left < 16 {
+            return Err(fail("truncated directory-entry header"));
         }
         let child = le32(block, offset) as usize;
         let kind = crate::i32le(block, offset + 4);
@@ -639,6 +643,16 @@ mod inspector_dirent_tests {
     fn refuses_non_utf8_pkg_names() {
         let parsed = record(DIRENT_FILE, &[0xFF, 0xFE]);
         assert!(parse_dirents(&parsed, "root").is_err());
+    }
+
+    #[test]
+    fn reads_pkg_directory_entries_after_64k_padding() {
+        let mut bytes = record(DIRENT_FILE, b"first.bin");
+        bytes.resize(0x10000, 0);
+        bytes.extend(record(DIRENT_FILE, b"second.bin"));
+        let parsed = parse_dirents(&bytes, "root").unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[1].2, "second.bin");
     }
 
     #[test]

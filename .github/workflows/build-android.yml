@@ -209,6 +209,10 @@ jobs:
           from pathlib import Path
           import re
           root = Path("native/ps5-dump-forge")
+          if not (root / "Cargo.toml").is_file():
+              root = Path(".")
+          if not (root / "Cargo.toml").is_file():
+              raise SystemExit("Racine Dump Forge introuvable depuis le répertoire courant")
           errors = []
           checks = 0
           def need(path, needle, expected=1, label=None):

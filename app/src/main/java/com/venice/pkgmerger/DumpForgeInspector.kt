@@ -205,19 +205,24 @@ internal object DumpForgeInspector {
             val files = fileIndex.let { array ->
                 (0 until array.length()).map { i ->
                     val item=array.optJSONObject(i)
-                    if(item==null) DumpForgeFile("[ENTRÉE PS3 INVALIDE #${i+1}]",-1L,0L,false)
-                    else {
-                        val path=safeDumpInternalPath(item.optString("path"))
-                        val size=item.optLong("size",-1L)
-                        val offset=item.optLong("offset",-1L)
-                        val structurallyReadable=path!=null && size>=0L && offset>=0L && offset<=Long.MAX_VALUE-size
-                        val readable=structurallyReadable && item.optBoolean("readable",true)
-                        DumpForgeFile(path ?: "[ENTRÉE PS3 SANS CHEMIN #${i+1}]",size,offset.takeIf { it>=0L } ?: 0L,readable)
+                        ?: throw IOException("Entrée PS3 #${i+1} invalide : objet de fichier absent.")
+                    val path=safeDumpInternalPath(item.optString("path"))
+                        ?: throw IOException("Entrée PS3 #${i+1} sans chemin interne sûr.")
+                    val size=item.optLong("size",-1L)
+                    val offset=item.optLong("offset",-1L)
+                    if(size < -1L) throw IOException("Taille PS3 invalide pour $path.")
+                    val declaredReadable=item.optBoolean("readable",true)
+                    if(declaredReadable && (size<0L || offset<0L || offset>Long.MAX_VALUE-size)) {
+                        throw IOException("Plage PS3 invalide pour $path.")
                     }
+                    DumpForgeFile(path,size,offset.takeIf { it>=0L } ?: 0L,declaredReadable)
                 }
             }.orEmpty()
             val emptyDirs=json.optJSONArray("empty_dirs")?.let { array ->
-                (0 until array.length()).map { i -> safeDumpInternalPath(array.optString(i)) ?: "[DOSSIER PS3 SANS CHEMIN #${i+1}]" }
+                (0 until array.length()).map { i ->
+                    safeDumpInternalPath(array.optString(i))
+                        ?: throw IOException("Dossier PS3 #${i+1} sans chemin interne sûr.")
+                }
             }.orEmpty()
             DumpForgeInfo(
                 kind = str("kind"),
@@ -237,7 +242,9 @@ internal object DumpForgeInspector {
                 files = files,
                 emptyDirs = emptyDirs
             )
-        } catch (_: Exception) { null }
+        } catch (error: Exception) {
+            throw IOException("Index PS3 invalide : ${error.message ?: "erreur inconnue"}", error)
+        }
     }
 
     private fun parse(result: String): DumpForgeInfo? {
@@ -257,17 +264,19 @@ internal object DumpForgeInspector {
             val files = fileIndex.let { array ->
                 (0 until array.length()).map { i ->
                     val item=array.optJSONObject(i)
-                    if(item==null) DumpForgeFile("[ENTRÉE INVALIDE #${i+1}]",-1L,0L,false)
-                    else {
-                        val path=safeDumpInternalPath(item.optString("path"))
-                        val size=item.optLong("size",-1L)
-                        val readable=path!=null && size>=0L
-                        DumpForgeFile(path ?: "[ENTRÉE SANS CHEMIN #${i+1}]",size,0L,readable)
-                    }
+                        ?: throw IOException("Entrée #${i+1} invalide : objet de fichier absent.")
+                    val path=safeDumpInternalPath(item.optString("path"))
+                        ?: throw IOException("Entrée #${i+1} sans chemin interne sûr.")
+                    val size=item.optLong("size",-1L)
+                    if(size<0L) throw IOException("Taille invalide pour $path.")
+                    DumpForgeFile(path,size,0L,true)
                 }
             }.orEmpty()
             val emptyDirs = json.optJSONArray("empty_dirs")?.let { array ->
-                (0 until array.length()).map { i -> safeDumpInternalPath(array.optString(i)) ?: "[DOSSIER SANS CHEMIN #${i+1}]" }
+                (0 until array.length()).map { i ->
+                    safeDumpInternalPath(array.optString(i))
+                        ?: throw IOException("Dossier #${i+1} sans chemin interne sûr.")
+                }
             }.orEmpty()
             DumpForgeInfo(
                 kind = str("kind"),
@@ -291,6 +300,8 @@ internal object DumpForgeInspector {
                 conceptId = param?.optString("conceptId").orEmpty(),
                 applicationDrmType = param?.optString("applicationDrmType").orEmpty()
             )
-        } catch (_: Exception) { null }
+        } catch (error: Exception) {
+            throw IOException("Index de package invalide : ${error.message ?: "erreur inconnue"}", error)
+        }
     }
 }

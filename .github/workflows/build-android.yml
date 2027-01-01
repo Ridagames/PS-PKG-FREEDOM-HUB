@@ -1773,7 +1773,7 @@ jobs:
               raise SystemExit("PFS fragmented replacement insertion point missing")
           source = source.replace(put_anchor, put_branch, 1)
 
-          if "direct_blocks" in source:
+          if re.search(r"\.direct_blocks\b|\bdirect_blocks\s*:", source):
               raise SystemExit("stale direct-only PFS pointer field remains")
           path.write_text(source)
           print("PFS direct and single-indirect fragmented files are supported by add/delete/replace planning.")

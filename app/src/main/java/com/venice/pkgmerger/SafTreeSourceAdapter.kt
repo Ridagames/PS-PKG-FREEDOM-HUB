@@ -103,19 +103,6 @@ internal class SafTreeSourceAdapter(
         dir.listFiles().forEach { child ->
             val name = child.name ?: return@forEach
             if (name == "." || name == ".." || name.contains('/')) return@forEach
-            // Les images racine peuvent être des pièces jointes sans rapport avec le dump.
-            // En revanche, sce_sys contient les vraies ressources du jeu (icon0/pic0,
-            // icônes de trophées, etc.) : elles doivent rester visibles et lisibles.
-            val relativeDirectory=path.removePrefix(rootPath).trim('/').replace('\\','/')
-            val isSceSysResource=relativeDirectory.equals("sce_sys",ignoreCase=true) ||
-                relativeDirectory.startsWith("sce_sys/",ignoreCase=true)
-            val isKnownArtwork=name.lowercase(java.util.Locale.ROOT) in
-                setOf("icon0.png","pic0.png","pic1.png","cover.png")
-            if (child.isFile &&
-                name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in IGNORED_NON_DUMP_EXTENSIONS &&
-                !isSceSysResource && !isKnownArtwork) {
-                return@forEach
-            }
             result.put(JSONObject()
                 .put("name", name)
                 .put("dir", child.isDirectory)
@@ -178,8 +165,5 @@ internal class SafTreeSourceAdapter(
 
     private companion object {
         const val MAX_READ_BYTES = 4 * 1024 * 1024
-        val IGNORED_NON_DUMP_EXTENSIONS = setOf(
-            "apk", "png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "avif"
-        )
     }
 }

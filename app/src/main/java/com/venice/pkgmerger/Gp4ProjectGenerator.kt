@@ -49,7 +49,7 @@ internal object Gp4ProjectGenerator {
             val parent = path.substringBeforeLast('/', "")
             if (parent.isNotEmpty()) addDirectoryAndParents(parent)
         }
-        info.emptyDirs.forEach(::addDirectoryAndParents)
+        info.emptyDirs.forEach { addDirectoryAndParents(it) }
 
         val passcodeBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val passcode = passcodeBytes.joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 255) }

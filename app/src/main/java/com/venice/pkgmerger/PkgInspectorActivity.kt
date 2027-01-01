@@ -2786,7 +2786,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 setTextColor(themeColors().second)
                 typeface=Typeface.DEFAULT_BOLD
             },LinearLayout.LayoutParams(0,dp(36),1f))
-            if((inspection?.platform!="PS3" || selectedUri?.let { isSelectedPs3DebugPackage(it) }==true) && selectedExtension.lowercase(Locale.ROOT).removePrefix(".") in setOf("pkg","exfat","ffpkg","ffpfs")) {
+            if(canModifySelectedContainer()) {
                 rootRow.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions("") },
                     LinearLayout.LayoutParams(dp(124),dp(44)))
             }
@@ -2857,8 +2857,8 @@ open class PkgInspectorHost : ConverterActivity() {
             row.addView(icon)
             row.addView(name,LinearLayout.LayoutParams(0,-2,1f))
             val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
-            val supportsAdd=extension in setOf("pkg","exfat","ffpkg","ffpfs")
-            if(isDir && supportsAdd && (inspection?.platform!="PS3" || selectedUri?.let { isSelectedPs3DebugPackage(it) }==true)) {
+            val supportsAdd=extension in setOf("pkg","exfat","ffpkg","ffpfs") && canModifySelectedContainer()
+            if(isDir && supportsAdd) {
                 row.addView(hubButton("＋ AJOUTER","primary",true) { showAddOptions(entry.path) },
                     LinearLayout.LayoutParams(dp(124),dp(44)).apply { leftMargin=dp(6) })
             }
@@ -2941,6 +2941,15 @@ open class PkgInspectorHost : ConverterActivity() {
         // Seuls les PKG fake dont l'en-tête CNT/FIH a été vérifié passent en reconstruction.
         // Les retail, PKG inconnus et formats non classifiés restent strictement en lecture seule.
         return !isSelectedFakePackage(source,ext)
+    }
+
+    /** Seuls les PKG DEBUG PS3 et Fake PKG vérifiés exposent des commandes d'édition. */
+    private fun canModifySelectedContainer():Boolean {
+        val extension=selectedExtension.lowercase(Locale.ROOT).removePrefix(".")
+        if(extension!="pkg") return extension in setOf("exfat","ffpkg","ffpfs")
+        val source=selectedUri ?: return false
+        return if(inspection?.platform=="PS3") isSelectedPs3DebugPackage(source)
+            else isSelectedFakePackage(source,"pkg")
     }
 
     private fun showFileActions(entry:TreeEntry) {

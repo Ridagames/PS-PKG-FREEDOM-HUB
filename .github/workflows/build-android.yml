@@ -1559,8 +1559,11 @@ jobs:
                       return Err(other_tool(format!("inode {ino}: unsupported short fragmented layout")));
                   }
                   for &block in direct.iter().take(needed as usize) {
-                      if block == 0 || block == u64::from(u32::MAX) || block >= ndblock || !seen.insert(block) {
-                          return Err(damaged(format!("inode {ino}: invalid or duplicate direct block")));
+                      if block == 0 || block == u64::from(u32::MAX) || block >= ndblock {
+                          return Err(damaged(format!("inode {ino}: invalid direct block")));
+                      }
+                      if !seen.insert(block) {
+                          return Err(other_tool(format!("inode {ino}: non-contiguous direct block layout")));
                       }
                       data_blocks.push(block);
                   }

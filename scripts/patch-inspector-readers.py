@@ -118,6 +118,7 @@ new_entries = """            if d.name == "." || d.name == ".." {
                         return Err(self.bad(&format!("{path}: file entry points to a non-regular-file inode")));
                     }
                     children += 1;
+                    let stored = child.stored();
                     out.push((
                         SourceFile {
                             path,
@@ -125,7 +126,7 @@ new_entries = """            if d.name == "." || d.name == ".." {
                         },
                         Entry {
                             base: u64::from(child.first_block) * self.block_size,
-                            stored: child.stored(),
+                            stored,
                             size: child.logical(),
                             compressed: child.compressed(),
                             offsets: None,
@@ -1620,14 +1621,8 @@ pfs = replace_once(
     pfs,
     """                    Entry {
                         base: u64::from(child.first_block) * self.block_size,
-                        stored: child.stored(),""",
-    """                let stored = child.stored();
-                out.push((
-                    SourceFile {
-                        path,
-                        size: child.logical(),
-                    },
-                    Entry {
+                        stored,""",
+    """                    Entry {
                         blocks: self.inode_blocks(child, stored)?,
                         stored,""",
     "PFS file block-map connection",

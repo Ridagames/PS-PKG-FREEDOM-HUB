@@ -669,9 +669,19 @@ internal class ExfatPathEditor(
         val rootCluster=u32(boot,96)
         val fatBytesLength=Math.multiplyExact(fatLength,sectorSize)
         val volumeBytes=Math.multiplyExact(volumeLength,sectorSize)
-        if(clusterSize<=0L || clusterSize>MAX_DIRECTORY_BYTES || fatBytesLength<=0L || fatBytesLength>MAX_FAT_BYTES ||
-            fatBytesLength>Int.MAX_VALUE || volumeBytes<=0L || partitionOffset>source.sourceSize() ||
-            volumeBytes>source.sourceSize()-partitionOffset) throw IOException("Géométrie exFAT invalide pendant le renommage")
+        val sectorsPerCluster=1L shl clusterShift
+        val fatEnd=Math.addExact(fatOffset,fatLength)
+        val heapEnd=Math.addExact(heapOffset,Math.multiplyExact(clusterCount,sectorsPerCluster))
+        if(clusterSize<=0L || clusterSize>MAX_DIRECTORY_BYTES || fatOffset<24L || fatLength==0L ||
+            clusterCount<=0L || rootCluster<2L || rootCluster>=clusterCount+2L ||
+            fatBytesLength<=0L || fatBytesLength>MAX_FAT_BYTES || fatBytesLength>Int.MAX_VALUE ||
+            fatBytesLength<Math.multiplyExact(clusterCount+2L,4L) || fatEnd>volumeLength ||
+            heapOffset<fatEnd || heapEnd>volumeLength || volumeBytes<=0L ||
+            partitionOffset>source.sourceSize() || volumeBytes>source.sourceSize()-partitionOffset ||
+            (partitionLength!=null && (partitionLength<=0L || volumeBytes>partitionLength ||
+                partitionLength>source.sourceSize()-partitionOffset))) {
+            throw IOException("Géométrie exFAT invalide pendant le renommage")
+        }
         val fatAt=Math.addExact(partitionOffset,Math.multiplyExact(fatOffset,sectorSize))
         val fat=source.readSourceRange(fatAt,fatBytesLength.toInt())
         val volume=Volume(sectorSize,clusterSize,heapOffset,clusterCount,fat)

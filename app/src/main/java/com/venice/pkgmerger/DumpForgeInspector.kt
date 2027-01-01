@@ -10,7 +10,9 @@ import java.util.Locale
 internal data class DumpForgeFile(val path: String, val size: Long, val offset: Long = 0L, val readable: Boolean = true)
 
 private fun safeDumpInternalPath(raw: String): String? {
-    val normalized = raw.replace('\\', '/').trim('/').replace(Regex("/+"), "/")
+    val separated = raw.replace('\\', '/')
+    if (separated.startsWith("/") || Regex("^[A-Za-z]:").containsMatchIn(separated)) return null
+    val normalized = separated.replace(Regex("/+"), "/").trimEnd('/')
     if (normalized.isEmpty()) return null
     val parts = normalized.split('/')
     if (parts.any { it.isEmpty() || it == "." || it == ".." || it.indexOf('\u0000') >= 0 }) return null

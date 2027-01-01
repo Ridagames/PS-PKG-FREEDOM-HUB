@@ -100,9 +100,17 @@ internal class SafTreeSourceAdapter(
         val dir = resolve(path)?.takeIf { it.isDirectory }
             ?: throw IOException("Dossier Dump introuvable")
         val result = JSONArray()
-        dir.listFiles().forEach { child ->
-            val name = child.name ?: return@forEach
-            if (name == "." || name == ".." || name.contains('/')) return@forEach
+        val seenNames = HashSet<String>()
+        dir.listFiles().forEachIndexed { index, child ->
+            val name = child.name
+                ?: throw IOException("Entrée SAF #${index + 1} sans nom : arborescence refusée pour éviter une liste incomplète.")
+            if (name.isBlank() || name == "." || name == ".." ||
+                name.contains('/') || name.contains('\\\\') || name.indexOf('\\u0000') >= 0) {
+                throw IOException("Nom d'entrée SAF invalide : ${name.toCharArray().joinToString("") { it.code.toString(16) }}")
+            }
+            if (!seenNames.add(name)) {
+                throw IOException("Nom d'entrée SAF dupliqué : $name")
+            }
             result.put(JSONObject()
                 .put("name", name)
                 .put("dir", child.isDirectory)

@@ -330,19 +330,30 @@ pkg = replace_once(
         }""",
     "PKG visible file filter",
 )
-pkg = replace_once(
-    pkg,
-    "children += usize::from(!is_junk(&name));",
-    "children += 1;",
-    "PKG directory child count",
-)
-if pkg.count("children += 1;") != 2:
-    raise SystemExit("PKG directory child-count replacement did not apply twice")
+for _ in range(2):
+    pkg = replace_once(
+        pkg,
+        "children += usize::from(!is_junk(&name));",
+        "children += 1;",
+        "PKG directory child count",
+    )
 pkg = replace_once(
     pkg,
     "if children == 0 && !prefix.is_empty() && !prefix.split('/').any(is_junk) {",
     "if children == 0 && !prefix.is_empty() {",
     "PKG empty directory filter",
+)
+pkg = replace_once(
+    pkg,
+    "let block = match self.region.at(node.offset, node.size.min(MAX_META_BYTES)) {",
+    """if node.size > MAX_META_BYTES {
+            return Err(bad(format!(
+                "{}: directory exceeds the {MAX_META_BYTES} byte inspection limit",
+                shown(prefix)
+            )));
+        }
+        let block = match self.region.at(node.offset, node.size) {""",
+    "PKG oversized directory guard",
 )
 pkg = replace_once(
     pkg,

@@ -1786,18 +1786,18 @@ end = pfs.index("    /// Reads a logical byte range", start)
 new_mapper = """    /// Expands the twelve direct pointers and five levels of indirect pointers.
     /// A -1 pointer means the remaining blocks continue sequentially from the previous block.
     fn inode_blocks(&mut self, inode: &Inode, byte_len: u64) -> Result<Vec<u64>> {
-        let minimum = usize::try_from(byte_len.div_ceil(self.block_size))
+        let needed = usize::try_from(byte_len.div_ceil(self.block_size))
             .map_err(|_| self.bad("the PFS file needs too many data blocks"))?;
-        let needed = inode.blocks as usize;
-        if needed < minimum {
-            return Err(self.bad("the PFS inode block count is smaller than its declared size"));
-        }
         if needed == 0 {
             return Ok(Vec::new());
         }
         let total_blocks = self.image_len / self.block_size;
         if needed as u64 > total_blocks.saturating_sub(self.data_start_block) {
-            return Err(self.bad("the PFS inode claims more data blocks than the image can contain"));
+            return Err(self.bad("the PFS file claims more data blocks than the image can contain"));
+        }
+        let allocated = inode.blocks as usize;
+        if allocated != 0 && allocated < needed {
+            return Err(self.bad("the PFS inode block count is smaller than its declared size"));
         }
         let mut result = Vec::with_capacity(needed);
         let mut seen = std::collections::HashSet::with_capacity(needed);
@@ -1842,7 +1842,11 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
             )?;
         }
         if result.len() != needed {
-            return Err(self.bad("the PFS inode's direct and indirect pointers do not cover its declared block count"));
+            return Err(self.bad("the PFS inode's direct and indirect pointers do not cover its declared size"));
+        }
+        let allocated_with_indirect = needed.saturating_add(visited.len());
+        if allocated != 0 && allocated != needed && allocated != allocated_with_indirect {
+            return Err(self.bad("the PFS inode's allocated-block count disagrees with its data and indirect maps"));
         }
         if result.iter().any(|block| visited.contains(block)) {
             return Err(self.bad("a PFS data block is also used as an indirect pointer block"));

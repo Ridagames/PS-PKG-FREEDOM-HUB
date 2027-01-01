@@ -53,7 +53,7 @@ jobs:
           git clone https://github.com/quer3q/ps5-dump-forge.git native/ps5-dump-forge
           git -C native/ps5-dump-forge checkout 431ebd649ca35a1200d2ed271ebb8d16456d2032
 
-      - name: "Retirer les filtres de noms des lecteurs UFS2 et exFAT"
+      - name: "Fiabiliser les lecteurs d’arborescence UFS2, exFAT et PFS"
         working-directory: native/ps5-dump-forge
         run: |
           python3 - <<'PY'

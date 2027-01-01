@@ -2082,9 +2082,10 @@ open class PkgInspectorHost : ConverterActivity() {
                     else if(sourceFiles>0) "$integrity • $sourceFiles FICHIERS • RETAIL SIGNÉ : LECTURE / EXTRACTION"
                     else "INDEX PS3 INDISPONIBLE • MÉTADONNÉES UNIQUEMENT • EXTRACTION INDISPONIBLE"
                 } else if(isEncryptedPkgTree()) {
-                    "INDEX INTERNE DU PKG  •  "+sourceFiles+" FICHIERS  •  APERÇU / EXTRACTION  •  MODIFICATION INTERNE NON DISPONIBLE"
+                    "INDEX INTERNE DU PKG  •  "+sourceFiles+" FICHIERS"+(if(unreadableFiles>0) "  •  $unreadableFiles NON LISIBLE(S)" else "")+"  •  APERÇU / EXTRACTION  •  MODIFICATION INTERNE NON DISPONIBLE"
                 } else {
                     localizedInspectorText("INDEX DUMP FORGE")+"  •  $sourceFiles "+menuText("entrées source","source entries","entradas de origen","entradas de origem","Quelleinträge")+"  •  $indexedFiles "+menuText("fichiers affichés","displayed files","archivos mostrados","ficheiros apresentados","angezeigte Dateien")+"  •  $indexedDirs "+menuText("dossiers","folders","carpetas","pastas","Ordner")+
+                        (if(unreadableFiles>0) "  •  $unreadableFiles entrée(s) non lisible(s)" else "")+
                         if(duplicateCount>0) "  •  $duplicateCount entrée(s) non affichée(s)" else ""
                 }
                 // Ouvrir toute la hiérarchie dès le chargement : aucun fichier n'est

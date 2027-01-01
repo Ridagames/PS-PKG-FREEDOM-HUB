@@ -604,8 +604,15 @@ required_dirent_calls = [
     "dirents(&blob).unwrap().len",
     "dirents(&bytes).is_err",
 ]
-if pfs.count("dirents(&") != len(required_dirent_calls):
-    raise SystemExit("PFS dirent caller audit: unexpected number of call sites")
+# Count the actual Rust call sites, not every test added to the generated source.
+# Each call must consume the Result explicitly; extra regression-test calls are expected.
+dirent_sites = list(re.finditer(r"\\bdirents\\(&[A-Za-z_][A-Za-z0-9_]*\\)", pfs))
+if len(dirent_sites) < len(required_dirent_calls):
+    raise SystemExit("PFS dirent caller audit: a required call site is missing")
+for match in dirent_sites:
+    suffix = pfs[match.end():match.end() + 100]
+    if not re.match(r"\\s*(?:\\?\\s*;|\\.map_err\\b|\\.unwrap(?:_err)?\\s*\\(|\\.is_err\\s*\\()", suffix):
+        raise SystemExit(f"PFS dirent caller audit: unhandled Result at offset {match.start()}")
 for call in required_dirent_calls:
     if call == "dirents(&payload).map_err":
         count = len(re.findall(r"dirents\(&payload\)\s*\.map_err", pfs))

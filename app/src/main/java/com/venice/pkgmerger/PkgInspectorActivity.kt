@@ -608,7 +608,7 @@ open class PkgInspectorHost : ConverterActivity() {
             "Aucun résultat." to listOf("No results.","Sin resultados.","Sem resultados.","Keine Ergebnisse."),
             "Aucun élément à afficher" to listOf("Nothing to display","Nada que mostrar","Nada para mostrar","Nichts anzuzeigen"),
             "Informations du package copiées." to listOf("Package information copied.","Información del paquete copiada.","Informações do pacote copiadas.","Paketinformationen kopiert."),
-            "Format non pris en charge. Formats acceptés : PKG, FPKG, EXFAT, FFPKG, FFPFS et FFPFSC." to listOf("Unsupported format. Supported: PKG, EXFAT, FFPKG and FFPFS.","Formato no compatible. Admitidos: PKG, EXFAT, FFPKG y FFPFS.","Formato não suportado. Aceites: PKG, EXFAT, FFPKG e FFPFS.","Nicht unterstütztes Format. Unterstützt: PKG, EXFAT, FFPKG und FFPFS."),
+            "Format non pris en charge. Formats acceptés : PKG, FPKG, EXFAT, FFPKG, FFPFS et FFPFSC." to listOf("Unsupported format. Supported: PKG, EXFAT, FFPKG, FFPFS and FFPFSC.","Formato no compatible. Admitidos: PKG, EXFAT, FFPKG, FFPFS y FFPFSC.","Formato não suportado. Aceites: PKG, EXFAT, FFPKG, FFPFS e FFPFSC.","Nicht unterstütztes Format. Unterstützt: PKG, EXFAT, FFPKG, FFPFS und FFPFSC."),
             "Sélectionne d'abord un package." to listOf("Select a package first.","Selecciona primero un paquete.","Selecione um pacote primeiro.","Wähle zuerst ein Paket aus."),
             "Informations du fichier" to listOf("File information","Información del archivo","Informações do ficheiro","Dateiinformationen"),
             "Aperçu du fichier" to listOf("File preview","Vista previa del archivo","Pré-visualização do ficheiro","Dateivorschau"),

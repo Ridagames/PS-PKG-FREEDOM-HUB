@@ -50,12 +50,12 @@ internal object PkgViewerFormatProbe {
             header[6] == 'A'.code.toByte() && header[7] == 'T'.code.toByte()) return "exfat"
 
         if (header.size >= 16) {
-            val pfs = ByteBuffer.wrap(header, 8, 8).order(ByteOrder.LITTLE_ENDIAN).long
+            val pfs = ByteBuffer.wrap(header, 8, 8).order(ByteOrder.LITTLE_ENDIAN).getLong()
             if (pfs == PFS_MAGIC) return if (extension == "ffpfs") "ffpfs" else "ffpfsc"
         }
 
         if (ufsMagic.size == 4) {
-            val magic = ByteBuffer.wrap(ufsMagic).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL
+            val magic = ByteBuffer.wrap(ufsMagic).order(ByteOrder.LITTLE_ENDIAN).getInt().toLong() and 0xffffffffL
             if (magic == UFS2_MAGIC) return "ffpkg"
         }
 

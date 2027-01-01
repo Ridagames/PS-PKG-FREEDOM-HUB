@@ -199,22 +199,41 @@ fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Re
     let size = reader.len();
     let pkg = ps5upload_pkg::ps3::parse_ps3(&mut reader, size)
         .map_err(|e| format!("Analyse du PKG PS3 impossible : {e}"))?;
-    let (file_rows, index_warning): (Vec<serde_json::Value>, Option<String>) =
+    let (file_rows, empty_dirs, unsupported_items, index_warning): (Vec<serde_json::Value>, Vec<String>, usize, Option<String>) =
         match ps5upload_pkg::ps3::list_ps3_items(&mut reader, size) {
-            Ok(files) => (files.iter().map(|item| json!({
-                "path": item.path,
-                "size": item.size,
-                "offset": item.offset
-            })).collect(), None),
-            Err(error) => (Vec::new(), Some(format!("Index des fichiers PS3 indisponible : {error}"))),
+            Ok(items) => {
+                let mut files = Vec::new();
+                let mut directories = Vec::new();
+                let mut unsupported = 0usize;
+                for item in &items {
+                    if item.is_directory {
+                        directories.push(item.path.clone());
+                    } else {
+                        if !item.readable { unsupported += 1; }
+                        files.push(json!({
+                            "path": item.path,
+                            "size": item.size,
+                            "offset": item.offset,
+                            "kind": item.kind,
+                            "readable": item.readable
+                        }));
+                    }
+                }
+                (files, directories, unsupported, None)
+            }
+            Err(error) => (Vec::new(), Vec::new(), 0, Some(format!("Index des fichiers PS3 indisponible : {error}"))),
         };
     let indexed_file_count = file_rows.len();
+    let indexed_directory_count = empty_dirs.len();
     let mut findings = Vec::<String>::new();
     if !pkg.kind_confident {
         findings.push(format!("Classification incertaine : {}", pkg.kind_reason));
     }
     if let Some(warning) = index_warning {
         findings.push(warning);
+    }
+    if unsupported_items > 0 {
+        findings.push(format!("{unsupported_items} entrée(s) PS3 ont un type inconnu et restent non exportables."));
     }
     let value = json!({
         "kind": "PS3 NPDRM",
@@ -232,14 +251,14 @@ fn inspect_ps3_remote(source: String, env: &mut JNIEnv, adapter: &JObject) -> Re
         "file_bytes": size,
         "total_bytes": size,
         "files": file_rows,
-        "empty_dirs": [],
+        "empty_dirs": empty_dirs,
         "details": [
             format!("Type de package : {:?}", pkg.kind),
             format!("Catégorie PS3 : {}", if pkg.category.is_empty() { "inconnue" } else { &pkg.category }),
             if pkg.retail { "Package retail chiffré".to_string() } else { "Package debug / non-retail".to_string() },
             if pkg.complete { "Taille déclarée cohérente".to_string() } else { "Package incomplet selon la taille déclarée".to_string() },
             "Métadonnées extraites de PARAM.SFO et de l'en-tête PS3".to_string(),
-            format!("Index PS3 : {} fichier(s) détecté(s)", indexed_file_count)
+            format!("Index PS3 : {} fichier(s) et {} dossier(s) détecté(s)", indexed_file_count, indexed_directory_count)
         ],
         "findings": findings
     });

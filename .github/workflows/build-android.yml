@@ -1576,7 +1576,7 @@ jobs:
                       .ok_or_else(|| damaged(format!("inode {ino}: indirect pointer offset overflow")))?;
                   let mut pointer_bytes = vec![0u8; BLOCK as usize];
                   read_at(image, pointer_offset, &mut pointer_bytes)
-                      .map_err(|error| other_tool(format!("inode {ino}: cannot read single-indirect block: {error}")))?;
+                      .map_err(|error| other_tool(format!("inode {ino}: cannot read single-indirect block: {error:?}")))?;
                   for index in 0..(needed - 12) as usize {
                       let at = index * 4;
                       let block = u32::from_le_bytes(pointer_bytes[at..at + 4].try_into().unwrap()) as u64;

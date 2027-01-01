@@ -157,7 +157,7 @@ internal class ExfatPathEditor(
                         } catch(error:Exception) {
                             throw IOException("Le nouveau fichier reste disponible sous « $stagedPath » ; renommage final impossible : "+(error.message ?: error.javaClass.simpleName),error)
                         }
-                        return ExfatInPlaceEditor.ReplaceResult(replacementLength,0)
+                        return ExfatInPlaceEditor.ReplaceResult(replacementLength,1)
                     }
                 } finally {
                     staged.delete()

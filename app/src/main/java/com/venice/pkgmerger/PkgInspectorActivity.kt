@@ -3180,16 +3180,18 @@ open class PkgInspectorHost : ConverterActivity() {
 
     private fun beginPs3PkgRebuild(editsJson:String,source:Uri,addUri:Uri?=null) {
         if(!isSelectedPs3DebugPackage(source)) throw IOException("Seuls les PKG PS3 DEBUG/homebrew peuvent être reconstruits sans signature retail.")
+        if(selectedUri!=source) throw IOException("Le PKG PS3 sélectionné a changé ; recharge le package avant de reconstruire.")
         pendingPs3PkgEdits=editsJson
         pendingPs3PkgAdd=addUri
+        pendingPs3PkgSource=source
         val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         startActivityForResult(intent,ps3PkgOutputTreePick)
     }
 
-    private fun rebuildPs3PkgToTree(treeUri:Uri,editsJson:String,addUri:Uri?) {
-        val source=selectedUri ?: throw IOException("PKG PS3 source manquant.")
+    private fun rebuildPs3PkgToTree(treeUri:Uri,source:Uri,editsJson:String,addUri:Uri?) {
+        if(selectedUri!=source) throw IOException("Le PKG PS3 sélectionné a changé ; reconstruction annulée.")
         if(!isSelectedPs3DebugPackage(source)) throw IOException("Le PKG source n'est plus un package DEBUG PS3.")
         val root=DocumentFile.fromTreeUri(this,treeUri) ?: throw IOException("Dossier de sortie inaccessible.")
         val sourceName=DocumentFile.fromSingleUri(this,source)?.name ?: "package.pkg"
@@ -3214,6 +3216,7 @@ open class PkgInspectorHost : ConverterActivity() {
     }
 
     private fun beginFakePkgRebuild(editsJson:String,source:Uri,addUri:Uri?=null) {
+        if(selectedUri!=source) throw IOException("Le Fake PKG sélectionné a changé ; recharge le package avant de reconstruire.")
         val sourceName=DocumentFile.fromSingleUri(this,source)?.name
             ?: source.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
             ?: "package.pkg"
@@ -3222,6 +3225,7 @@ open class PkgInspectorHost : ConverterActivity() {
         pendingFakePkgEditsJson=editsJson
         pendingFakePkgOutputName=stem+"_edited.pkg"
         pendingFakePkgAddUri=addUri
+        pendingFakePkgSourceUri=source
         val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -3247,8 +3251,8 @@ open class PkgInspectorHost : ConverterActivity() {
         return normalized.toString()
     }
 
-    private fun rebuildFakePkgToTree(treeUri:Uri,editsJson:String,outputName:String,addUri:Uri?) {
-        val source=selectedUri ?: throw IOException("PKG source missing")
+    private fun rebuildFakePkgToTree(treeUri:Uri,source:Uri,editsJson:String,outputName:String,addUri:Uri?) {
+        if(selectedUri!=source) throw IOException("Le Fake PKG sélectionné a changé ; reconstruction annulée.")
         if(!isSelectedFakePackage(source,"pkg")) throw IOException("Le package n'est pas un Fake PKG vérifié ; retail et formats inconnus refusés.")
         val outputRoot=DocumentFile.fromTreeUri(this,treeUri) ?: throw IOException("Dossier de sortie inaccessible.")
         val stem=outputName.removeSuffix(".pkg")

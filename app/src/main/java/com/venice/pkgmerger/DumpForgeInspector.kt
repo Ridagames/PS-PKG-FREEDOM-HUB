@@ -196,7 +196,7 @@ internal object DumpForgeInspector {
             val files = json.optJSONArray("files")?.let { array ->
                 (0 until array.length()).map { i ->
                     val item=array.optJSONObject(i)
-                    if(item==null) DumpForgeFile("[ENTRÉE PS3 INVALIDE #${i+1}]",0L,0L,false)
+                    if(item==null) DumpForgeFile("[ENTRÉE PS3 INVALIDE #${i+1}]",-1L,0L,false)
                     else {
                         val path=safeDumpInternalPath(item.optString("path"))
                         val size=item.optLong("size",-1L)
@@ -245,7 +245,7 @@ internal object DumpForgeInspector {
             val files = json.optJSONArray("files")?.let { array ->
                 (0 until array.length()).map { i ->
                     val item=array.optJSONObject(i)
-                    if(item==null) DumpForgeFile("[ENTRÉE INVALIDE #${i+1}]",0L,0L,false)
+                    if(item==null) DumpForgeFile("[ENTRÉE INVALIDE #${i+1}]",-1L,0L,false)
                     else {
                         val path=safeDumpInternalPath(item.optString("path"))
                         val size=item.optLong("size",-1L)

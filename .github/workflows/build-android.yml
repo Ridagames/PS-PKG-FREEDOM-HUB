@@ -116,75 +116,26 @@ jobs:
           # en arbre apparemment valide en ignorant silencieusement le sous-arbre.
           replace_once(
               "vendor/ps5upload-fpkg/src/pfs_source.rs",
-              """        // A directory reached twice is a loop or a hard link; either way it is read once.
-                  if inode.mode & INODE_DIR == 0 || !budget.inodes.insert(dir) {
-                      return Ok(());
-                  }""",
-              """        if inode.mode & INODE_DIR == 0 {
-                      return Err(self.bad("a directory entry points to a non-directory inode"));
-                  }
-                  if !budget.inodes.insert(dir) {
-                      return Err(self.bad("a directory inode is linked more than once (cycle or hard link)"));
-                  }""",
+              "        // A directory reached twice is a loop or a hard link; either way it is read once.\\n        if inode.mode & INODE_DIR == 0 || !budget.inodes.insert(dir) {\\n            return Ok(());\\n        }",
+              "        if inode.mode & INODE_DIR == 0 {\\n            return Err(self.bad(\\"a directory entry points to a non-directory inode\\"));\\n        }\\n        if !budget.inodes.insert(dir) {\\n            return Err(self.bad(\\"a directory inode is linked more than once (cycle or hard link)\\"));\\n        }",
               "Cycles PFS",
           )
           replace_once(
               "vendor/ps5upload-fpkg/src/pfs_source.rs",
-              """            let Some(child) = inodes.get(d.inode as usize) else {
-                          continue;
-                      };""",
-              """            let Some(child) = inodes.get(d.inode as usize) else {
-                          return Err(self.bad("a directory entry points outside the inode table"));
-                      };""",
+              "            let Some(child) = inodes.get(d.inode as usize) else {\\n                continue;\\n            };",
+              "            let Some(child) = inodes.get(d.inode as usize) else {\\n                return Err(self.bad(\\"a directory entry points outside the inode table\\"));\\n            };",
               "Inodes PFS absents",
           )
           replace_once(
               "vendor/ps5upload-fpkg/src/pfs_source.rs",
-              """            if d.name == "." || d.name == ".." || d.name.is_empty() || d.name.contains('/') {
-                          continue;
-                      }""",
-              """            if d.name == "." || d.name == ".." {
-                          continue;
-                      }
-                      if d.name.is_empty() || d.name.contains('/') || d.name.as_bytes().contains(&0) {
-                          return Err(self.bad("a directory entry has an invalid name"));
-                      }""",
+              "            if d.name == \\".\\" || d.name == \\"..\\" || d.name.is_empty() || d.name.contains('/') {\\n                continue;\\n            }",
+              "            if d.name == \\".\\" || d.name == \\"..\\" {\\n                continue;\\n            }\\n            if d.name.is_empty() || d.name.contains('/') || d.name.as_bytes().contains(&0) {\\n                return Err(self.bad(\\"a directory entry has an invalid name\\"));\\n            }",
               "Noms PFS invalides",
           )
           replace_once(
               "vendor/ps5upload-fpkg/src/pfs_source.rs",
-              """                out.push((
-                          SourceFile {
-                              path,
-                              size: child.logical(),
-                          },
-                          Entry {
-                              base: u64::from(child.first_block) * self.block_size,
-                              stored: child.stored(),
-                              size: child.logical(),
-                              compressed: child.compressed(),
-                              offsets: None,
-                          },
-                      ));
-                  }
-              }""",
-              """                out.push((
-                          SourceFile {
-                              path,
-                              size: child.logical(),
-                          },
-                          Entry {
-                              base: u64::from(child.first_block) * self.block_size,
-                              stored: child.stored(),
-                              size: child.logical(),
-                              compressed: child.compressed(),
-                              offsets: None,
-                          },
-                      ));
-                  } else {
-                      return Err(self.bad("a directory entry has an unsupported type or inode mismatch"));
-                  }
-              }""",
+              "                ));\\n            }\\n        }\\n        if children == 0 && !prefix.is_empty() {",
+              "                ));\\n            } else {\\n                return Err(self.bad(\\"a directory entry has an unsupported type or inode mismatch\\"));\\n            }\\n        }\\n        if children == 0 && !prefix.is_empty() {",
               "Types d'entrées PFS",
           )
           print("Lecteurs UFS2, exFAT et PFS : chemins complets, cycles et entrées incohérentes refusés.")

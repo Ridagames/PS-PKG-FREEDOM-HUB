@@ -222,8 +222,8 @@ new_dirents = """fn dirents(blob: &[u8]) -> std::result::Result<Vec<Dirent>, &'s
             return Err("invalid PFS directory-entry length");
         }
         let (size, name_len) = (size as usize, name_len as usize);
-        if size > in_block || at.checked_add(size).is_none_or(|end| end > blob.len()) {
-            return Err("PFS directory entry extends beyond its block or directory");
+        if at.checked_add(size).is_none_or(|end| end > blob.len()) {
+            return Err("PFS directory entry extends beyond its directory");
         }
         let raw = &blob[at + 16..at + 16 + name_len];
         if raw.contains(&0) || raw.contains(&b'/') {
@@ -271,6 +271,19 @@ tests = """    #[test]
         let src = open_image(img).unwrap();
         let paths: Vec<&str> = src.files().iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, [".DS_Store", "._asset"]);
+    }
+
+    #[test]
+    fn a_directory_entry_may_continue_across_a_pfs_block_boundary() {
+        let mut bytes = Vec::new();
+        entry(&mut bytes, 2, &"a".repeat(BS - 32));
+        assert_eq!(bytes.len(), BS - 8);
+        entry(&mut bytes, 3, "crossing");
+        entry(&mut bytes, 4, "after");
+        let parsed = dirents(&bytes).unwrap();
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[1].name, "crossing");
+        assert_eq!(parsed[2].name, "after");
     }
 
     #[test]

@@ -642,6 +642,8 @@ open class PkgInspectorHost : ConverterActivity() {
             "Exécutables" to listOf("Executables","Ejecutables","Executáveis","Ausführbare Dateien"),
             "racine" to listOf("root","raíz","raiz","Stamm"),
             "Ce fichier est vide." to listOf("This file is empty.","Este archivo está vacío.","Este ficheiro está vazio.","Diese Datei ist leer."),
+            "Taille inconnue" to listOf("Unknown size","Tamaño desconocido","Tamanho desconhecido","Unbekannte Größe"),
+            "inconnue" to listOf("unknown","desconocido","desconhecido","unbekannt"),
             "Aperçu impossible." to listOf("Preview unavailable.","Vista previa no disponible.","Pré-visualização indisponível.","Vorschau nicht verfügbar."),
             "Rapport exporté." to listOf("Report exported.","Informe exportado.","Relatório exportado.","Bericht exportiert."),
             "Aucune jaquette reconnue dans ce package." to listOf("No artwork found in this package.","No se encontró carátula en este paquete.","Nenhuma capa encontrada neste pacote.","Kein Cover in diesem Paket gefunden."),
@@ -2861,7 +2863,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 setPadding(0,0,dp(8),0)
             }
             val name=TextView(this).apply {
-                text=entry.path.substringAfterLast('/')+(if(isDir) "" else if(entry.size<0L) "  ·  TAILLE INCONNUE" else "  ·  "+humanSize(entry.size))
+                text=entry.path.substringAfterLast('/')+(if(isDir) "" else if(entry.size<0L) "  ·  "+localizedInspectorText("Taille inconnue").uppercase(Locale.ROOT) else "  ·  "+humanSize(entry.size))
                 textSize=12f
                 setTextColor(if(isDir) themeColors().second else themeColors().third)
                 typeface=if(isDir) Typeface.DEFAULT_BOLD else Typeface.MONOSPACE
@@ -3731,9 +3733,9 @@ open class PkgInspectorHost : ConverterActivity() {
             append("\nChemin dans le package : ").append(entry.path)
             if(rawPath!=entry.path) append("\nChemin source : ").append(rawPath)
             append("\nExtension : ").append(extension)
-            append("\nTaille exacte : ").append(if(entry.size<0L) "inconnue" else "${entry.size} octets")
-            append("\nTaille lisible : ").append(if(entry.size<0L) "inconnue" else humanSize(entry.size))
-            append("\nTaille hexadécimale : ").append(if(entry.size<0L) "inconnue" else "0x"+entry.size.toString(16).uppercase(Locale.ROOT))
+            append("\nTaille exacte : ").append(if(entry.size<0L) localizedInspectorText("inconnue") else "${entry.size} octets")
+            append("\nTaille lisible : ").append(if(entry.size<0L) localizedInspectorText("inconnue") else humanSize(entry.size))
+            append("\nTaille hexadécimale : ").append(if(entry.size<0L) localizedInspectorText("inconnue") else "0x"+entry.size.toString(16).uppercase(Locale.ROOT))
             append("\nType : fichier\nSource : lecture directe dans le package")
         }
         showStyledText("Informations du fichier",details,true)

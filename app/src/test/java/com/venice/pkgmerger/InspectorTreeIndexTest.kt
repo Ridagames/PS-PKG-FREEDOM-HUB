@@ -137,7 +137,7 @@ class InspectorTreeIndexTest {
         assertTrue(files.any { it.path == "sce_sys/param.sfo" && it.rawPath == "Sc0/sce_sys/param.sfo" })
         assertTrue(entries.any { it.directory && it.path == "data/empty" })
         assertTrue(entries.any { it.directory && it.path == "sce_sys/trophy" })
-        assertTrue(PkgViewerTreePort.adapt(source).findings.any { it.contains("collision PS4") })
+        assertTrue(PkgViewerTreePort.adapt(source).findings.any { it.contains("collision sur sce_sys/param.sfo") })
     }
 
     @Test

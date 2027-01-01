@@ -16,7 +16,7 @@ internal object PkgViewerTreePort {
 
     fun adapt(data: DumpForgeInfo, extension: String? = null): DumpForgeInfo {
         val format = extension?.lowercase(Locale.ROOT)
-        if (format in setOf("ffpkg", "exfat")) {
+        if (format == "ffpkg" || format == "exfat") {
             return adaptPs5GameRoot(data)
         }
         if (!data.platform.equals("PS4", ignoreCase = true)) return data

@@ -11,6 +11,7 @@ import java.util.Locale
  * Kotlin port of PkgViewer.Core.Probing.PackageFormatProbe.
  * It checks signatures before trusting the extension and returns the extension
  * expected by the pinned Dump Forge reader.
+ * Upstream project: pearlxcore/PkgViewer, licensed GPL-3.0: https://github.com/pearlxcore/PkgViewer
  */
 internal object PkgViewerFormatProbe {
     private const val PFS_MAGIC = 20130315L

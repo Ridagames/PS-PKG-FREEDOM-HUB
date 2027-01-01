@@ -2052,7 +2052,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 val indexedDirs=treeEntries.count { it.directory }
                 val sourceFiles=result.files.size
                 val duplicateCount=(sourceFiles-indexedFiles).coerceAtLeast(0)
-                val ps3CanRebuild = extension=="pkg" && selectedUri?.let { isSelectedPs3DebugPackage(it) } == true
+                val ps3CanRebuild = sourceExt=="pkg" && selectedUri?.let { isSelectedPs3DebugPackage(it) } == true
                 treeStatus.text=if(result.platform=="PS3") {
                     if(sourceFiles>0 && ps3CanRebuild) "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  RECONSTRUCTION DEBUG DISPONIBLE"
                     else if(sourceFiles>0) "INDEX PS3 VALIDÉ  •  "+sourceFiles+" FICHIERS  •  RETAIL SIGNÉ : LECTURE / EXTRACTION"

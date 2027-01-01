@@ -4885,44 +4885,56 @@ open class PkgInspectorHost : ConverterActivity() {
             applyPackageCover(bitmap)
             return
         }
-        val artwork=inspection?.files.orEmpty()
+
+        // Do not assume that every title uses only icon0.png: some dumps/packages
+        // carry JPG, WebP or BMP artwork, and some put the image below a nested sce_sys.
+        val imageExtensions=setOf("png","jpg","jpeg","webp","bmp","gif")
+        val artworkNames=setOf("icon0","pic0","pic1","pic2","cover","coverart","boxart","icon")
+        val artworks=inspection?.files.orEmpty()
             .filter { file ->
-                file.readable && file.size>0L && file.size<=4L*1024L*1024L &&
-                    file.path.substringAfterLast('/').lowercase(Locale.ROOT) in
-                    setOf("icon0.png","pic0.png","pic1.png","cover.png")
+                if(!file.readable || file.size<=0L || file.size>4L*1024L*1024L) return@filter false
+                val name=file.path.substringAfterLast('/').substringBeforeLast('.', "").lowercase(Locale.ROOT)
+                val extension=file.path.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val inSystemFolder=file.path.split('/').any { it.equals("sce_sys",true) }
+                extension in imageExtensions && (name in artworkNames || inSystemFolder)
             }
             .sortedWith(compareBy<DumpForgeFile>(
-                { if(it.path.substringBeforeLast('/',"").equals("sce_sys",true)) 0 else 1 },
-                { when(it.path.substringAfterLast('/').lowercase(Locale.ROOT)) {
-                    "icon0.png" -> 0
-                    "pic0.png" -> 1
-                    "pic1.png" -> 2
-                    else -> 3
+                { if(it.path.split('/').any { part -> part.equals("sce_sys",true) }) 0 else 1 },
+                { when(it.path.substringAfterLast('/').substringBeforeLast('.', "").lowercase(Locale.ROOT)) {
+                    "icon0" -> 0
+                    "pic0" -> 1
+                    "pic1" -> 2
+                    "pic2" -> 3
+                    "cover" -> 4
+                    else -> 5
                 } },
                 { it.path.length }
-            )).firstOrNull()
-        if(artwork==null) {
+            ))
+        if(artworks.isEmpty()) {
             Toast.makeText(this,localizedInspectorText("Aucune jaquette reconnue dans ce package."),Toast.LENGTH_SHORT).show()
             return
         }
         val uri=selectedUri ?: return
         val ext=selectedExtension
+        val platform=inspection?.platform
         val generation=inspectionGeneration
         worker.execute {
-            val bytes=runCatching {
+            var decoded:Bitmap?=null
+            for(artwork in artworks) {
                 val expected=artwork.size.toInt()
-                val data=if(ext=="dump") DumpForgeInspector.readFolderRange(this,uri,artwork.path,0L,expected)
-                    else if(inspection?.platform=="PS3") DumpForgeInspector.readPs3Item(this,uri,ext,artwork.path)
-                    else DumpForgeInspector.readRange(this,uri,ext,artwork.path,0L,expected)
-                data?.takeIf { it.size==expected }
-            }.getOrNull()
-            val decoded=bytes?.let { BitmapFactory.decodeByteArray(it,0,it.size) }
+                val bytes=runCatching {
+                    val data=if(ext=="dump") DumpForgeInspector.readFolderRange(this,uri,artwork.path,0L,expected)
+                        else if(platform=="PS3") DumpForgeInspector.readPs3Item(this,uri,ext,artwork.path)
+                        else DumpForgeInspector.readRange(this,uri,ext,artwork.path,0L,expected)
+                    data?.takeIf { it.size==expected }
+                }.getOrNull() ?: continue
+                decoded=runCatching { BitmapFactory.decodeByteArray(bytes,0,bytes.size) }.getOrNull()
+                if(decoded!=null) break
+            }
             runOnUiThread {
                 if(generation!=inspectionGeneration) return@runOnUiThread
                 if(decoded==null) Toast.makeText(this,localizedInspectorText("Jaquette illisible."),Toast.LENGTH_SHORT).show()
-                else {
-                    applyPackageCover(decoded)
-                }
+                else applyPackageCover(decoded!!)
             }
         }
     }

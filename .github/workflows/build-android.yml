@@ -1462,6 +1462,135 @@ jobs:
           print(f"Audit Dump Forge v0.7.3 : {checks} contrôles réussis.")
           PY
 
+      - name: "Prendre en charge les inodes PFS fragmentés"
+        working-directory: native/ps5-dump-forge
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path("crates/ps5-dump-forge-pfs/src/edit.rs")
+          source = path.read_text()
+          old = """pub struct Inode {
+              pub mode: u16,
+              pub nlink: u16,
+              pub flags: u32,
+              /// A directory's is its whole run.
+              pub size: u64,
+              pub block: u64,
+              pub blocks: u64,
+          }"""
+          new = """pub struct Inode {
+              pub mode: u16,
+              pub nlink: u16,
+              pub flags: u32,
+              pub size: u64,
+              pub block: u64,
+              pub blocks: u64,
+              pub direct_blocks: [u64; 12],
+              pub fragmented: bool,
+          }"""
+          if source.count(old) != 1:
+              raise SystemExit("PFS Inode structure anchor missing")
+          source = source.replace(old, new, 1)
+          pattern = re.compile(r"fn parse_inode\(.*?\n\}\n\n(?=\#\[derive\(Debug, Clone, PartialEq, Eq\)\]\npub struct Node)", re.S)
+          replacement = """fn parse_inode(ino: u32, d: &[u8], fill: i32, ndblock: u64) -> Result<Option<Inode>, Vec<String>> {
+              if d.iter().all(|&b| b == 0) { return Ok(None); }
+              let bad = || other_tool(format!("inode {ino}: unsupported block pointers"));
+              let field = |at| le32(d, at).ok_or_else(bad);
+              let (size, second) = (le64(d, 8).ok_or_else(bad)?, le64(d, 16).ok_or_else(bad)?);
+              let flags = field(4)?;
+              if flags & crate::image::FLAG_COMPRESSED != 0 || size != second {
+                  return Err(other_tool(format!("inode {ino}: compressed")));
+              }
+              let mode = le16(d, 0).ok_or_else(bad)?;
+              let blocks = u64::from(field(0x60)?);
+              let needed = size.div_ceil(BLOCK).max(1);
+              if blocks < needed || blocks == 0 { return Err(other_tool(format!("inode {ino}: incomplete block pointers"))); }
+              let mut direct = [0u64; 12];
+              for index in 0..12 { direct[index] = u64::from(field(0x64 + index * 4)?); }
+              let indirect_clear = (0..5).all(|index| matches!(le32(d, 0x94 + index * 4), Some(0) | Some(0xFFFF_FFFF)));
+              if !indirect_clear { return Err(other_tool(format!("inode {ino}: indirect pointer layout is not supported"))); }
+              let contiguous = (1..12).all(|index| le32(d, 0x64 + index * 4) == Some(fill as u32));
+              if contiguous {
+                  let first = direct[0];
+                  if first == 0 || first >= ndblock || blocks > ndblock.saturating_sub(first) {
+                      return Err(damaged(format!("inode {ino}: its run ends past the image")));
+                  }
+                  return Ok(Some(Inode { mode, nlink: le16(d, 2).ok_or_else(bad)?, flags, size,
+                      block: first, blocks, direct_blocks: [0; 12], fragmented: false }));
+              }
+              if mode & crate::image::MODE_DIR != 0 || blocks > 12 || needed > 12 {
+                  return Err(other_tool(format!("inode {ino}: fragmented directory or indirect layout is not supported")));
+              }
+              let mut seen = std::collections::HashSet::new();
+              for index in 0..blocks as usize {
+                  let block = direct[index];
+                  if block == 0 || block == u64::from(u32::MAX) || block >= ndblock || !seen.insert(block) {
+                      return Err(damaged(format!("inode {ino}: invalid or duplicate direct block")));
+                  }
+              }
+              for index in blocks as usize..12 {
+                  let value = direct[index];
+                  if value != u64::from(fill as u32) && value != 0 && value != u64::from(u32::MAX) {
+                      return Err(other_tool(format!("inode {ino}: unexpected unused direct pointer")));
+                  }
+              }
+              Ok(Some(Inode { mode, nlink: le16(d, 2).ok_or_else(bad)?, flags, size,
+                  block: direct[0], blocks, direct_blocks: direct, fragmented: true }))
+          }
+
+          """
+          source, count = pattern.subn(replacement, source, count=1)
+          if count != 1:
+              raise SystemExit("PFS parse_inode function anchor missing")
+          old_runs = "runs.extend(self.inodes.iter().flatten().map(|i| (i.block, i.blocks)));"
+          new_runs = """for inode in self.inodes.iter().flatten() {
+                  if inode.fragmented {
+                      runs.extend(inode.direct_blocks.iter().take(inode.blocks as usize).map(|&block| (block, 1)));
+                  } else {
+                      runs.push((inode.block, inode.blocks));
+                  }
+              }"""
+          if source.count(old_runs) != 1:
+              raise SystemExit("PFS check_runs anchor missing")
+          source = source.replace(old_runs, new_runs, 1)
+          old_occupied = """for inode in self.inodes.iter().flatten() {
+                  if inode.blocks == 0 { continue; }
+                  let end = inode.block.checked_add(inode.blocks).ok_or_else(lost)?;
+                  if end > self.ndblock { return Err(damaged("inode extent exceeds PFS image")); }
+                  occupied.push((inode.block, end));
+              }"""
+          new_occupied = """for inode in self.inodes.iter().flatten() {
+                  if inode.blocks == 0 { continue; }
+                  if inode.fragmented {
+                      for &block in inode.direct_blocks.iter().take(inode.blocks as usize) {
+                          let end = block.checked_add(1).ok_or_else(lost)?;
+                          if end > self.ndblock { return Err(damaged("fragmented inode block exceeds PFS image")); }
+                          occupied.push((block, end));
+                      }
+                  } else {
+                      let end = inode.block.checked_add(inode.blocks).ok_or_else(lost)?;
+                      if end > self.ndblock { return Err(damaged("inode extent exceeds PFS image")); }
+                      occupied.push((inode.block, end));
+                  }
+              }"""
+          if source.count(old_occupied) != 1:
+              raise SystemExit("PFS free-run allocator anchor missing")
+          source = source.replace(old_occupied, new_occupied, 1)
+          old_new = """self.inodes[ino as usize] = Some(Inode {
+                  mode, nlink, flags, size, block, blocks,
+              });"""
+          new_new = """self.inodes[ino as usize] = Some(Inode {
+                  mode, nlink, flags, size, block, blocks,
+                  direct_blocks: [0; 12], fragmented: false,
+              });"""
+          if source.count(old_new) != 1:
+              raise SystemExit("PFS added inode constructor anchor missing")
+          source = source.replace(old_new, new_new, 1)
+          path.write_text(source)
+          print("PFS fragmented direct-block files can now remain allocated during add/mkdir planning.")
+          PY
+
       - name: Tests unitaires du moteur et des bibliothèques modifiées
         working-directory: native/ps5-dump-forge
         run: |

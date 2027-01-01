@@ -177,7 +177,7 @@ internal object DumpForgeInspector {
         val relative = "__source__"
         val remotePath = "flink://$SAF_KEY/$relative"
         val adapter = try { SafTreeSourceAdapter(context, treeUri, relative, subfolderPath) } catch (_: Exception) { return null }
-        return try { NativeEngine.readFileRange(remotePath, adapter, internalPath, offset, length) }
+        return try { adapter.readAt("$relative/${internalPath.trimStart('/')}", offset, length) }
         catch (_: Throwable) { null }
         finally { adapter.close() }
     }

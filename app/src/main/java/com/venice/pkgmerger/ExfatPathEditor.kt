@@ -127,13 +127,13 @@ internal class ExfatPathEditor(
                 // Keep same-size replacements on the direct path; stage only when size is unknown or different.
                 val knownReplacementLength=sourceLength(replacementUri)
                 if(knownReplacementLength!=null && knownReplacementLength==dataLength) {
-                    return direct.replaceFile(normalizedPath,replacementUri)
+                    return direct.replaceFileInDirectory(directory, parts[index], partitionOffset, replacementUri)
                 }
                 val staged=File.createTempFile("exfat-replace-",".bin",app.cacheDir)
                 try {
                     val replacementLength=copyAddSource(replacementUri,staged)
                     if(replacementLength<=0L) throw IOException("Le fichier de remplacement est vide")
-                    if(replacementLength==dataLength) return direct.replaceFile(normalizedPath,replacementUri)
+                    if(replacementLength==dataLength) return direct.replaceFileInDirectory(directory, parts[index], partitionOffset, replacementUri)
                     if(replacementLength!=dataLength) {
                         val parentPath=parts.dropLast(1).joinToString("/")
                         val originalName=parts.last()

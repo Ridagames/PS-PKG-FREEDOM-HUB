@@ -4730,7 +4730,13 @@ open class PkgInspectorHost : ConverterActivity() {
         coverImage.setImageBitmap(bitmap)
         val isPs3Landscape=inspection?.platform=="PS3" && bitmap.width>bitmap.height
         val frameHeight=if(isPs3Landscape) dp(62) else dp(102)
-        coverFrame.layoutParams=LinearLayout.LayoutParams(dp(102),frameHeight).apply { leftMargin=dp(8) }
+        val frameParams=coverFrame.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(dp(102),frameHeight)
+        frameParams.width=dp(102)
+        frameParams.height=frameHeight
+        frameParams.leftMargin=dp(8)
+        frameParams.gravity=Gravity.CENTER_VERTICAL
+        coverFrame.layoutParams=frameParams
         coverImage.layoutParams=FrameLayout.LayoutParams(dp(96),if(isPs3Landscape) dp(56) else dp(96),Gravity.CENTER)
         coverImage.scaleType=ImageView.ScaleType.FIT_CENTER
         coverFrame.visibility=View.VISIBLE

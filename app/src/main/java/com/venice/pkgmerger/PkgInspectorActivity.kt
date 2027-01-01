@@ -3270,9 +3270,50 @@ open class PkgInspectorHost : ConverterActivity() {
         }) { report ->
             val sourcePath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__source__/source.pkg"
             val outputPath="flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/"+finalOutputName
-            val adapter=SafOutputAdapter(this,treeUri,source,false,addUri)
+            val addUris=linkedMapOf<String,Uri>()
+            addUri?.let { addUris["payload.bin"]=it }
+            var generatedParam:DocumentFile?=null
+            var compatibleEdits=normalizeFakePkgEdits(editsJson)
+            val requested=org.json.JSONArray(compatibleEdits)
+            val paramPath="sce_sys/param.json"
+            val paramAlreadyProvided=(0 until requested.length()).any { index ->
+                val op=requested.optJSONObject(index) ?: return@any false
+                op.optString("to").equals(paramPath,true) || op.optString("path").equals(paramPath,true)
+            }
+            if(!paramAlreadyProvided) {
+                val currentInfo=inspection ?: throw IOException("Métadonnées du PKG indisponibles pour générer sce_sys/param.json.")
+                val contentId=currentInfo.contentId.trim()
+                if(contentId.length!=36) throw IOException("Impossible de générer sce_sys/param.json : Content ID original absent ou invalide.")
+                val hasParam=currentInfo.files.any { it.path.equals(paramPath,true) }
+                val existingParam=if(hasParam) DumpForgeInspector.readRange(this,source,"pkg",paramPath,0L,1024*1024) else null
+                val hasValidContentId=runCatching {
+                    existingParam?.let { org.json.JSONObject(String(it,Charsets.UTF_8)).optString("contentId").length==36 } ?: false
+                }.getOrDefault(false)
+                if(!hasValidContentId) {
+                    val param=org.json.JSONObject().put("contentId",contentId)
+                    if(currentInfo.titleId.isNotBlank()) param.put("titleId",currentInfo.titleId)
+                    if(currentInfo.title.isNotBlank()) param.put("title",currentInfo.title)
+                    if(currentInfo.version.isNotBlank()) param.put("version",currentInfo.version)
+                    val tempName=".pspkg-param-${System.nanoTime()}.json"
+                    generatedParam=outputRoot.createFile("application/json",tempName)
+                        ?: throw IOException("Impossible de préparer les métadonnées temporaires du Fake PKG.")
+                    contentResolver.openOutputStream(generatedParam!!.uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                        writer.write(param.toString())
+                        writer.flush()
+                    } ?: throw IOException("Impossible d'écrire les métadonnées temporaires du Fake PKG.")
+                    addUris["param.json"]=generatedParam!!.uri
+                    if(hasParam) {
+                        requested.put(org.json.JSONObject().put("op","delete").put("path",paramPath))
+                    }
+                    requested.put(org.json.JSONObject()
+                        .put("op","add")
+                        .put("from","flink://8f31a9d2c4e647b0a15d9c3e7f2a6b40/__add__/param.json")
+                        .put("to",paramPath))
+                    compatibleEdits=requested.toString()
+                }
+            }
+            val adapter=SafOutputAdapter(this,treeUri,source,false,addUris)
             try {
-                val compatibleEdits=normalizeFakePkgEdits(editsJson)
                 val result=NativeEngine.rebuildFakePkg(sourcePath,outputPath,compatibleEdits,
                     object:NativeProgressCallback {
                         override fun onProgress(stage:String,done:Long,total:Long) {
@@ -3301,6 +3342,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 throw failure
             } finally {
                 runCatching { adapter.closeSources() }
+                runCatching { generatedParam?.delete() }
             }
         }
     }

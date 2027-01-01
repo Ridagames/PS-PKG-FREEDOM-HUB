@@ -1744,8 +1744,7 @@ pfs = replace_once(
     """            size: 3 * BS as u64,
             size_compressed: 3 * BS as u64,""",
     """            size: 3 * BS as u64,
-            size_compressed: 3 * BS as u64,
-            blocks: 3,""",
+            size_compressed: 3 * BS as u64,""",
     "PFS direct-map fixture block count",
 )
 
@@ -1780,6 +1779,7 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
         let mut result = Vec::with_capacity(needed);
         let mut seen = std::collections::HashSet::with_capacity(needed);
         let mut last_block: Option<u64> = None;
+        let mut visited = std::collections::HashSet::new();
 
         for &pointer in &inode.direct {
             if result.len() == needed { break; }
@@ -1807,7 +1807,6 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
             if root < self.data_start_block || root >= total_blocks {
                 return Err(self.bad("a PFS indirect-root pointer is outside the data area"));
             }
-            let mut visited = std::collections::HashSet::new();
             self.collect_indirect(
                 root,
                 index + 1,
@@ -1875,6 +1874,7 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
                     if result.len() >= needed { break; }
                     next = next.checked_add(1).ok_or_else(|| self.bad("an indirect contiguous run overflows"))?;
                     self.push_data_block(next, total_blocks, result, seen)?;
+                    *last_block = Some(next);
                 }
                 break;
             }

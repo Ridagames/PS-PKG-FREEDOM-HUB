@@ -180,26 +180,26 @@ internal class PfsInPlaceEditor(
      * are refused rather than guessed. The pointer block is returned as a transaction guard.
      */
     private fun mapInodeRange(g:Geometry,inode:Inode,logicalOffset:Long,rangeLength:Long):PfsMappedRange {
-        if(inode.size<=0L || logicalOffset<0L || rangeLength<=0L ||
-            logicalOffset>inode.size || rangeLength>inode.size-logicalOffset) {
+        val blockSize=g.blockSize.toLong()
+        val requestedEnd=try { Math.addExact(logicalOffset,rangeLength) }
+            catch(_:ArithmeticException) { throw IOException("Plage logique PFS débordante") }
+        val logicalSize=maxOf(inode.size,requestedEnd)
+        if(logicalSize<=0L || logicalOffset<0L || rangeLength<=0L || requestedEnd>logicalSize) {
             throw IOException("Plage logique PFS invalide")
         }
-        val blockSize=g.blockSize.toLong()
-        val requiredBlocks=Math.addExact(inode.size,blockSize-1L)/blockSize
-        if(requiredBlocks<=0L || requiredBlocks>inode.blockCount ||
+        val requiredBlocks=Math.addExact(logicalSize,blockSize-1L)/blockSize
+        val hasIndirect=inode.indirect[0] !in setOf(0L,0xFFFF_FFFFL)
+        val dataCapacity=inode.blockCount-(if(hasIndirect) 1L else 0L)
+        if(requiredBlocks<=0L || requiredBlocks>dataCapacity ||
             requiredBlocks>DIRECT_COUNT.toLong()+blockSize/4L) {
-            throw IOException("Nombre de blocs PFS incomplet ou au-delà du niveau indirect pris en charge")
+            throw IOException("Le remplacement dépasse les blocs déjà alloués à cet inode PFS")
         }
         val usesIndirect=requiredBlocks>DIRECT_COUNT
-        val allowedBlockCount=requiredBlocks+(if(usesIndirect) 1L else 0L)
-        if(inode.blockCount<requiredBlocks || inode.blockCount>allowedBlockCount) {
-            throw IOException("Compteur de blocs PFS incompatible avec la cartographie simple prise en charge")
+        if(usesIndirect && !hasIndirect) {
+            throw IOException("Le fichier PFS ne possède pas de bloc single-indirect disponible")
         }
         if(usesIndirect && inode.indirect[0] in setOf(0L,0xFFFF_FFFFL)) {
             throw IOException("Pointeur single-indirect PFS absent")
-        }
-        if(!usesIndirect && inode.indirect.any { it!=0L && it!=0xFFFF_FFFFL }) {
-            throw IOException("Pointeurs indirects PFS inattendus pour un fichier court")
         }
         if(usesIndirect && inode.indirect.drop(1).any { it!=0L && it!=0xFFFF_FFFFL }) {
             throw IOException("Niveaux indirects PFS multiples non pris en charge par cet éditeur")
@@ -289,13 +289,13 @@ internal class PfsInPlaceEditor(
         if (inode.size > MAX_EDIT_BYTES || inode.size <= 0) throw IOException("Fichier PFS hors limite de 4 Mio")
         if ((inode.flags and COMPRESSED_FLAG) != 0L || inode.compressedSize != inode.size) throw IOException("Fichier PFS compressé ou de taille stockée différente : remplacement refusé")
         val replacement = readReplacement(replacementUri)
-        if (replacement.size.toLong() != inode.size) throw IOException("Le remplacement PFS doit avoir exactement la même taille")
-        val mapped=mapInodeRange(g,inode,0L,inode.size)
+        val replacementLength=replacement.size.toLong()
+        val mapped=mapInodeRange(g,inode,0L,replacementLength)
         val patches=ArrayList<SourceRangePatch>(mapped.segments.size+mapped.pointerGuards.size+2)
         var logical=0L
         for(segment in mapped.segments) {
             if(segment.logicalOffset!=logical || segment.length<=0 ||
-                segment.length.toLong()>replacement.size.toLong()-logical) {
+                segment.length.toLong()>replacementLength-logical) {
                 throw IOException("Cartographie de remplacement PFS incohérente")
             }
             val expected=source.readSourceRange(segment.sourceOffset,segment.length)
@@ -304,15 +304,14 @@ internal class PfsInPlaceEditor(
                 replacement.copyOfRange(logical.toInt(),logical.toInt()+segment.length))
             logical+=segment.length.toLong()
         }
-        if(logical!=replacement.size.toLong()) throw IOException("Cartographie PFS incomplète")
+        if(logical!=replacementLength) throw IOException("Cartographie PFS incomplète")
         patches+=mapped.pointerGuards
-        val dataSegmentCount=mapped.segments.size
-        // Guard the parsed superblock and inode record in the same write transaction.
-        // This prevents stale geometry or block pointers from being used after inspection.
+        val updatedInode=inode.rawBytes.copyOf()
+        ByteBuffer.wrap(updatedInode).order(ByteOrder.LITTLE_ENDIAN).putLong(8,replacementLength).putLong(16,replacementLength)
         patches+=SourceRangePatch(0L,g.superblockBytes,g.superblockBytes.copyOf())
-        patches+=SourceRangePatch(inode.sourceOffset,inode.rawBytes,inode.rawBytes.copyOf())
+        patches+=SourceRangePatch(inode.sourceOffset,inode.rawBytes,updatedInode)
         source.writeSourceSegments(patches)
-        return ReplaceResult(inode.number, replacement.size.toLong(), dataSegmentCount, g.filesystemReadOnly, (inode.flags and READ_ONLY_FLAG) != 0L)
+        return ReplaceResult(inode.number,replacementLength,mapped.segments.size,g.filesystemReadOnly,(inode.flags and READ_ONLY_FLAG)!=0L)
     }
 
     private fun readReplacement(uri: Uri): ByteArray {

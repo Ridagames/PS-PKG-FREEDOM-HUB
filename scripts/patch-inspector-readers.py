@@ -545,10 +545,18 @@ pfs_tests = """    #[test]
 pfs = replace_once(pfs, pfs_test_anchor, pfs_tests, "PFS fragmented map tests")
 
 # The decoder now returns Result: assert every production and test caller handles it.
-if pfs.count("dirents(&") != 5:
-    raise SystemExit("PFS dirent caller audit: expected five checked call sites")
-if "dirents(&blob).len()" in pfs or "dirents(&blob).into_iter()" in pfs:
-    raise SystemExit("PFS dirent caller audit: unchecked Result caller remains")
+required_dirent_calls = [
+    "dirents(&sroot).map_err",
+    "dirents(&payload).map_err",
+    "dirents(&blob).unwrap().into_iter",
+    "dirents(&blob).unwrap().len",
+    "dirents(&bytes).is_err",
+]
+if pfs.count("dirents(&") != len(required_dirent_calls):
+    raise SystemExit("PFS dirent caller audit: unexpected number of call sites")
+for call in required_dirent_calls:
+    if pfs.count(call) != 1:
+        raise SystemExit(f"PFS dirent caller audit: missing or duplicate call: {call}")
 if "is_junk" in pfs:
     raise SystemExit("PFS reader audit: junk-name filtering remains in the Inspector tree")
 pfs_path.write_text(pfs)

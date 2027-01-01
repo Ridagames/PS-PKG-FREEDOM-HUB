@@ -135,7 +135,7 @@ internal class PfsInPlaceEditor(
         val filesystemReadOnly = json.optBoolean("filesystemReadOnly")
         val caseInsensitive = json.optBoolean("caseInsensitive")
         if (blockSize < 4096 || blockSize > 32 * 1024 * 1024 || inodeBlocks <= 0 ||
-            dataBlocks <= 0 || inodeCount <= 0 || superRoot !in 0 until inodeCount) {
+            imageBlockCount <= 0L || inodeCount <= 0 || superRoot !in 0 until inodeCount) {
             throw IOException("Géométrie PFS incohérente")
         }
         val inodeStartBlock = Math.addExact(1L, inodeBlocks)

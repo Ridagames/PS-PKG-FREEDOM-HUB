@@ -2018,11 +2018,14 @@ open class PkgInspectorHost : ConverterActivity() {
         metadata.text=styledInfo("ANALYSE DU $displayFormat\nLecture des index internes, sans extraction.")
         tree.removeAllViews()
         worker.execute {
-            val inspectionAttempt=runCatching { DumpForgeInspector.inspectFile(this,uri,sourceExt) }
+            val resolvedExtension=runCatching {
+                PkgViewerFormatProbe.resolveEngineExtension(this,uri,sourceExt)
+            }.getOrElse { sourceExt }
+            val inspectionAttempt=runCatching { DumpForgeInspector.inspectFile(this,uri,resolvedExtension) }
             val result=inspectionAttempt.getOrNull()
             // Le lecteur Dump Forge ne remonte pas toujours les dossiers PFS vides.
             // Relire directement la table d'inodes pour compléter l'arborescence FFPFS.
-            val treeInfo=if(result!=null && sourceExt=="ffpfs") {
+            val treeInfo=if(result!=null && resolvedExtension=="ffpfs") {
                 val pfsDirectoryAttempt=runCatching { PfsInPlaceEditor(this,uri).listDirectories() }
                 val pfsDirectories=pfsDirectoryAttempt.getOrDefault(emptyList())
                 val pfsWarning=pfsDirectoryAttempt.exceptionOrNull()?.let {
@@ -2034,20 +2037,21 @@ open class PkgInspectorHost : ConverterActivity() {
                 )
             } else result
             val inspectionError=inspectionAttempt.exceptionOrNull()?.message
-            val otherFormatAttempt=if(result==null && (sourceExt=="ffpkg" || sourceExt=="ffpfs" || sourceExt=="exfat")) {
+            val otherFormatAttempt=if(result==null && (resolvedExtension=="ffpkg" || resolvedExtension=="ffpfs" || resolvedExtension=="exfat")) {
                 runCatching {
                     val otherInspector=OtherFormatInspector(this,uri)
-                    try { otherInspector.inspect(sourceExt) } finally { otherInspector.close() }
+                    try { otherInspector.inspect(resolvedExtension) } finally { otherInspector.close() }
                 }
             } else null
             val otherFormatInfo=otherFormatAttempt?.getOrNull()
             val otherFormatError=otherFormatAttempt?.exceptionOrNull()?.message
-            val indexAttempt=runCatching { treeInfo?.let { buildTreeIndex(it) } }
+            val indexAttempt=runCatching { treeInfo?.let { buildTreeIndex(it,resolvedExtension) } }
             val index=indexAttempt.getOrNull()
             val indexError=indexAttempt.exceptionOrNull()?.message
-            val classification=if(result!=null && index!=null) runCatching { classifyPackage(uri,sourceExt) }.getOrDefault("") else ""
+            val classification=if(result!=null && index!=null) runCatching { classifyPackage(uri,resolvedExtension) }.getOrDefault("") else ""
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
+                selectedExtension=resolvedExtension
                 analysisPulseAnimator?.cancel(); analysisPulseAnimator=null
                 analysisStatus.visibility=View.GONE
                 analysisProgress.visibility=View.GONE
@@ -2067,7 +2071,7 @@ open class PkgInspectorHost : ConverterActivity() {
                         metadata.text=styledInfo("FORMAT : "+sourceExt.uppercase(Locale.ROOT)+"\nEN-TÊTE / SUPERBLOC VALIDÉ UNIQUEMENT\n"+otherFormatInfo.toString(2)+"\n\nLECTURE INCOMPLÈTE : aucun arbre de fichiers n'a été construit. L'extraction et l'aperçu internes ne sont pas déclarés disponibles par cette validation."+readerFailure+fallbackFailure)
                     } else {
                         treeStatus.text="INSPECTION IMPOSSIBLE"
-                        val baseError=if(sourceExt=="exfat") "Volume exFAT invalide, illisible ou non pris en charge." else "Package chiffré, illisible ou non pris en charge."
+                        val baseError=if(resolvedExtension=="exfat") "Volume exFAT invalide, illisible ou non pris en charge." else "Package chiffré, illisible ou non pris en charge."
                         metadata.text=styledInfo(baseError + (inspectionError?.takeIf { it.isNotBlank() }?.let { "\n\nDÉTAIL TECHNIQUE : $it" } ?: ""))
                     }
                     return@runOnUiThread
@@ -2083,7 +2087,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 val indexedDirs=treeEntries.count { it.directory }
                 val sourceFiles=result.files.size
                 val unreadableFiles=result.files.count { !it.readable || it.size<0L }
-                val ps3CanRebuild = sourceExt=="pkg" && selectedUri?.let { isSelectedPs3DebugPackage(it) } == true
+                val ps3CanRebuild = resolvedExtension=="pkg" && selectedUri?.let { isSelectedPs3DebugPackage(it) } == true
                 treeStatus.text=if(result.platform=="PS3") {
                     val integrity=if(unreadableFiles>0) "INDEX PS3 PARTIEL • $unreadableFiles ENTRÉE(S) NON LISIBLE(S)" else "INDEX PS3 VALIDÉ"
                     if(sourceFiles>0 && ps3CanRebuild) "$integrity • $sourceFiles FICHIERS • RECONSTRUCTION DEBUG DISPONIBLE"
@@ -2736,8 +2740,8 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
-        private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> =
-            InspectorTreeIndex.build(data, selectedExtension)
+        private fun buildTreeIndex(data:DumpForgeInfo, extension:String=selectedExtension):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> =
+            InspectorTreeIndex.build(data, extension)
 
         private fun renderTree() {
         if(inspection==null) return

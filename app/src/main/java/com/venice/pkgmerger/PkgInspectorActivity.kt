@@ -131,7 +131,7 @@ open class PkgInspectorHost : ConverterActivity() {
     private val pfsRebuildOutputTreePick=7421
     private val ps3PkgOutputTreePick=7422
     private var pendingPs3PkgEdits:String?=null
-    private var pendingPs3PkgAdd:Uri?=null
+    private var pendingPs3PkgAddUris:Map<String,Uri> = emptyMap()
     private var pendingPs3PkgSource:Uri?=null
     private val pendingPfsRebuildAdds=mutableListOf<Pair<String,Uri>>()
     private var pendingPfsRebuildSource:Uri?=null
@@ -139,13 +139,13 @@ open class PkgInspectorHost : ConverterActivity() {
     private var pfsRebuildButton:View?=null
     private var pendingFakePkgEditsJson:String?=null
     private var pendingFakePkgOutputName:String?=null
-    private var pendingFakePkgAddUri:Uri?=null
+    private var pendingFakePkgAddUris:Map<String,Uri> = emptyMap()
     private var pendingFakePkgSourceUri:Uri?=null
     private var queuedPs3PkgEditsJson:String?=null
-    private var queuedPs3PkgAddUri:Uri?=null
+    private var queuedPs3PkgAddUris:MutableMap<String,Uri> = linkedMapOf()
     private var queuedPs3PkgSource:Uri?=null
     private var queuedFakePkgEditsJson:String?=null
-    private var queuedFakePkgAddUri:Uri?=null
+    private var queuedFakePkgAddUris:MutableMap<String,Uri> = linkedMapOf()
     private var queuedFakePkgSource:Uri?=null
     private var directEditorMode:String?=null
     private var directEditorPath:String?=null
@@ -1223,13 +1223,13 @@ open class PkgInspectorHost : ConverterActivity() {
         queuedPs3PkgEditsJson?.let { edits ->
             val source=queuedPs3PkgSource
             if(source!=null && selectedUri==source) actionStrip.addView(hubButton("RECONSTRUIRE PKG PS3 (${org.json.JSONArray(edits).length()})","primary",true) {
-                beginPs3PkgRebuild(edits,source,queuedPs3PkgAddUri)
+                beginPs3PkgRebuild(edits,source,queuedPs3PkgAddUris.toMap())
             },LinearLayout.LayoutParams(-2,dp(44)).apply { leftMargin=dp(2); rightMargin=dp(8) })
         }
         queuedFakePkgEditsJson?.let { edits ->
             val source=queuedFakePkgSource
             if(source!=null && selectedUri==source) actionStrip.addView(hubButton("RECONSTRUIRE FAKE PKG (${org.json.JSONArray(edits).length()})","primary",true) {
-                beginFakePkgRebuild(edits,source,queuedFakePkgAddUri)
+                beginFakePkgRebuild(edits,source,queuedFakePkgAddUris.toMap())
             },LinearLayout.LayoutParams(-2,dp(44)).apply { leftMargin=dp(2); rightMargin=dp(8) })
         }
         val actions=listOf(

@@ -195,6 +195,10 @@ new_dirents = """fn dirents(blob: &[u8]) -> std::result::Result<Vec<Dirent>, &'s
             break;
         }
         if blob[at..at + available].iter().all(|b| *b == 0) {
+            let block_end = (at + in_block).min(blob.len());
+            if blob[at..block_end].iter().any(|b| *b != 0) {
+                return Err("non-zero data follows PFS directory padding");
+            }
             let next = at + in_block;
             if !at.is_multiple_of(DIR_BLOCK) && next < blob.len() {
                 at = next;
@@ -392,15 +396,16 @@ helper = """fn parse_dirents(block: &[u8], directory: &str) -> Result<Vec<(usize
         let in_block = 0x10000 - offset % 0x10000;
         let available = left.min(16).min(in_block);
         if block[offset..offset + available].iter().all(|byte| *byte == 0) {
+            let block_end = (offset + in_block).min(block.len());
+            if block[offset..block_end].iter().any(|byte| *byte != 0) {
+                return Err(fail("non-zero data follows directory padding"));
+            }
             let next = offset + in_block;
             if !offset.is_multiple_of(0x10000) && next < block.len() {
                 offset = next;
                 continue;
             }
-            if block[offset..].iter().all(|byte| *byte == 0) {
-                break;
-            }
-            return Err(fail("non-zero data follows a zero directory-entry terminator"));
+            break;
         }
         if left < 16 {
             return Err(fail("truncated directory-entry header"));
@@ -786,6 +791,10 @@ fn find_pfs_image_inode(dir: &[u8]) -> Result<u32> {
             break;
         }
         if dir[pos..pos + available].iter().all(|byte| *byte == 0) {
+            let block_end = (pos + in_block).min(dir.len());
+            if dir[pos..block_end].iter().any(|byte| *byte != 0) {
+                return format_err("the PS4 package's root directory has data after padding");
+            }
             let next = pos + in_block;
             if !pos.is_multiple_of(0x10000) && next < dir.len() {
                 pos = next;

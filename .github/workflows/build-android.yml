@@ -809,13 +809,13 @@ jobs:
               "    }"
           )
           new = """    if crate::remote::is_remote(path) {
-                 let tree = crate::remote::open(path, kind, cancel)?;
-                 return Ok(Box::new(JunkFiltered::new(tree)));
-             }
-             if crate::net::is_network(path) {
-                 let tree = crate::net::open(path, kind, cancel)?;
-                 return Ok(Box::new(JunkFiltered::new(tree)));
-             }"""
+        let tree = crate::remote::open(path, kind, cancel)?;
+        return Ok(Box::new(JunkFiltered::new(tree)));
+    }
+    if crate::net::is_network(path) {
+        let tree = crate::net::open(path, kind, cancel)?;
+        return Ok(Box::new(JunkFiltered::new(tree)));
+    }"""
           if source.count(old) != 1:
               raise SystemExit("Routage open_source Dump Forge introuvable ou ambigu")
           convert.write_text(source.replace(old, new, 1))

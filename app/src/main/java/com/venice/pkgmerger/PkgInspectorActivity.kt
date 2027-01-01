@@ -2854,7 +2854,7 @@ open class PkgInspectorHost : ConverterActivity() {
                 setPadding(0,0,dp(8),0)
             }
             val name=TextView(this).apply {
-                text=entry.path.substringAfterLast('/')+(if(isDir) "" else "  ·  "+humanSize(entry.size))
+                text=entry.path.substringAfterLast('/')+(if(isDir) "" else if(entry.size<0L) "  ·  TAILLE INCONNUE" else "  ·  "+humanSize(entry.size))
                 textSize=12f
                 setTextColor(if(isDir) themeColors().second else themeColors().third)
                 typeface=if(isDir) Typeface.DEFAULT_BOLD else Typeface.MONOSPACE
@@ -3724,9 +3724,9 @@ open class PkgInspectorHost : ConverterActivity() {
             append("\nChemin dans le package : ").append(entry.path)
             if(rawPath!=entry.path) append("\nChemin source : ").append(rawPath)
             append("\nExtension : ").append(extension)
-            append("\nTaille exacte : ").append(entry.size).append(" octets")
-            append("\nTaille lisible : ").append(humanSize(entry.size))
-            append("\nTaille hexadécimale : 0x").append(entry.size.toString(16).uppercase(Locale.ROOT))
+            append("\nTaille exacte : ").append(if(entry.size<0L) "inconnue" else "${entry.size} octets")
+            append("\nTaille lisible : ").append(if(entry.size<0L) "inconnue" else humanSize(entry.size))
+            append("\nTaille hexadécimale : ").append(if(entry.size<0L) "inconnue" else "0x"+entry.size.toString(16).uppercase(Locale.ROOT))
             append("\nType : fichier\nSource : lecture directe dans le package")
         }
         showStyledText("Informations du fichier",details,true)

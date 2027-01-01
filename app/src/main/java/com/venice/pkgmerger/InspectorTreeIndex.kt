@@ -58,7 +58,14 @@ internal object InspectorTreeIndex {
             val parent = entry.path.substringBeforeLast('/', "")
             if (parent.isNotEmpty()) addDirectoryAndParents(parent)
         }
-        data.emptyDirs.forEach { raw -> addDirectoryAndParents(normalize(raw)) }
+        val explicitDirectories = HashSet<String>()
+        data.emptyDirs.forEach { raw ->
+            val path = normalize(raw)
+            if (!explicitDirectories.add(path)) {
+                throw IOException("Dossier dupliqué dans l'index : $path")
+            }
+            addDirectoryAndParents(path)
+        }
 
         val collision = fileByPath.keys.firstOrNull { it in directories }
         if (collision != null) throw IOException("Le même chemin désigne un fichier et un dossier : $collision")

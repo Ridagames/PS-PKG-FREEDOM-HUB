@@ -1455,7 +1455,7 @@ inspect_path.write_text(inspect)
 print("Reader audit patch applied: PFS records are strict, active names are retained, and Inspector reads unfiltered trees while conversion filtering remains unchanged.")
 
 
-# PFS: map every logical byte through the inode's direct and single-indirect block pointers.
+# PFS: map every logical byte through direct, contiguous-run and five-level indirect pointers.
 # The old contiguous-run assumption silently misread fragmented files; this maps their
 # physical blocks in logical order and uses the same mapping for directories and PFSC streams.
 pfs_path = Path("vendor/ps5upload-fpkg/src/pfs_source.rs")
@@ -2112,5 +2112,13 @@ if "blocks: le32(n, 0x60)" not in pfs:
     raise SystemExit("PFS pointer audit: inode block count is not parsed")
 if "fragmented PFS file blocks are not supported" in pfs:
     raise SystemExit("PFS pointer audit: fragmented-file refusal remains")
+if "e.base" in pfs or "base: u64" in pfs or "self.bytes(base +" in pfs:
+    raise SystemExit("PFS pointer audit: a contiguous-only file read path remains")
+if "self.inode_blocks(child, stored)" not in pfs:
+    raise SystemExit("PFS pointer audit: file entries do not use inode block maps")
+if "self.read_mapped_range(&directory_blocks, 0, inode.size)" not in pfs:
+    raise SystemExit("PFS pointer audit: directories do not use inode block maps")
+if "self.read_mapped_range(&mapped_blocks" not in pfs or "self.read_mapped_range(&file_blocks" not in pfs:
+    raise SystemExit("PFS pointer audit: PFSC reads do not use inode block maps")
 pfs_path.write_text(pfs)
 

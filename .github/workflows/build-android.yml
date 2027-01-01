@@ -666,7 +666,7 @@ jobs:
                   ];"""
           import re
           source, changed = re.subn(
-              r"(?m)^        let want = \\[.*?^        \\];",
+              r"(?m)^        let want = \[.*?^        \];",
               lambda _: new_want,
               source,
               count=1,

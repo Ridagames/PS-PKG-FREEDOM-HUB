@@ -7,7 +7,7 @@ import java.io.IOException
 import java.util.Locale
 
 /** Métadonnées natives Dump Forge, partagées entre le convertisseur et Fusion/Splitter. */
-internal data class DumpForgeFile(val path: String, val size: Long, val offset: Long = 0L, val readable: Boolean = true)
+internal data class DumpForgeFile(val path: String, val size: Long, val offset: Long = 0L, val readable: Boolean = true, val sourcePath: String? = null)
 
 internal fun safeDumpInternalPath(raw: String): String? {
     if (raw.contains('\\')) return null

@@ -414,7 +414,20 @@ jobs:
           source = source.replace(old_changes, new_changes, 1)
 
           old_delete = "            if let Some(slot) = self.inodes.get_mut(ino as usize) {\n                *slot = None;\n            }"
-          new_delete = "            if let Some(inode) = self.inodes.get(ino as usize).and_then(Option::as_ref) {\n                if inode.fragmented {\n                    for &block in inode.direct_blocks.iter().take(inode.blocks as usize) {\n                        budget.grow(&mut c.unavailable)?;\n                        c.unavailable.push((block, 1));\n                    }\n                } else {\n                    budget.grow(&mut c.unavailable)?;\n                    c.unavailable.push((inode.block, inode.blocks));\n                }\n            }\n            if let Some(slot) = self.inodes.get_mut(ino as usize) {\n                *slot = None;\n            }"
+          new_delete = """            if let Some(inode) = self.inodes.get(ino as usize).and_then(Option::as_ref) {
+                if inode.fragmented {
+                    for &block in inode.data_blocks.iter().chain(inode.indirect_blocks.iter()) {
+                        budget.grow(&mut c.unavailable)?;
+                        c.unavailable.push((block, 1));
+                    }
+                } else {
+                    budget.grow(&mut c.unavailable)?;
+                    c.unavailable.push((inode.block, inode.blocks));
+                }
+            }
+            if let Some(slot) = self.inodes.get_mut(ino as usize) {
+                *slot = None;
+            }"""
           if source.count(old_delete) != 1:
               raise SystemExit("PFS delete extent-retirement point changed")
           source = source.replace(old_delete, new_delete, 1)
@@ -1717,22 +1730,6 @@ jobs:
           if source.count(old_resolver_inode) != 1:
               raise SystemExit("PFS collision-resolver inode constructor anchor missing")
           source = source.replace(old_resolver_inode, new_resolver_inode, 1)
-
-          delete_pattern = re.compile(
-              r"if inode\.fragmented \{\s*for &block in inode\.direct_blocks\.iter\(\)\.take\(inode\.blocks as usize\) \{"
-              r"\s*budget\.grow\(&mut c\.unavailable\)\?;\s*"
-              r"c\.unavailable\.push\(\(block, 1\)\);\s*\}\s*\} else \{",
-              re.S,
-          )
-          delete_replacement = """if inode.fragmented {
-                      for &block in inode.data_blocks.iter().chain(inode.indirect_blocks.iter()) {
-                          budget.grow(&mut c.unavailable)?;
-                          c.unavailable.push((block, 1));
-                      }
-                  } else {"""
-          source, count = delete_pattern.subn(delete_replacement, source, count=1)
-          if count != 1:
-              raise SystemExit("PFS fragmented delete retirement anchor missing")
 
           put_anchor = "let old = self.inode_mut(ino)?.clone();"
           put_branch = """let old = self.inode_mut(ino)?.clone();

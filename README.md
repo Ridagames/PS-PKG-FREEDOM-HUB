@@ -27,3 +27,8 @@ A modern, cross-platform GUI tool built with **Kotlin** and **Jetpack Compose** 
 * **Language:** 100% Kotlin
 * **UI Framework:** Jetpack Compose / Compose Multiplatform
 * **Build System:** Gradle (Kotlin DSL) & GitHub Actions CI/CD
+## License
+
+PS PKG Freedom Hub is distributed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**. See the [LICENSE](LICENSE) file for the complete license text.
+
+This project integrates **PS5 Dump Forge** by [quer3q](https://github.com/quer3q/ps5-dump-forge), pinned to a specific upstream revision. Dump Forge is also distributed under GPL-3.0-or-later. Its original copyright and license notices must be preserved. Other third-party components may remain subject to their own license terms.

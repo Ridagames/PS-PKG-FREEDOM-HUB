@@ -1483,8 +1483,11 @@ jobs:
                "/// Refuses writes past the image's end and a free write overlapping any other.",
                label="Récupération journal PFS")
           need("vendor/ps5upload-pkg/src/ps3.rs",
-               "let name_end = name_off.checked_add(name_size);", expected=2,
-               label="Bornes PS3 noms (parseur + index)")
+               "let name_end = name_off.checked_add(name_size);", expected=1,
+               label="Bornes PS3 métadonnées")
+          need("vendor/ps5upload-pkg/src/ps3.rs",
+               "let name_end = name_off.checked_add(name_size).ok_or_else(invalid)?;",
+               label="Validation stricte des chemins PS3")
           need("vendor/ps5upload-pkg/src/ps3.rs",
                "let file_end = file_off.checked_add(file_size);", expected=1,
                label="Bornes PS3 métadonnées")

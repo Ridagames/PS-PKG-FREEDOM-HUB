@@ -2763,6 +2763,27 @@ open class PkgInspectorHost : ConverterActivity() {
             val logical=logicalPath(raw)
             if(logical.isNotEmpty()) addDirectoryAndParents(logical)
         }
+        // Un chemin ne peut pas représenter simultanément un fichier et un dossier.
+        // Refuser ces index ambigus plutôt que d'afficher une arborescence trompeuse.
+        val filePaths=fileEntries.map { it.path }.toSet()
+        val directoryPaths=dirsByPath.keys
+        val collisions=filePaths.intersect(directoryPaths)
+        if(collisions.isNotEmpty()) {
+            throw IllegalStateException(
+                "Conflit fichier/dossier dans l'index du package : ${collisions.sorted().take(5).joinToString(", ")}"
+            )
+        }
+        fileEntries.forEach { entry ->
+            val parts=entry.path.split('/')
+            for(index in 1 until parts.size) {
+                val parent=parts.take(index).joinToString("/")
+                if(parent in filePaths) {
+                    throw IllegalStateException(
+                        "Le fichier $parent empêche la construction du dossier parent de ${entry.path}"
+                    )
+                }
+            }
+        }
         val canonicalFiles=fileEntries.map { entry ->
             val parts=entry.path.split('/')
             val canonicalPath=parts.mapIndexed { index,part ->

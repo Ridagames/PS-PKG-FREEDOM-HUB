@@ -48,7 +48,7 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
             throw IOException("Lecture SAF invalide")
         val descriptor = sourceDescriptor().fileDescriptor
         val actualSize = descriptorSize(descriptor)
-        if (actualSize > 0L && (offset > actualSize || length.toLong() > actualSize - offset))
+        if (offset > actualSize || length.toLong() > actualSize - offset)
             throw IOException("Lecture SAF hors limites du fichier")
         val output = ByteArray(length)
         var done = 0
@@ -68,7 +68,8 @@ internal class SafSourceAdapter(context: Context, sourceUri: Uri, private val so
             zeroReads = 0
             done += count
         }
-        return if (done == output.size) output else output.copyOf(done)
+        if (done != length) throw IOException("Lecture SAF incomplète : $done/$length octets.")
+        return output
     }
 
     private fun descriptorSize(fd: java.io.FileDescriptor): Long {

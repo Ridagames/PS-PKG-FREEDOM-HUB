@@ -1555,12 +1555,12 @@ jobs:
               raise SystemExit("PFS check_runs anchor missing")
           source = source.replace(old_runs, new_runs, 1)
           occupied_pattern = re.compile(
-              r"for inode in self\\.inodes\\.iter\\(\\)\\.flatten\\(\\) \\{\\n"
-              r"\\s*if inode\\.blocks == 0 \\{ continue; \\}\\n"
-              r"\\s*let end = inode\\.block\\.checked_add\\(inode\\.blocks\\)\\.ok_or_else\\(lost\\)\\?;\\n"
-              r"\\s*if end > self\\.ndblock \\{ return Err\\(damaged\\(\\"inode extent exceeds PFS image\\"\\)\\); \\}\\n"
-              r"\\s*occupied\\.push\\(\\(inode\\.block, end\\)\\);\\n"
-              r"\\s*\\}",
+              r"for inode in self\.inodes\.iter\(\)\.flatten\(\) \{\n"
+              r"\s*if inode\.blocks == 0 \{ continue; \}\n"
+              r"\s*let end = inode\.block\.checked_add\(inode\.blocks\)\.ok_or_else\(lost\)\?;\n"
+              r"\s*if end > self\.ndblock \{ return Err\(damaged\(\"inode extent exceeds PFS image\"\)\); \}\n"
+              r"\s*occupied\.push\(\(inode\.block, end\)\);\n"
+              r"\s*\}",
               re.S,
           )
           occupied_replacement = """for inode in self.inodes.iter().flatten() {

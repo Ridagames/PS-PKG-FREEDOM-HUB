@@ -116,7 +116,6 @@ open class PkgInspectorHost : ConverterActivity() {
     private var indexedActivities:List<DumpForgeFile> = emptyList()
     private var indexedExecutables:List<DumpForgeFile> = emptyList()
     private var indexedTrophies:List<DumpForgeFile> = emptyList()
-    private data class TreeEntry(val path:String,val directory:Boolean,val size:Long,val rawPath:String=path,val sourceOffset:Long=0L,val readable:Boolean=true)
     private var treeEntries:List<TreeEntry> = emptyList()
     private var childrenByParent:Map<String,List<TreeEntry>> = emptyMap()
     private var pendingExport:TreeEntry? = null
@@ -2736,70 +2735,8 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
-        private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> {
-        fun normalize(path:String)=path.replace('\\','/').trim('/').replace(Regex("/+"),"/")
-        fun logicalPath(raw:String):String = normalize(raw)
-        // Conserver chaque entrée native, y compris les doublons et les fichiers de 0 octet.
-        val fileEntries=mutableListOf<TreeEntry>()
-        data.files.forEach { file ->
-            val raw=normalize(file.path)
-            val logical=logicalPath(raw)
-            if(logical.isNotEmpty()) fileEntries += TreeEntry(logical,false,file.size,raw,file.offset,file.readable)
-        }
-        val dirsByPath=linkedMapOf<String,String>()
-        fun addDirectoryAndParents(path:String) {
-            if(path.isEmpty()) return
-            val parts=path.split('/')
-            for(i in 1..parts.size) {
-                val directory=parts.take(i).joinToString("/")
-                dirsByPath.putIfAbsent(directory,directory)
-            }
-        }
-        fileEntries.forEach { entry ->
-            val parent=entry.path.substringBeforeLast('/',"")
-            if(parent.isNotEmpty()) addDirectoryAndParents(parent)
-        }
-        data.emptyDirs.forEach { raw ->
-            val logical=logicalPath(raw)
-            if(logical.isNotEmpty()) addDirectoryAndParents(logical)
-        }
-        // Un chemin ne peut pas représenter simultanément un fichier et un dossier.
-        // Refuser ces index ambigus plutôt que d'afficher une arborescence trompeuse.
-        val filePaths=fileEntries.map { it.path }.toSet()
-        val directoryPaths=dirsByPath.keys
-        val collisions=filePaths.intersect(directoryPaths)
-        if(collisions.isNotEmpty()) {
-            throw IllegalStateException(
-                "Conflit fichier/dossier dans l'index du package : ${collisions.sorted().take(5).joinToString(", ")}"
-            )
-        }
-        fileEntries.forEach { entry ->
-            val parts=entry.path.split('/')
-            for(index in 1 until parts.size) {
-                val parent=parts.take(index).joinToString("/")
-                if(parent in filePaths) {
-                    throw IllegalStateException(
-                        "Le fichier $parent empêche la construction du dossier parent de ${entry.path}"
-                    )
-                }
-            }
-        }
-        val canonicalFiles=fileEntries.map { entry ->
-            val parts=entry.path.split('/')
-            val canonicalPath=parts.mapIndexed { index,part ->
-                if(index==parts.lastIndex) part
-                else {
-                    val parent=parts.take(index+1).joinToString("/")
-                    dirsByPath[parent] ?: parent
-                }
-            }.joinToString("/")
-            TreeEntry(canonicalPath,false,entry.size,entry.rawPath,entry.sourceOffset,entry.readable)
-        }
-        val entries=dirsByPath.values.map { TreeEntry(it,true,0L,it) }+canonicalFiles
-        val sorted=entries.sortedWith(compareBy<TreeEntry>({ !it.directory },{ it.path.substringAfterLast('/').lowercase(Locale.ROOT) },{it.path},{it.sourceOffset},{it.readable}))
-        val grouped=sorted.groupBy { it.path.substringBeforeLast('/',"") }
-        return Pair(sorted,grouped)
-    }
+        private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> =
+            InspectorTreeIndex.build(data)
 
         private fun renderTree() {
         if(inspection==null) return

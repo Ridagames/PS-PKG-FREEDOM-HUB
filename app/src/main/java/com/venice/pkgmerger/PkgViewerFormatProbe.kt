@@ -22,7 +22,9 @@ internal object PkgViewerFormatProbe {
         val adapter = SafSourceAdapter(context, uri, "__source__/source.bin")
         return try {
             val header = adapter.readAt("__source__/source.bin", 0L, 0x80)
-            val ufsMagic = adapter.readAt("__source__/source.bin", UFS2_MAGIC_OFFSET, 4)
+            val ufsMagic = runCatching {
+                adapter.readAt("__source__/source.bin", UFS2_MAGIC_OFFSET, 4)
+            }.getOrDefault(ByteArray(0))
             resolveFromHeader(header, ufsMagic, ext)
         } finally {
             adapter.close()

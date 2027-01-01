@@ -3307,11 +3307,15 @@ open class PkgInspectorHost : ConverterActivity() {
                 val contentId=currentInfo.contentId.trim()
                 if(contentId.length!=36) throw IOException("Impossible de générer sce_sys/param.json : Content ID original absent ou invalide.")
                 val hasParam=currentInfo.files.any { it.path.equals(paramPath,true) }
+                val hasSfo=currentInfo.files.any { it.path.equals("sce_sys/param.sfo",true) }
                 val existingParam=if(hasParam) DumpForgeInspector.readRange(this,source,"pkg",paramPath,0L,1024*1024) else null
                 val hasValidContentId=runCatching {
                     existingParam?.let { org.json.JSONObject(String(it,Charsets.UTF_8)).optString("contentId").length==36 } ?: false
                 }.getOrDefault(false)
-                if(!hasValidContentId || paramWillBeDeleted) {
+                // Dump Forge already synthesizes PS4 param.json from param.sfo. Do not add a duplicate
+                // in that case; PS5 FIH packages need the metadata file supplied explicitly.
+                val ps4CanSynthesize= currentInfo.platform=="PS4" && !hasParam && hasSfo && !paramWillBeDeleted
+                if((!hasValidContentId || paramWillBeDeleted) && !ps4CanSynthesize) {
                     val param=org.json.JSONObject().put("contentId",contentId)
                     if(currentInfo.titleId.isNotBlank()) param.put("titleId",currentInfo.titleId)
                     if(currentInfo.title.isNotBlank()) param.put("title",currentInfo.title)

@@ -18,8 +18,8 @@ internal data class TreeEntry(
 )
 
 internal object InspectorTreeIndex {
-    fun build(source: DumpForgeInfo): Pair<List<TreeEntry>, Map<String, List<TreeEntry>>> {
-        val data = PkgViewerTreePort.adapt(source)
+    fun build(source: DumpForgeInfo, extension: String? = null): Pair<List<TreeEntry>, Map<String, List<TreeEntry>>> {
+        val data = PkgViewerTreePort.adapt(source, extension)
         fun normalize(raw: String): String {
             if (raw.contains('\\')) throw IOException("Séparateur de chemin non pris en charge dans l'index : $raw")
             if (raw.startsWith("/") || Regex("^[A-Za-z]:").containsMatchIn(raw)) {

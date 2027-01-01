@@ -5024,7 +5024,7 @@ open class PkgInspectorHost : ConverterActivity() {
         root.addView(controls,LinearLayout.LayoutParams(-1,dp(46)))
         val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         actions.addView(hubButton("📋 COPIER TOUT","primary",false) {
-            if(fileSize>96L*1024L) {
+            if(fileSize>64L*1024L) {
                 showStyledText("COPIE HEX COMPLÈTE IMPOSSIBLE","Le fichier dépasse la taille sûre du presse-papiers Android. Utilise « Extraire » pour récupérer le fichier complet sans perte.",false)
             } else {
                 status.text="COPIE DE TOUT LE FICHIER…"

@@ -23,7 +23,7 @@ internal object Gp4ProjectGenerator {
         "sce_sys/pubtoolinfo.dat"
     )
 
-    fun build(info: DumpForgeInfo, playgoManifestXml: String? = null): String {
+    fun build(info: DumpForgeInfo): String {
         require(info.platform == "PS4") { "La génération GP4 est réservée aux dumps PS4." }
         val contentId = info.contentId.trim()
         require(contentId.length == 36 && contentId.all { it.code in 0x20..0x7E }) {
@@ -64,16 +64,10 @@ internal object Gp4ProjectGenerator {
         xml.append("    <volume_ts>").append(timestamp).append("</volume_ts>\n")
         xml.append("    <package content_id=\"").append(xmlEscape(contentId))
             .append("\" passcode=\"").append(passcode).append("\"/>\n")
-        val chunkInfoXml=if(playgoManifestXml.isNullOrBlank()) {
-            """<chunk_info chunk_count="1" scenario_count="1">
-      <chunks><chunk id="0" layer_no="0" label="Chunk #0"/></chunks>
-      <scenarios default_id="0"><scenario id="0" type="sp" initial_chunk_count="1" label="Scenario #0">0</scenario></scenarios>
-    </chunk_info>"""
-        } else {
-            Regex("""(?is)<chunk_info\b.*?</chunk_info>""").find(playgoManifestXml)?.value
-                ?: throw IllegalArgumentException("Le manifeste PlayGo du dump ne contient pas de bloc chunk_info valide.")
-        }
-        xml.append("    ").append(chunkInfoXml.trim()).append('\n')
+        xml.append("    <chunk_info chunk_count=\"1\" scenario_count=\"1\">\n")
+        xml.append("      <chunks><chunk id=\"0\" layer_no=\"0\" label=\"Chunk #0\"/></chunks>\n")
+        xml.append("      <scenarios default_id=\"0\"><scenario id=\"0\" type=\"sp\" initial_chunk_count=\"1\" label=\"Scenario #0\">0</scenario></scenarios>\n")
+        xml.append("    </chunk_info>\n")
         xml.append("  </volume>\n")
         xml.append("  <files img_no=\"0\">\n")
         normalizedFiles.forEach { path ->

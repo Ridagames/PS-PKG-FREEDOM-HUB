@@ -241,6 +241,12 @@ pfs = replace_once(
     "let names: Vec<String> = dirents(&blob).unwrap().into_iter().map(|d| d.name).collect();",
     "PFS block-boundary test",
 )
+pfs = replace_once(
+    pfs,
+    "            dirents(&blob).len(),",
+    "            dirents(&blob).unwrap().len(),",
+    "PFS zero-block boundary test",
+)
 test_anchor = """    #[test]
     fn two_directories_sharing_a_block_are_refused() {"""
 tests = """    #[test]

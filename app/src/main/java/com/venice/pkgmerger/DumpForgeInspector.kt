@@ -90,10 +90,16 @@ internal data class DumpForgeInfo(
 internal object DumpForgeInspector {
     private const val SAF_KEY = "8f31a9d2c4e647b0a15d9c3e7f2a6b40"
 
+    private fun engineExtension(extension: String): String {
+        val normalized = extension.lowercase(Locale.ROOT).removePrefix(".")
+            .filter { it.isLetterOrDigit() }.ifBlank { "pkg" }
+        return if (normalized == "fpkg") "pkg" else normalized
+    }
+
     fun inspectFile(context: Context, uri: Uri, extension: String): DumpForgeInfo? {
         // ".fpkg" is a user-facing alias for the PS4/PS5 PKG container.
         // Dump Forge identifies the actual package from its header, so always expose it as ".pkg".
-        val safeExtension = PkgViewerFormatProbe.resolveEngineExtension(context, uri, extension)
+        val safeExtension = engineExtension(extension)
         val relative = "__source__/source.$safeExtension"
         val remotePath = "flink://$SAF_KEY/$relative"
         val adapter = SafSourceAdapter(context, uri, relative)
@@ -131,7 +137,7 @@ internal object DumpForgeInspector {
     }
 
     fun readPs3Item(context: Context, uri: Uri, extension: String, internalPath: String): ByteArray? {
-        val safeExtension = PkgViewerFormatProbe.resolveEngineExtension(context, uri, extension)
+        val safeExtension = engineExtension(extension)
         val relative = "__source__/source.$safeExtension"
         val remotePath = "flink://$SAF_KEY/$relative"
         val adapter = try { SafSourceAdapter(context, uri, relative) } catch (_: Exception) { return null }
@@ -141,7 +147,7 @@ internal object DumpForgeInspector {
     fun readPs3ItemRange(context: Context, uri: Uri, extension: String, absoluteFileOffset: Long, fileSize: Long, offset: Long, length: Int): ByteArray? {
         if(absoluteFileOffset<0L || fileSize<0L || offset<0L || length<=0 || length>4*1024*1024 ||
             offset>fileSize || length.toLong()>fileSize-offset) return null
-        val safeExtension = PkgViewerFormatProbe.resolveEngineExtension(context, uri, extension)
+        val safeExtension = engineExtension(extension)
         val relative = "__source__/source.$safeExtension"
         val remotePath = "flink://$SAF_KEY/$relative"
         val adapter = try { SafSourceAdapter(context, uri, relative) } catch (_: Exception) { return null }
@@ -150,7 +156,7 @@ internal object DumpForgeInspector {
 
     fun readSourceRange(context: Context, uri: Uri, extension: String, offset: Long, length: Int): ByteArray? {
         if (offset < 0L || length < 0 || length > 4 * 1024 * 1024) return null
-        val safeExtension = PkgViewerFormatProbe.resolveEngineExtension(context, uri, extension)
+        val safeExtension = engineExtension(extension)
         val relative = "__source__/source.$safeExtension"
         val adapter = try { SafSourceAdapter(context, uri, relative) } catch (_: Exception) { return null }
         return try { adapter.readAt(relative, offset, length) } catch (_: Throwable) { null } finally { adapter.close() }
@@ -161,7 +167,7 @@ internal object DumpForgeInspector {
         if (offset < 0L || length < 0 || length > 4 * 1024 * 1024 || offset > Long.MAX_VALUE - length.toLong()) return null
         val safePath = safeDumpInternalPath(internalPath) ?: return null
         if (safePath != internalPath.replace('\\', '/').trim('/').replace(Regex("/+"), "/")) return null
-        val safeExtension = PkgViewerFormatProbe.resolveEngineExtension(context, uri, extension)
+        val safeExtension = engineExtension(extension)
         val relative = "__source__/source.$safeExtension"
         val remotePath = "flink://$SAF_KEY/$relative"
         val adapter = try { SafSourceAdapter(context, uri, relative) } catch (_: Exception) { return null }

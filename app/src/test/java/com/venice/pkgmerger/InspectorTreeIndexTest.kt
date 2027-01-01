@@ -93,6 +93,24 @@ class InspectorTreeIndexTest {
     }
 
     @Test
+    fun rejectsInvalidSizesAndOverflowingSourceRanges() {
+        val invalidSize = runCatching {
+            InspectorTreeIndex.build(info(listOf(DumpForgeFile("bad.bin", -2L, readable = false))))
+        }.exceptionOrNull()
+        assertTrue(invalidSize is IOException)
+
+        val readableUnknownSize = runCatching {
+            InspectorTreeIndex.build(info(listOf(DumpForgeFile("unknown.bin", -1L))))
+        }.exceptionOrNull()
+        assertTrue(readableUnknownSize is IOException)
+
+        val overflow = runCatching {
+            InspectorTreeIndex.build(info(listOf(DumpForgeFile("overflow.bin", 1L, Long.MAX_VALUE))))
+        }.exceptionOrNull()
+        assertTrue(overflow is IOException)
+    }
+
+    @Test
     fun acceptsCaseDistinctPathsForCaseSensitivePackageReaders() {
         val (entries, _) = InspectorTreeIndex.build(info(listOf(
             DumpForgeFile("Folder/A.bin", 1),

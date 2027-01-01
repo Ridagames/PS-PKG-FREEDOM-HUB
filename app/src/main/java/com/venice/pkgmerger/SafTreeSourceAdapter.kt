@@ -105,7 +105,7 @@ internal class SafTreeSourceAdapter(
             val name = child.name
                 ?: throw IOException("Entrée SAF #${index + 1} sans nom : arborescence refusée pour éviter une liste incomplète.")
             if (name.isBlank() || name == "." || name == ".." ||
-                name.contains('/') || name.contains('\\\\') || name.indexOf('\\u0000') >= 0) {
+                name.contains('/') || name.contains('\\') || name.indexOf('\u0000') >= 0) {
                 throw IOException("Nom d'entrée SAF invalide : ${name.toCharArray().joinToString("") { it.code.toString(16) }}")
             }
             if (!seenNames.add(name)) {

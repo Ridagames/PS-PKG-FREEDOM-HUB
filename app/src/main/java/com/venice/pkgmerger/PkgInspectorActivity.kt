@@ -1727,16 +1727,16 @@ open class PkgInspectorHost : ConverterActivity() {
         super.onActivityResult(requestCode,resultCode,data)
         if(requestCode==ps3PkgOutputTreePick) {
             val edits=pendingPs3PkgEdits
-            val addUri=pendingPs3PkgAdd
+            val addUris=pendingPs3PkgAddUris
             val source=pendingPs3PkgSource
             pendingPs3PkgEdits=null
-            pendingPs3PkgAdd=null
+            pendingPs3PkgAddUris=emptyMap()
             pendingPs3PkgSource=null
             if(resultCode!=RESULT_OK || edits==null || source==null) return
             val treeUri=data?.data ?: return
             try {
                 contentResolver.takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                rebuildPs3PkgToTree(treeUri,source,edits,addUri)
+                rebuildPs3PkgToTree(treeUri,source,edits,addUris)
             } catch(error:Exception) {
                 showStyledText("RECONSTRUCTION PKG PS3",error.message ?: "Dossier de sortie inaccessible.",false)
             }
@@ -1745,18 +1745,18 @@ open class PkgInspectorHost : ConverterActivity() {
         if(requestCode==fakePkgOutputTreePick) {
             val edits=pendingFakePkgEditsJson
             val outputName=pendingFakePkgOutputName
-            val addUri=pendingFakePkgAddUri
+            val addUris=pendingFakePkgAddUris
             val source=pendingFakePkgSourceUri
             pendingFakePkgEditsJson=null
             pendingFakePkgOutputName=null
-            pendingFakePkgAddUri=null
+            pendingFakePkgAddUris=emptyMap()
             pendingFakePkgSourceUri=null
             if(resultCode!=RESULT_OK || edits==null || outputName==null || source==null) return
             val treeUri=data?.data ?: return
             try {
                 contentResolver.takePersistableUriPermission(treeUri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                rebuildFakePkgToTree(treeUri,source,edits,outputName,addUri)
+                rebuildFakePkgToTree(treeUri,source,edits,outputName,addUris)
             } catch(error:Exception) {
                 showStyledText("RECONSTRUCTION FAKE PKG",error.message ?: "Dossier de sortie inaccessible.",false)
             }

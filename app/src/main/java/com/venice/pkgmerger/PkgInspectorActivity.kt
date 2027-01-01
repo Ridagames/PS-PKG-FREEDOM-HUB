@@ -1971,7 +1971,7 @@ open class PkgInspectorHost : ConverterActivity() {
         try { contentResolver.takePersistableUriPermission(uri,persistableFlags) } catch (_:Exception) {}
         val name=try { contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) ?: "package.pkg" else "package.pkg" } ?: "package.pkg" } catch (_:Exception) { "package.pkg" }
         val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
-        if(ext !in setOf("pkg","fpkg","exfat","ffpkg","ffpfs","ffpfsc")) {
+        if(ext !in InspectorFormats.readableExtensions) {
             analysisPulseAnimator?.cancel(); analysisStatus.visibility=View.GONE; analysisProgress.visibility=View.GONE
             inspectionGeneration++
             selectedUri=null
@@ -1993,7 +1993,7 @@ open class PkgInspectorHost : ConverterActivity() {
         coverGlowAnimator?.cancel()
         coverFrame.visibility=View.GONE
         coverImage.setImageDrawable(null)
-        val sourceExt=if(ext=="fpkg") "pkg" else ext
+        val sourceExt=InspectorFormats.normalize(ext)
         selectedUri=uri
         selectedForBatch.clear()
         selectedExtension=sourceExt

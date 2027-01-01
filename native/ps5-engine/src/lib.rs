@@ -939,7 +939,7 @@ pub extern "system" fn Java_com_venice_pkgmerger_NativeEngine_parsePfsSuperblock
         let sb = pfs_editor::PfsSuperblock::parse(&data).map_err(|e| e.to_string())?;
         Ok::<serde_json::Value, String>(json!({
             "format":"FFPFS_PFS","version":sb.version,"blockSize":sb.block_size,
-            "blockCount":sb.block_count,"inodeCount":sb.inode_count,"dataBlockCount":sb.data_block_count,
+            "blockCount":sb.block_count,"inodeCount":sb.inode_count,"imageBlockCount":sb.image_block_count,
             "inodeBlockCount":sb.inode_block_count,"superrootInode":sb.superroot_inode,
             "signed":sb.is_signed(),"encrypted":sb.is_encrypted(),"inode64":sb.has_64bit_inodes(),
             "filesystemReadOnly":sb.read_only != 0,"caseInsensitive":sb.is_case_insensitive(),

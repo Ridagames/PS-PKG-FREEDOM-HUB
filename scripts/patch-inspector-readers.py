@@ -1323,10 +1323,17 @@ pub(crate) fn open_source_unfiltered(
 )
 convert = replace_once(
     convert,
+    """        let tree = crate::remote::open(path, kind, cancel)?;
+        return Ok(Box::new(JunkFiltered::new(tree)));""",
+    """        return crate::remote::open(path, kind, cancel);""",
+    "Convert SAF remote filter boundary",
+)
+convert = replace_once(
+    convert,
     """        let tree = crate::net::open(path, kind, cancel)?;
         return Ok(Box::new(JunkFiltered::new(tree)));""",
     """        return crate::net::open(path, kind, cancel);""",
-    "Convert remote filter boundary",
+    "Convert network filter boundary",
 )
 convert = replace_once(
     convert,

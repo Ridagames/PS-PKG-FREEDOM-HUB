@@ -1776,6 +1776,9 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
             return Ok(Vec::new());
         }
         let total_blocks = self.image_len / self.block_size;
+        if needed as u64 > total_blocks.saturating_sub(self.data_start_block) {
+            return Err(self.bad("the PFS inode claims more data blocks than the image can contain"));
+        }
         let mut result = Vec::with_capacity(needed);
         let mut seen = std::collections::HashSet::with_capacity(needed);
         let mut last_block: Option<u64> = None;
@@ -1986,7 +1989,7 @@ test = """    #[test]
         let img = image(
             &[
                 (0, 0, 0),
-                (INODE_DIR, 24, 3),
+                (INODE_DIR, root.len() as u64, 3),
                 (INODE_FILE, (12 * BS + 1) as u64, 4),
             ],
             &blocks,
@@ -2006,6 +2009,57 @@ test = """    #[test]
         assert_eq!(bytes[0], 4);
         assert_eq!(bytes[11 * BS], 15);
         assert_eq!(bytes[12 * BS], 0xA7);
+    }
+
+    #[test]
+    fn a_file_uses_double_indirection_after_filling_the_single_indirect_table() {
+        let root = dir_block(&[(2, DIRENT_FILE, "huge.bin")]);
+        let mut data_blocks = Vec::new();
+        for block in 4..16 {
+            data_blocks.push((block, vec![block as u8; BS]));
+        }
+        let mut single = vec![0u8; BS];
+        for index in 0..(BS / 4) {
+            let pointer = (17 + index) as u32;
+            single[index * 4..index * 4 + 4].copy_from_slice(&pointer.to_le_bytes());
+            data_blocks.push((17 + index, vec![(17 + index) as u8; BS]));
+        }
+        data_blocks.push((16, single));
+        let mut double_root = vec![0u8; BS];
+        double_root[0..4].copy_from_slice(&1042u32.to_le_bytes());
+        data_blocks.push((1041, double_root));
+        let mut double_leaf = vec![0u8; BS];
+        double_leaf[0..4].copy_from_slice(&1043u32.to_le_bytes());
+        data_blocks.push((1042, double_leaf));
+        data_blocks.push((1043, vec![0xA7]));
+        let mut blocks = vec![(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root)];
+        blocks.extend(data_blocks);
+        let file_size = ((12 + BS / 4) * BS + 1) as u64;
+        let img = image(
+            &[
+                (0, 0, 0),
+                (INODE_DIR, root.len() as u64, 3),
+                (INODE_FILE, file_size, 4),
+            ],
+            &blocks,
+            1044,
+        );
+        let mut img = img;
+        let inode_at = BS + 2 * INODE_LEN;
+        for index in 0..12 {
+            let pointer = (4 + index) as u32;
+            let at = inode_at + 0x64 + index * 4;
+            img[at..at + 4].copy_from_slice(&pointer.to_le_bytes());
+        }
+        img[inode_at + 0x94..inode_at + 0x98].copy_from_slice(&16u32.to_le_bytes());
+        img[inode_at + 0x98..inode_at + 0x9C].copy_from_slice(&1041u32.to_le_bytes());
+        let mut src = open_image(img).unwrap();
+        let bytes = src.read("huge.bin").unwrap();
+        assert_eq!(bytes.len(), file_size as usize);
+        assert_eq!(bytes[0], 4);
+        assert_eq!(bytes[12 * BS], 17);
+        assert_eq!(bytes[(12 + BS / 4 - 1) * BS], 1040u8);
+        assert_eq!(bytes[(12 + BS / 4) * BS], 0xA7);
     }
 
     #[test]

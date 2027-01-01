@@ -334,6 +334,209 @@ pfs = replace_once(
 pfs_path.write_text(pfs)
 
 
+
+# PFS: identify fragmented inode maps instead of reading them as a false contiguous extent.
+pfs_path = Path("vendor/ps5upload-fpkg/src/pfs_source.rs")
+pfs = pfs_path.read_text()
+pfs = replace_once(
+    pfs,
+    """struct Inode {
+    mode: u16,
+    flags: u32,
+    size: u64,
+    size_compressed: u64,
+    first_block: u32,
+}""",
+    """struct Inode {
+    mode: u16,
+    flags: u32,
+    size: u64,
+    size_compressed: u64,
+    first_block: u32,
+    block_count: u32,
+    direct: [u32; 12],
+    indirect: [u32; 5],
+}""",
+    "PFS inode block pointers",
+)
+pfs = replace_once(
+    pfs,
+    """impl Inode {
+    fn compressed(&self) -> bool {""",
+    """impl Inode {
+    fn contiguous(&self) -> bool {
+        self.direct.iter().skip(1).all(|&block| block == 0 || block == u32::MAX)
+            && self.indirect.iter().all(|&block| block == 0 || block == u32::MAX)
+    }
+    fn compressed(&self) -> bool {""",
+    "PFS contiguous inode check",
+)
+pfs = replace_once(
+    pfs,
+    """                inodes.push(Inode {
+                    mode: le16(n, 0),
+                    flags: le32(n, 4),
+                    size: le64(n, 8),
+                    size_compressed: le64(n, 0x10),
+                    first_block: le32(n, 0x64),
+                });""",
+    """                let mut direct = [0u32; 12];
+                for (slot, value) in direct.iter_mut().enumerate() {
+                    *value = le32(n, 0x64 + slot * 4);
+                }
+                let mut indirect = [0u32; 5];
+                for (slot, value) in indirect.iter_mut().enumerate() {
+                    *value = le32(n, 0x94 + slot * 4);
+                }
+                inodes.push(Inode {
+                    mode: le16(n, 0),
+                    flags: le32(n, 4),
+                    size: le64(n, 8),
+                    size_compressed: le64(n, 0x10),
+                    first_block: direct[0],
+                    block_count: le32(n, 0x60),
+                    direct,
+                    indirect,
+                });""",
+    "PFS inode pointer parsing",
+)
+pfs = replace_once(
+    pfs,
+    """        if inode.mode & INODE_DIR == 0 {
+            return Err(self.bad(&format!("directory {prefix}: inode {dir} is not a directory")));
+        }""",
+    """        if inode.mode & INODE_DIR == 0 {
+            return Err(self.bad(&format!("directory {prefix}: inode {dir} is not a directory")));
+        }
+        if !inode.contiguous() {
+            return Err(self.bad(&format!(
+                "directory {prefix}: fragmented PFS directory blocks are not supported by this reader"
+            )));
+        }""",
+    "PFS fragmented directory refusal",
+)
+pfs = replace_once(
+    pfs,
+    """                DIRENT_FILE => {
+                    children += 1;
+                    // Checked now, so a truncated image is refused before a build starts and""",
+    """                DIRENT_FILE => {
+                    children += 1;
+                    if !child.contiguous() {
+                        return Err(self.bad(&format!(
+                            "{path}: fragmented PFS file blocks are not supported by this reader yet"
+                        )));
+                    }
+                    // Checked now, so a truncated image is refused before a build starts and""",
+    "PFS fragmented file refusal",
+)
+
+# Existing direct Inode fixtures need the newly parsed pointer metadata.
+old_inode_literal = """            Inode {
+                mode: 0,
+                flags: 0,
+                size: 0,
+                size_compressed: 0,
+                first_block: 0,
+            },
+            Inode {
+                mode: INODE_DIR,
+                flags: 0,
+                size: 24,
+                size_compressed: 24,
+                first_block: 3,
+            },
+            Inode {
+                mode: INODE_FILE,
+                flags: 0,
+                size: 1,
+                size_compressed: 1,
+                first_block: 4,
+            }"""
+new_inode_literal = """            Inode {
+                mode: 0,
+                flags: 0,
+                size: 0,
+                size_compressed: 0,
+                first_block: 0,
+                block_count: 0,
+                direct: [0; 12],
+                indirect: [0; 5],
+            },
+            Inode {
+                mode: INODE_DIR,
+                flags: 0,
+                size: 24,
+                size_compressed: 24,
+                first_block: 3,
+                block_count: 1,
+                direct: [3, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX],
+                indirect: [u32::MAX; 5],
+            },
+            Inode {
+                mode: INODE_FILE,
+                flags: 0,
+                size: 1,
+                size_compressed: 1,
+                first_block: 4,
+                block_count: 1,
+                direct: [4, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX],
+                indirect: [u32::MAX; 5],
+            }"""
+pfs = replace_once(pfs, old_inode_literal, new_inode_literal, "PFS test inode literals")
+
+pfs_test_anchor = """    #[test]
+    fn two_directories_sharing_a_block_are_refused() {"""
+pfs_tests = """    #[test]
+    fn fragmented_file_is_reported_instead_of_reading_the_first_extent_as_the_whole_file() {
+        let root = dir_block(&[(2, DIRENT_FILE, "fragmented.bin")]);
+        let mut img = image(
+            &[
+                (0, 0, 0),
+                (INODE_DIR, root.len() as u64, 3),
+                (INODE_FILE, (BS + 1) as u64, 4),
+            ],
+            &[
+                (2, dir_block(&[(1, DIRENT_DIR, "uroot")])),
+                (3, root),
+                (4, vec![0x41; BS]),
+                (6, vec![0x42]),
+            ],
+            7,
+        );
+        let inode_at = BS + 2 * INODE_LEN;
+        img[inode_at + 0x68..inode_at + 0x6C].copy_from_slice(&6u32.to_le_bytes());
+        let error = refusal(img);
+        assert!(error.contains("fragmented PFS file blocks"), "{error}");
+    }
+
+    #[test]
+    fn fragmented_directory_is_reported_instead_of_traversed_as_contiguous() {
+        let root = dir_block(&[(2, DIRENT_FILE, "file.bin")]);
+        let mut img = image(
+            &[
+                (0, 0, 0),
+                (INODE_DIR, (BS * 2) as u64, 3),
+                (INODE_FILE, 1, 6),
+            ],
+            &[
+                (2, dir_block(&[(1, DIRENT_DIR, "uroot")])),
+                (3, root),
+                (5, vec![0; BS]),
+            ],
+            7,
+        );
+        let inode_at = BS + INODE_LEN;
+        img[inode_at + 0x68..inode_at + 0x6C].copy_from_slice(&5u32.to_le_bytes());
+        let error = refusal(img);
+        assert!(error.contains("fragmented PFS directory blocks"), "{error}");
+    }
+
+    #[test]
+    fn two_directories_sharing_a_block_are_refused() {"""
+pfs = replace_once(pfs, pfs_test_anchor, pfs_tests, "PFS fragmented map tests")
+pfs_path.write_text(pfs)
+
 # PS5 PKG: keep all paths and make directory parsing fail on malformed/truncated records.
 pkg_path = Path("vendor/ps5upload-fpkg/src/pkg_source.rs")
 pkg = pkg_path.read_text()

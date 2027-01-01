@@ -1804,17 +1804,26 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
         let mut last_block: Option<u64> = None;
         let mut visited = std::collections::HashSet::new();
 
-        for &pointer in &inode.direct {
+        for (index, &pointer) in inode.direct.iter().enumerate() {
             if result.len() == needed { break; }
             if pointer == u32::MAX {
+                if inode.direct[index + 1..].iter().any(|&later| later != 0 && later != u32::MAX) {
+                    return Err(self.bad("the PFS inode has a direct data pointer after its contiguous-run marker"));
+                }
                 let mut next = last_block.ok_or_else(|| self.bad("a PFS contiguous-run marker has no preceding block"))?;
                 while result.len() < needed {
                     next = next.checked_add(1).ok_or_else(|| self.bad("a PFS contiguous run overflows"))?;
                     self.push_data_block(next, total_blocks, &mut result, &mut seen)?;
+                    last_block = Some(next);
                 }
-                return Ok(result);
+                break;
             }
-            if pointer == 0 { break; }
+            if pointer == 0 {
+                if inode.direct[index + 1..].iter().any(|&later| later != 0) {
+                    return Err(self.bad("the PFS inode has a direct data pointer after an empty slot"));
+                }
+                break;
+            }
             let block = u64::from(pointer);
             self.push_data_block(block, total_blocks, &mut result, &mut seen)?;
             last_block = Some(block);
@@ -1835,7 +1844,7 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
                     self.push_data_block(next, total_blocks, &mut result, &mut seen)?;
                     last_block = Some(next);
                 }
-                return Ok(result);
+                break;
             }
             let root = u64::from(pointer);
             if root < self.data_start_block || root >= total_blocks {

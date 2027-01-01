@@ -3,6 +3,7 @@ package com.venice.pkgmerger
 import java.io.IOException
 import java.util.LinkedHashMap
 import java.util.LinkedHashSet
+import java.util.Locale
 
 /**
  * Android port of PkgViewer's PS4 DumpLayout/Ps4Flatten mapping.
@@ -13,8 +14,8 @@ internal object PkgViewerTreePort {
     private data class Candidate(val file: DumpForgeFile, val priority: Int)
 
     fun adapt(data: DumpForgeInfo, extension: String? = null): DumpForgeInfo {
-        val format = extension?.lowercase()
-        if (data.platform.equals("PS5", ignoreCase = true) && format in setOf("ffpkg", "exfat")) {
+        val format = extension?.lowercase(Locale.ROOT)
+        if (format in setOf("ffpkg", "exfat")) {
             return adaptPs5GameRoot(data)
         }
         if (!data.platform.equals("PS4", ignoreCase = true)) return data

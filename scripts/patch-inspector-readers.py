@@ -786,11 +786,11 @@ fn find_pfs_image_inode(dir: &[u8]) -> Result<u32> {
         let kind = crate::i32le(dir, pos + 4);
         let name_len = le32(dir, pos + 8) as usize;
         let entry_size = le32(dir, pos + 12) as usize;
-        if entry_size < 16 || entry_size > left || entry_size > in_block || name_len > entry_size - 16 {
+        if entry_size < 16 || entry_size > left || entry_size > in_block || name_len == 0 || name_len > entry_size - 16 {
             return format_err("the PS4 package's root directory has an invalid or truncated entry");
         }
         let name = &dir[pos + 16..pos + 16 + name_len];
-        if name.contains(&0) || name.contains(&b'/') {
+        if name.contains(&0) || name.contains(&b'/') || std::str::from_utf8(name).is_err() {
             return format_err("the PS4 package's root directory has an invalid entry name");
         }
         if kind != DIRENT_FILE && kind != DIRENT_DIR {

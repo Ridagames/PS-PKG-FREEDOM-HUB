@@ -3113,6 +3113,22 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
+    private fun pkgEditDescription(editsJson:String):String {
+        val edits=org.json.JSONArray(editsJson)
+        val edit=edits.optJSONObject(edits.length()-1) ?: return "Modification du package"
+        val operation=edit.optString("op")
+        val path=edit.optString("to").ifBlank { edit.optString("path") }
+        val label=when(operation) {
+            "add" -> "AJOUT"
+            "replace" -> "REMPLACEMENT"
+            "delete" -> "SUPPRESSION"
+            "mkdir" -> "CRÉATION DE DOSSIER"
+            "rename" -> "RENOMMAGE"
+            else -> "MODIFICATION"
+        }
+        return if(path.isBlank()) label else "$label : « $path »"
+    }
+
     private fun mergeEditJson(existing:String?,incoming:String):String {
         val merged=org.json.JSONArray()
         if(!existing.isNullOrBlank()) {
@@ -3137,7 +3153,8 @@ open class PkgInspectorHost : ConverterActivity() {
             showStyledText("MODIFICATION PS3 INVALIDE",it.message ?: "Opération invalide.",false); return
         }
         val payload=addUri ?: queuedPs3PkgAddUri
-        showStyledChoices("MODIFICATION DU PKG PS3\nLe PKG original restera intact. Tu peux continuer à modifier l'arborescence avant de créer le nouveau package.",listOf("ANNULER","CONTINUER LES MODIFICATIONS","RECONSTRUIRE LE PKG")) { choice ->
+        val description=pkgEditDescription(editsJson)
+        showStyledChoices(description+"\nLe PKG original restera intact. Tu peux continuer à modifier l'arborescence avant de créer le nouveau package.",listOf("ANNULER","CONTINUER LES MODIFICATIONS","RECONSTRUIRE LE PKG")) { choice ->
             when(choice) {
                 1 -> {
                     queuedPs3PkgEditsJson=combined
@@ -3164,7 +3181,8 @@ open class PkgInspectorHost : ConverterActivity() {
             showStyledText("MODIFICATION FAKE PKG INVALIDE",it.message ?: "Opération invalide.",false); return
         }
         val payload=addUri ?: queuedFakePkgAddUri
-        showStyledChoices("MODIFICATION DU FAKE PKG\nLe package original restera intact. Tu peux continuer à modifier l'arborescence avant de créer le nouveau package.",listOf("ANNULER","CONTINUER LES MODIFICATIONS","RECONSTRUIRE LE PKG")) { choice ->
+        val description=pkgEditDescription(editsJson)
+        showStyledChoices(description+"\nLe package original restera intact. Tu peux continuer à modifier l'arborescence avant de créer le nouveau package.",listOf("ANNULER","CONTINUER LES MODIFICATIONS","RECONSTRUIRE LE PKG")) { choice ->
             when(choice) {
                 1 -> {
                     queuedFakePkgEditsJson=combined

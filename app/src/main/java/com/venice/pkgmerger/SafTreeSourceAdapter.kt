@@ -127,6 +127,10 @@ internal class SafTreeSourceAdapter(
         if (offset < 0L || length < 0 || length > MAX_READ_BYTES ||
             offset > Long.MAX_VALUE - length.toLong()) throw IOException("Lecture SAF invalide")
         val file = resolve(path)?.takeIf { it.isFile } ?: throw IOException("Fichier Dump introuvable")
+        val actualSize = fileSize(file)
+        if (offset > actualSize || length.toLong() > actualSize - offset) {
+            throw IOException("Lecture SAF hors limites du fichier : $path")
+        }
         return synchronized(descriptorLock) {
             val descriptor = readDescriptor(file).fileDescriptor
             val output = ByteArray(length)
@@ -136,7 +140,8 @@ internal class SafTreeSourceAdapter(
                 if (count < 0) break
                 done += count
             }
-            if (done == output.size) output else output.copyOf(done)
+            if (done != length) throw IOException("Lecture SAF incomplète pour $path : $done/$length octets.")
+            output
         }
     }
 

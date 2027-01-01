@@ -1450,7 +1450,6 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                     }.getOrNull()?.takeIf { info ->
                         info.platform=="PS4" &&
                             info.contentId.length==36 &&
-                            info.files.any { it.path.equals("eboot.bin",true) } &&
                             info.files.any { it.path.equals("sce_sys/param.sfo",true) }
                     }
                 } else {

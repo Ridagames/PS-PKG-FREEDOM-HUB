@@ -1915,7 +1915,7 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
     }
 
 """
-pfs = pfs.slice(0, start) + new_mapper + pfs.slice(end)
+pfs = pfs[:start] + new_mapper + pfs[end:]
 
 # Keep the directory duplicate-block guard across every mapped block, not just db[0].
 pfs = replace_once(

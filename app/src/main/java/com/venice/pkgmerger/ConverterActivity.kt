@@ -1443,7 +1443,6 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                 }
                 val createdOutput = destinationRoot.findFile(finalOutputName) ?: error(tr("err_invalid_output"))
                 var gp4Info:DumpForgeInfo?=null
-                var gp4ManifestXml:String?=null
                 if (targetFormat == "folder") {
                     if (!createdOutput.isDirectory) error("Le moteur n'a pas créé le dossier de sortie attendu.")
                     gp4Info=runCatching {
@@ -1452,22 +1451,6 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                         info.platform=="PS4" &&
                             info.contentId.length==36 &&
                             info.files.any { it.path.equals("sce_sys/param.sfo",true) }
-                    }
-                    gp4Info?.let { info ->
-                        val manifest=info.files.firstOrNull {
-                            it.path.equals("sce_sys/playgo-manifest.xml",true) ||
-                                it.path.equals("sce_sys/app/playgo-manifest.xml",true)
-                        }
-                        if(manifest!=null) {
-                            if(manifest.size<=0L || manifest.size>4L*1024L*1024L) {
-                                gp4Info=null
-                            } else {
-                                val bytes=DumpForgeInspector.readFolderRange(
-                                    this@ConverterActivity,selectedDestination,manifest.path,0L,manifest.size.toInt(),finalOutputName
-                                )
-                                if(bytes==null) gp4Info=null else gp4ManifestXml=String(bytes,Charsets.UTF_8)
-                            }
-                        }
                     }
                 } else {
                     if (!createdOutput.isFile || PkgInspector.size(this@ConverterActivity, createdOutput.uri) <= 0L) {
@@ -1480,7 +1463,7 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
                     statusLabel.text = tr("success") + finalOutputName
                     (this as? MainActivity)?.showConverterResultNotification(true, tr("success") + finalOutputName)
                     Toast.makeText(this, tr("success_toast"), Toast.LENGTH_LONG).show()
-                    gp4Info?.let { showGp4Prompt(createdOutput,finalOutputName,it,gp4ManifestXml) }
+                    gp4Info?.let { showGp4Prompt(createdOutput,finalOutputName,it) }
                 }
             } catch (error: Exception) {
                 val cancelled = cancelRequested || error is InterruptedException
@@ -1517,7 +1500,7 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
         }
     }
 
-    private fun showGp4Prompt(folder:DocumentFile,folderName:String,info:DumpForgeInfo,playgoManifestXml:String?) {
+    private fun showGp4Prompt(folder:DocumentFile,folderName:String,info:DumpForgeInfo) {
         val dialog=Dialog(this)
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
@@ -1543,7 +1526,7 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
         }
         panel.addView(customButton("GÉNÉRER LE GP4",theme.action.first,theme.action.second,0) {
             dialog.dismiss()
-            generateGp4ProjectFile(folder,folderName,info,playgoManifestXml)
+            generateGp4ProjectFile(folder,folderName,info)
         },LinearLayout.LayoutParams(-1,-2))
         panel.addView(customButton("IGNORER",theme.cancel.first,theme.cancel.second,0) {
             dialog.dismiss()
@@ -1554,12 +1537,12 @@ private fun extractContainerIcon(u: Uri, extension: String): Bitmap? {
         dialog.window?.setLayout((resources.displayMetrics.widthPixels-dp(40)).coerceAtLeast(dp(280)),-2)
     }
 
-    private fun generateGp4ProjectFile(folder:DocumentFile,folderName:String,info:DumpForgeInfo,playgoManifestXml:String?) {
+    private fun generateGp4ProjectFile(folder:DocumentFile,folderName:String,info:DumpForgeInfo) {
         statusLabel.text="GÉNÉRATION DU GP4…"
         worker.execute {
             var output:DocumentFile?=null
             try {
-                val xml=Gp4ProjectGenerator.build(info,playgoManifestXml)
+                val xml=Gp4ProjectGenerator.build(info)
                 val stem=folderName.substringBeforeLast('.',folderName).replace(Regex("[^A-Za-z0-9._-]"),"_").ifBlank { "dump" }
                 var name="$stem.gp4"
                 var suffix=2

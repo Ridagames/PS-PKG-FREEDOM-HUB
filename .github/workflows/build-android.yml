@@ -664,9 +664,16 @@ jobs:
                       "eboot.bin: 9 bytes, but its data holds 8",
                       "SCE_SYS: already exists",
                   ];"""
-          if source.count(old_want) != 1:
-              raise SystemExit("PFS allocation refusal test expectation changed")
-          source = source.replace(old_want, new_want, 1)
+          import re
+          source, changed = re.subn(
+              r"(?m)^        let want = \\[.*?^        \\];",
+              lambda _: new_want,
+              source,
+              count=1,
+              flags=re.S,
+          )
+          if changed != 1:
+              raise SystemExit("PFS allocation refusal test expectation block missing or ambiguous")
           path.write_text(source)
 
           # Allow crash-journal recovery through an already-open SAF descriptor.

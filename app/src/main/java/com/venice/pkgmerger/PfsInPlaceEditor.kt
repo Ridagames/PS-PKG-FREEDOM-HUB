@@ -168,9 +168,10 @@ internal class PfsInPlaceEditor(
     }
 
     /**
-     * PFS stores twelve direct data-block indexes followed by five indirect roots.
-     * This bounded editor resolves the first (single-indirect) level; deeper levels
-     * are refused rather than guessed. The pointer block is returned as a transaction guard.
+     * PFS D32 inodes store one absolute starting block (db[0]) and a contiguous
+     * extent length. db[1..12] are fill sentinels (-1, or 0 for the super-root);
+     * indirect slots are unused by this image layout. This mirrors Dump Forge's
+     * PFS reader/writer rather than interpreting the fill values as block pointers.
      */
     private fun mapInodeRange(g:Geometry,inode:Inode,logicalOffset:Long,rangeLength:Long):PfsMappedRange {
         if(inode.size<=0L || logicalOffset<0L || rangeLength<=0L ||
@@ -179,67 +180,39 @@ internal class PfsInPlaceEditor(
         }
         val blockSize=g.blockSize.toLong()
         val requiredBlocks=Math.addExact(inode.size,blockSize-1L)/blockSize
-        if(requiredBlocks<=0L || requiredBlocks>inode.blockCount ||
-            requiredBlocks>DIRECT_COUNT.toLong()+blockSize/4L) {
-            throw IOException("Nombre de blocs PFS incomplet ou au-delà du niveau indirect pris en charge")
+        if(requiredBlocks<=0L || requiredBlocks!=inode.blockCount) {
+            throw IOException("Compteur de blocs PFS incompatible avec la taille de l'inode")
         }
-        val usesIndirect=requiredBlocks>DIRECT_COUNT
-        val allowedBlockCount=requiredBlocks+(if(usesIndirect) 1L else 0L)
-        if(inode.blockCount<requiredBlocks || inode.blockCount>allowedBlockCount) {
-            throw IOException("Compteur de blocs PFS incompatible avec la cartographie simple prise en charge")
+        val firstBlock=inode.direct.firstOrNull() ?: throw IOException("Premier bloc PFS absent")
+        val expectedFill=if(inode.number==g.superRoot) 0L else 0xFFFF_FFFFL
+        if(inode.direct.drop(1).any { it!=expectedFill }) {
+            throw IOException("Valeurs de remplissage db[1..12] PFS incohérentes")
         }
-        if(usesIndirect && inode.indirect[0] in setOf(0L,0xFFFF_FFFFL)) {
-            throw IOException("Pointeur single-indirect PFS absent")
+        if(inode.indirect.any { it!=0L && it!=0xFFFF_FFFFL }) {
+            throw IOException("Pointeurs indirects PFS non pris en charge par le format D32")
         }
-        if(!usesIndirect && inode.indirect.any { it!=0L && it!=0xFFFF_FFFFL }) {
-            throw IOException("Pointeurs indirects PFS inattendus pour un fichier court")
+        val dataStart=Math.addExact(1L,g.inodeBlockCount)
+        val dataEnd=Math.addExact(firstBlock,requiredBlocks)
+        if(firstBlock<dataStart || dataEnd>g.imageBlockCount) {
+            throw IOException("Étendue de données PFS hors des blocs de l'image")
         }
-        if(usesIndirect && inode.indirect.drop(1).any { it!=0L && it!=0xFFFF_FFFFL }) {
-            throw IOException("Niveaux indirects PFS multiples non pris en charge par cet éditeur")
-        }
-        var pointerBytes:ByteArray?=null
-        var pointerBlock=-1L
-        val pointerGuards=ArrayList<SourceRangePatch>()
-        if(usesIndirect) {
-            pointerBlock=inode.indirect[0]
-            if(g.blockSize>MAX_DIRECTORY_BYTES) throw IOException("Bloc indirect PFS supérieur à la limite de sécurité")
-            if(pointerBlock>=g.dataBlockCount) throw IOException("Bloc single-indirect PFS hors limites")
-            val physicalBlock=Math.addExact(Math.addExact(1L,g.inodeBlockCount),pointerBlock)
-            val physical=Math.multiplyExact(physicalBlock,blockSize)
-            if(physical<0L || physical>source.sourceSize() || blockSize>source.sourceSize()-physical) {
-                throw IOException("Bloc single-indirect PFS hors de l'image")
-            }
-            pointerBytes=source.readSourceRange(physical,g.blockSize)
-            if(pointerBytes.size!=g.blockSize) throw IOException("Lecture incomplète du bloc single-indirect PFS")
-            pointerGuards+=SourceRangePatch(physical,pointerBytes,pointerBytes.copyOf())
-        }
-        val seen=HashSet<Long>()
-        if(usesIndirect) seen+=pointerBlock
+        val end=Math.addExact(logicalOffset,rangeLength)
         val result=ArrayList<PfsMappedSegment>()
         var logical=logicalOffset
-        val end=logicalOffset+rangeLength
         while(logical<end) {
             val blockIndex=logical/blockSize
-            val dataBlock=if(blockIndex<DIRECT_COUNT) inode.direct[blockIndex.toInt()] else {
-                val index=blockIndex-DIRECT_COUNT
-                val bytes=pointerBytes ?: throw IOException("Bloc indirect PFS absent")
-                if(index<0L || index>=blockSize/4L) throw IOException("Index single-indirect PFS hors limites")
-                ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(Math.multiplyExact(index,4L).toInt()).toLong() and 0xFFFF_FFFFL
-            }
-            if(dataBlock==0xFFFF_FFFFL || dataBlock>=g.dataBlockCount || !seen.add(dataBlock)) {
-                throw IOException("Pointeur de données PFS invalide, libre ou dupliqué")
-            }
             val within=logical%blockSize
             val chunk=minOf(blockSize-within,end-logical)
-            val physicalBlock=Math.addExact(Math.addExact(1L,g.inodeBlockCount),dataBlock)
+            val physicalBlock=Math.addExact(firstBlock,blockIndex)
             val physical=Math.addExact(Math.multiplyExact(physicalBlock,blockSize),within)
-            if(physical<0L || physical>source.sourceSize() || chunk>source.sourceSize()-physical || chunk>Int.MAX_VALUE) {
+            if(physical<0L || physical>source.sourceSize() ||
+                chunk>source.sourceSize()-physical || chunk>Int.MAX_VALUE) {
                 throw IOException("Bloc de données PFS hors de l'image")
             }
             result+=PfsMappedSegment(physical,chunk.toInt(),logical)
             logical+=chunk
         }
-        return PfsMappedRange(result,pointerGuards)
+        return PfsMappedRange(result,emptyList())
     }
 
     private fun readInodeData(g: Geometry, inode: Inode): ByteArray {

@@ -1735,8 +1735,8 @@ pfs = replace_once(
 
 # Existing synthetic Inode literals need the newly parsed count field.
 pfs = re.sub(
-    r"(Inode \\{\\n\\s+mode: [^\\n]+,\\n\\s+flags: [^\\n]+,\\n)",
-    lambda m: m.group(1) + re.match(r"\\s*", m.group(1).splitlines()[-1]).group(0) + "blocks: 0,\\n",
+    r"(Inode \{\n\s+mode: (?:0|INODE_DIR|INODE_FILE),\n\s+flags: 0,\n)",
+    lambda m: m.group(1) + re.match(r"\s*", m.group(1).splitlines()[-1]).group(0) + "blocks: 0,\n",
     pfs,
 )
 pfs = replace_once(
@@ -1822,6 +1822,9 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
         if result.len() != needed {
             return Err(self.bad("the PFS inode's direct and indirect pointers do not cover its declared block count"));
         }
+        if result.iter().any(|block| visited.contains(block)) {
+            return Err(self.bad("a PFS data block is also used as an indirect pointer block"));
+        }
         Ok(result)
     }
 
@@ -1861,13 +1864,15 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
             return Err(self.bad("the PFS indirect-block graph contains a cycle"));
         }
         let bytes = self.bytes(indirect_block * self.block_size, self.block_size)?;
-        for pointer_bytes in bytes.chunks_exact(4) {
+        let pointer_count = bytes.len() / 4;
+        for (index, pointer_bytes) in bytes.chunks_exact(4).enumerate() {
             if result.len() >= needed { break; }
             let pointer = u32::from_le_bytes(pointer_bytes.try_into().unwrap());
             if pointer == 0 { continue; }
             if pointer == u32::MAX {
                 let mut next = last_block.ok_or_else(|| self.bad("an indirect contiguous-run marker has no preceding data block"))?;
-                while result.len() < needed {
+                for _ in index + 1..pointer_count {
+                    if result.len() >= needed { break; }
                     next = next.checked_add(1).ok_or_else(|| self.bad("an indirect contiguous run overflows"))?;
                     self.push_data_block(next, total_blocks, result, seen)?;
                 }
@@ -1890,7 +1895,6 @@ new_mapper = """    /// Expands the twelve direct pointers and five levels of in
                 )?;
             }
         }
-        visited.remove(&indirect_block);
         Ok(())
     }
 

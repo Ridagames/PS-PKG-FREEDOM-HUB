@@ -1911,10 +1911,10 @@ jobs:
           )
           replace_once(
               """let uroot = dirents(&sroot)
-              .into_iter()""",
+            .into_iter()""",
               """let root_entries = dirents(&sroot).map_err(|why| me.bad(why))?;
-          let uroot = root_entries
-              .into_iter()""",
+        let uroot = root_entries
+            .into_iter()""",
               "Analyse du super-root PFS",
           )
           replace_once(
@@ -2129,7 +2129,7 @@ jobs:
           fn two_directories_sharing_a_block_are_refused() {"""
           tests = """    #[test]
           fn active_desktop_named_files_are_kept_in_the_pfs_tree() {
-              let root = dir_block(&[(3, DIRENT_FILE, ".DS_Store"), (4, DIRENT_FILE, "._asset")]);
+              let root = dir_block(&[(2, DIRENT_FILE, ".DS_Store"), (3, DIRENT_FILE, "._asset")]);
               let img = image(
                   &[
                       (0, 0, 0),
@@ -2152,7 +2152,7 @@ jobs:
 
           #[test]
           fn unknown_pfs_entry_type_is_reported_instead_of_skipped() {
-              let root = dir_block(&[(3, 99, "mystery.bin")]);
+              let root = dir_block(&[(2, 99, "mystery.bin")]);
               let img = image(
                   &[(0, 0, 0), (INODE_DIR, root.len() as u64, 3), (INODE_FILE, 3, 4)],
                   &[(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root), (4, b"abc".to_vec())],

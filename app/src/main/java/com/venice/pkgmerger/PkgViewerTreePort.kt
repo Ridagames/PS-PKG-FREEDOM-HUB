@@ -9,6 +9,7 @@ import java.util.Locale
  * Android port of PkgViewer's PS4 DumpLayout/Ps4Flatten mapping.
  * Logical paths are flattened for browsing; sourcePath keeps the real PKG path
  * so previews and extraction still read from the original Image0/Sc0 entry.
+ * Upstream project: pearlxcore/PkgViewer, licensed GPL-3.0: https://github.com/pearlxcore/PkgViewer
  */
 internal object PkgViewerTreePort {
     private data class Candidate(val file: DumpForgeFile, val priority: Int)

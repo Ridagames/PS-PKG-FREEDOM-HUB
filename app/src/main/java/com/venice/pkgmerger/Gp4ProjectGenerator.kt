@@ -17,6 +17,9 @@ internal object Gp4ProjectGenerator {
         "sce_sys/playgo-chunk.dat",
         "sce_sys/playgo-chunk.sha",
         "sce_sys/playgo-manifest.xml",
+        "sce_sys/app/playgo-manifest.xml",
+        "sce_sys/app/playgo-chunk.dat",
+        "sce_sys/app/playgo-chunk.sha",
         "sce_sys/pubtoolinfo.dat"
     )
 
@@ -67,7 +70,7 @@ internal object Gp4ProjectGenerator {
       <scenarios default_id="0"><scenario id="0" type="sp" initial_chunk_count="1" label="Scenario #0">0</scenario></scenarios>
     </chunk_info>"""
         } else {
-            Regex("""(?is)<chunk_info\\b.*?</chunk_info>""").find(playgoManifestXml)?.value
+            Regex("""(?is)<chunk_info\b.*?</chunk_info>""").find(playgoManifestXml)?.value
                 ?: throw IllegalArgumentException("Le manifeste PlayGo du dump ne contient pas de bloc chunk_info valide.")
         }
         xml.append("    ").append(chunkInfoXml.trim()).append('\n')

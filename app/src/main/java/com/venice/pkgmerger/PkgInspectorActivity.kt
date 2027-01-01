@@ -1736,6 +1736,8 @@ open class PkgInspectorHost : ConverterActivity() {
                     append("\nTAILLE DES DONNÉES : ").append(humanSize(result.totalBytes))
                     result.details.forEach { append("\n• ").append(it) }
                     result.findings.forEach { append("\n⚠ ").append(it) }
+                    adaptedTreeInfo?.findings.orEmpty().filterNot { it in result.findings }
+                        .forEach { append("\n⚠ ").append(it) }
                 })
                 showArtwork()
                 renderTree()
@@ -2045,9 +2047,11 @@ open class PkgInspectorHost : ConverterActivity() {
             } else null
             val otherFormatInfo=otherFormatAttempt?.getOrNull()
             val otherFormatError=otherFormatAttempt?.exceptionOrNull()?.message
-            val indexAttempt=runCatching { treeInfo?.let { buildTreeIndex(it,resolvedExtension) } }
+            val adaptedTreeAttempt=runCatching { treeInfo?.let { PkgViewerTreePort.adapt(it,resolvedExtension) } }
+            val adaptedTreeInfo=adaptedTreeAttempt.getOrNull()
+            val indexAttempt=runCatching { adaptedTreeInfo?.let { InspectorTreeIndex.build(it) } }
             val index=indexAttempt.getOrNull()
-            val indexError=indexAttempt.exceptionOrNull()?.message
+            val indexError=adaptedTreeAttempt.exceptionOrNull()?.message ?: indexAttempt.exceptionOrNull()?.message
             val classification=if(result!=null && index!=null) runCatching { classifyPackage(uri,resolvedExtension) }.getOrDefault("") else ""
             runOnUiThread {
                 if(isFinishing || isDestroyed || generation!=inspectionGeneration) return@runOnUiThread
@@ -2739,9 +2743,6 @@ open class PkgInspectorHost : ConverterActivity() {
             else -> ""
         }
     }
-
-        private fun buildTreeIndex(data:DumpForgeInfo, extension:String=selectedExtension):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> =
-            InspectorTreeIndex.build(data, extension)
 
         private fun renderTree() {
         if(inspection==null) return

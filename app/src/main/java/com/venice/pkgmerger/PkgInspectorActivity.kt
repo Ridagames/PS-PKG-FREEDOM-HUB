@@ -3052,9 +3052,9 @@ open class PkgInspectorHost : ConverterActivity() {
                 }
             )
         }
-        indexedTrophies=inspection?.files?.filter { isTrophyFile(it.path) }.orEmpty()
-        indexedActivities=inspection?.files?.filter { isActivityFile(it.path) }.orEmpty()
-        indexedExecutables=inspection?.files?.filter { isExecutableFile(it.path) }.orEmpty()
+        indexedTrophies=inspection?.files?.filter { it.readable && isTrophyFile(it.path) }.orEmpty()
+        indexedActivities=inspection?.files?.filter { it.readable && isActivityFile(it.path) }.orEmpty()
+        indexedExecutables=inspection?.files?.filter { it.readable && isExecutableFile(it.path) }.orEmpty()
         selectedForBatch.entries.removeAll { selected -> selected.value.path in removedPaths || removedPaths.any { parent -> selected.value.path.startsWith(parent.trimEnd('/')+"/") } }
         expanded.removeAll(removedPaths)
         childrenByParent=treeEntries.groupBy { it.path.substringBeforeLast('/',"") }

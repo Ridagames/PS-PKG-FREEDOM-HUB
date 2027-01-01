@@ -20,7 +20,7 @@ internal data class TreeEntry(
 internal object InspectorTreeIndex {
     fun build(data: DumpForgeInfo): Pair<List<TreeEntry>, Map<String, List<TreeEntry>>> {
         fun normalize(raw: String): String {
-            val value = raw.replace('\\\\', '/').trim('/').replace(Regex("/+"), "/")
+            val value = raw.replace('\\', '/').trim('/').replace(Regex("/+"), "/")
             if (value.isEmpty()) throw IOException("Chemin interne vide dans l'index.")
             val parts = value.split('/')
             if (parts.any { it.isEmpty() || it == "." || it == ".." || it.indexOf('\\u0000') >= 0 }) {

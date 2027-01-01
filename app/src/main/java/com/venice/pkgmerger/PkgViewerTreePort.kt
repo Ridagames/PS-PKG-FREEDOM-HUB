@@ -44,16 +44,17 @@ internal object PkgViewerTreePort {
             if (path.isEmpty()) throw IOException("Entrée Image0 racine inattendue dans la liste des fichiers.")
             if (safeDumpInternalPath(path) != path) throw IOException("Chemin PS4 aplati invalide : " + source.path)
             val candidate = Candidate(source.copy(path = path, sourcePath = source.sourcePath ?: source.path), mappedPath.second)
-            val previous = mapped[path]
+            val collisionKey = path.lowercase(Locale.ROOT)
+            val previous = mapped[collisionKey]
             if (previous == null) {
-                mapped[path] = candidate
+                mapped[collisionKey] = candidate
             } else {
                 if (previous.priority == candidate.priority) {
                     throw IOException("Entrées PS4 dupliquées au même niveau : " + path)
                 }
                 val winner = if (candidate.priority < previous.priority) candidate else previous
                 val loser = if (winner === candidate) previous else candidate
-                mapped[path] = winner
+                mapped[collisionKey] = winner
                 findings += "PkgViewer PS4 : collision sur " + path + " ; source retenue " +
                     (winner.file.sourcePath ?: winner.file.path) + " ; doublon " +
                     (loser.file.sourcePath ?: loser.file.path) + " masqué."

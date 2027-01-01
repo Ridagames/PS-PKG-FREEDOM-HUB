@@ -1437,3 +1437,264 @@ if "Box::new(JunkFiltered::new(tree))" in inspect:
 inspect_path.write_text(inspect)
 
 print("Reader audit patch applied: PFS records are strict, active names are retained, and Inspector reads unfiltered trees while conversion filtering remains unchanged.")
+
+
+# PFS: map every logical byte through the inode's direct and single-indirect block pointers.
+# The old contiguous-run assumption silently misread fragmented files; this maps their
+# physical blocks in logical order and uses the same mapping for directories and PFSC streams.
+pfs_path = Path("vendor/ps5upload-fpkg/src/pfs_source.rs")
+pfs = pfs_path.read_text()
+
+pfs = replace_once(
+    pfs,
+    """struct Entry {
+    base: u64,
+    stored: u64,""",
+    """struct Entry {
+    blocks: Vec<u64>,
+    stored: u64,""",
+    "PFS mapped entry storage",
+)
+pfs = replace_once(
+    pfs,
+    """    image_len: u64,
+    block_size: u64,
+    files: Vec<SourceFile>,""",
+    """    image_len: u64,
+    block_size: u64,
+    data_start_block: u64,
+    files: Vec<SourceFile>,""",
+    "PFS data-area boundary",
+)
+pfs = replace_once(
+    pfs,
+    """            image_len,
+            block_size,
+            files: Vec::new(),""",
+    """            image_len,
+            block_size,
+            data_start_block: inode_blocks + 2,
+            files: Vec::new(),""",
+    "PFS data-area initialization",
+)
+
+map_methods = """    /// Expands the inode's twelve direct pointers and five single-indirect pointer blocks.
+    /// PFS block numbers are absolute image block numbers; 0 and -1 mark unused slots.
+    fn inode_blocks(&mut self, inode: &Inode, byte_len: u64) -> Result<Vec<u64>> {
+        let needed = usize::try_from(byte_len.div_ceil(self.block_size))
+            .map_err(|_| self.bad("the PFS file needs too many data blocks"))?;
+        if needed == 0 {
+            return Ok(Vec::new());
+        }
+        let total_blocks = self.image_len / self.block_size;
+        let mut result = Vec::with_capacity(needed);
+        let mut append = |block: u32| -> Result<()> {
+            let block = u64::from(block);
+            if block == 0 || block == u64::from(u32::MAX)
+                || block < self.data_start_block || block >= total_blocks
+            {
+                return Err(self.bad("an inode contains an invalid PFS data-block pointer"));
+            }
+            if result.contains(&block) {
+                return Err(self.bad("an inode maps the same PFS data block more than once"));
+            }
+            result.push(block);
+            Ok(())
+        };
+
+        for &block in &inode.direct {
+            if result.len() == needed { break; }
+            append(block)?;
+        }
+        for &indirect_block in &inode.indirect {
+            if result.len() == needed { break; }
+            let indirect_block = u64::from(indirect_block);
+            if indirect_block == 0 || indirect_block == u64::from(u32::MAX) {
+                return Err(self.bad("the PFS inode is missing an indirect block pointer"));
+            }
+            if indirect_block < self.data_start_block || indirect_block >= total_blocks {
+                return Err(self.bad("the PFS inode's indirect block pointer is outside the data area"));
+            }
+            let pointer_bytes = self.bytes(indirect_block * self.block_size, self.block_size)?;
+            for pointer in pointer_bytes.chunks_exact(4) {
+                if result.len() == needed { break; }
+                let block = u32::from_le_bytes(pointer.try_into().unwrap());
+                if block == 0 || block == u32::MAX {
+                    return Err(self.bad("the PFS indirect block ends before the file's declared size"));
+                }
+                append(block)?;
+            }
+        }
+        if result.len() != needed {
+            return Err(self.bad("the PFS inode's direct and indirect pointers do not cover its declared size"));
+        }
+        Ok(result)
+    }
+
+    /// Reads a logical byte range from a possibly fragmented PFS block map.
+    fn read_mapped_range(&mut self, blocks: &[u64], offset: u64, len: u64) -> Result<Vec<u8>> {
+        let end = offset.checked_add(len)
+            .ok_or_else(|| self.bad("a PFS logical read range overflows"))?;
+        let capacity = (blocks.len() as u64).checked_mul(self.block_size)
+            .ok_or_else(|| self.bad("the PFS block map is too large"))?;
+        if end > capacity {
+            return Err(self.bad("the PFS block map is shorter than the requested data"));
+        }
+        let len_usize = usize::try_from(len)
+            .map_err(|_| self.bad("the PFS read range is too large for this device"))?;
+        let mut out = Vec::with_capacity(len_usize);
+        let mut cursor = offset;
+        while cursor < end {
+            let logical_index = usize::try_from(cursor / self.block_size)
+                .map_err(|_| self.bad("the PFS logical block index is too large"))?;
+            let within = cursor % self.block_size;
+            let take = (end - cursor).min(self.block_size - within);
+            let physical = *blocks.get(logical_index)
+                .ok_or_else(|| self.bad("the PFS block map is incomplete"))?;
+            let physical_offset = physical.checked_mul(self.block_size)
+                .and_then(|base| base.checked_add(within))
+                .ok_or_else(|| self.bad("a PFS physical block offset overflows"))?;
+            out.extend_from_slice(&self.bytes(physical_offset, take)?);
+            cursor += take;
+        }
+        Ok(out)
+    }
+
+    fn walk(
+        &mut self,
+        inodes: &[Inode],"""
+pfs = replace_once(
+    pfs,
+    """    fn walk(
+        &mut self,
+        inodes: &[Inode],""",
+    map_methods,
+    "PFS block-map reader insertion",
+)
+
+pfs = replace_once(
+    pfs,
+    """        if !inode.contiguous() {
+            return Err(self.bad(&format!(
+                "directory {prefix}: fragmented PFS directory blocks are not supported by this reader"
+            )));
+        }
+""",
+    "",
+    "PFS fragmented directory refusal removal",
+)
+pfs = replace_once(
+    pfs,
+    """        let payload = self.bytes(u64::from(inode.first_block) * self.block_size, inode.size)?;""",
+    """        let directory_blocks = self.inode_blocks(&inode, inode.size)?;
+        let payload = self.read_mapped_range(&directory_blocks, 0, inode.size)?;""",
+    "PFS directory block-map connection",
+)
+pfs = replace_once(
+    pfs,
+    """                    if !child.contiguous() {
+                        return Err(self.bad(&format!(
+                            "{path}: fragmented PFS file blocks are not supported by this reader yet"
+                        )));
+                    }
+""",
+    "",
+    "PFS fragmented file refusal removal",
+)
+pfs = replace_once(
+    pfs,
+    """                let base = u64::from(child.first_block) * self.block_size;
+                if child.stored() > 0
+                    && base
+                        .checked_add(child.stored())
+                        .is_none_or(|end| end > self.image_len)
+                {
+                    return Err(self.bad(&format!("{path}: the PFS image is shorter than what it holds")));
+                }
+                out.push((
+                    SourceFile {
+                        path,
+                        size: child.logical(),
+                    },
+                    Entry {
+                        base: u64::from(child.first_block) * self.block_size,
+                        stored: child.stored(),""",
+    """                let stored = child.stored();
+                let file_blocks = self.inode_blocks(child, stored)?;
+                out.push((
+                    SourceFile {
+                        path,
+                        size: child.logical(),
+                    },
+                    Entry {
+                        blocks: file_blocks,
+                        stored,""",
+    "PFS file block-map connection",
+)
+
+pfs = replace_once(
+    pfs,
+    """        let (base, stored, size) = {
+            let e = &self.entries[i];
+            (e.base, e.stored, e.size)
+        };
+        let head = self.bytes(base, PFSC_HEADER_LEN as u64)?;""",
+    """        let (blocks, stored, size) = {
+            let e = &self.entries[i];
+            (e.blocks.clone(), e.stored, e.size)
+        };
+        let head = self.read_mapped_range(&blocks, 0, PFSC_HEADER_LEN as u64)?;""",
+    "PFS fragmented PFSC header",
+)
+pfs = replace_once(
+    pfs,
+    """        let table = self.bytes(
+            base.checked_add(le64(&head, 0x18))
+                .ok_or_else(|| self.bad("a compressed file's block table is out of range"))?,
+            table_len(blocks)
+                .ok_or_else(|| self.bad("a compressed file's block table is out of range"))?,
+        )?;""",
+    """        let table = self.read_mapped_range(
+            &self.entries[i].blocks.clone(),
+            le64(&head, 0x18),
+            table_len(blocks)
+                .ok_or_else(|| self.bad("a compressed file's block table is out of range"))?,
+        )?;""",
+    "PFS fragmented PFSC offset table",
+)
+pfs = replace_once(
+    pfs,
+    """        let (base, size, compressed) = {
+            let e = &self.entries[i];
+            (e.base, e.size, e.compressed)
+        };""",
+    """        let (mapped_blocks, size, compressed) = {
+            let e = &self.entries[i];
+            (e.blocks.clone(), e.size, e.compressed)
+        };""",
+    "PFS mapped range metadata",
+)
+pfs = replace_once(
+    pfs,
+    """        if !compressed {
+            return self.bytes(base + start, end - start);
+        }""",
+    """        if !compressed {
+            return self.read_mapped_range(&mapped_blocks, start, end - start);
+        }""",
+    "PFS fragmented uncompressed file read",
+)
+pfs = replace_once(
+    pfs,
+    """                let stored = self.bytes(base + from, to - from)?;""",
+    """                let stored = self.read_mapped_range(&mapped_blocks, from, to - from)?;""",
+    "PFS fragmented compressed sector read",
+)
+if "fragmented PFS file blocks are not supported" in pfs or "fragmented PFS directory blocks are not supported" in pfs:
+    raise SystemExit("PFS map audit: legacy fragmented-layout refusal remains")
+if pfs.count("read_mapped_range(") < 6:
+    raise SystemExit("PFS map audit: not all directory/file/PFSC read paths use block mapping")
+if "data_start_block: inode_blocks + 2" not in pfs:
+    raise SystemExit("PFS map audit: PFS data-area boundary was not initialized")
+pfs_path.write_text(pfs)
+

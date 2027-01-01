@@ -3020,8 +3020,12 @@ open class PkgInspectorHost : ConverterActivity() {
         val removedPaths=removed.map { it.path }.toSet()
         treeEntries=treeEntries.filterNot { it.path in removedPaths }
         inspection=inspection?.let { current ->
+            // The visible PS4 tree is flattened like PkgViewer, but the inspection index
+            // retains the physical Image0/Sc0 paths. A single-file deletion must therefore
+            // update the source index by rawPath, not by the visible logical path.
+            val removedSourcePaths=removed.filter { !it.directory }.map { it.rawPath }.toSet()
             val remainingFiles=current.files.filterNot { file ->
-                file.path in removedPaths || removedPaths.any { path -> file.path.startsWith(path.trimEnd('/')+"/") }
+                file.path in removedSourcePaths
             }
             val removedBytes=current.files.filterNot { it in remainingFiles }.sumOf { it.size.coerceAtLeast(0L) }
             current.copy(

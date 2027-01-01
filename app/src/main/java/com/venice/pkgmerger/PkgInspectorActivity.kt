@@ -2744,7 +2744,10 @@ open class PkgInspectorHost : ConverterActivity() {
         }
     }
 
-        private fun renderTree() {
+        private fun buildTreeIndex(data:DumpForgeInfo):Pair<List<TreeEntry>,Map<String,List<TreeEntry>>> =
+        InspectorTreeIndex.build(data, selectedExtension)
+
+    private fun renderTree() {
         if(inspection==null) return
         tree.removeAllViews()
         val rows=ArrayList<Pair<TreeEntry,Int>>()

@@ -303,8 +303,33 @@ tests = """    #[test]
     }
 
     #[test]
+    fn an_image_with_only_empty_directories_is_still_a_valid_tree() {
+        let root = dir_block(&[(2, DIRENT_DIR, "empty")]);
+        let img = image(
+            &[
+                (0, 0, 0),
+                (INODE_DIR, root.len() as u64, 3),
+                (INODE_DIR, 0, 0),
+            ],
+            &[(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root)],
+            4,
+        );
+        let src = open_image(img).unwrap();
+        assert!(src.files().is_empty());
+        assert_eq!(src.empty_dirs(), ["empty"]);
+    }
+
+    #[test]
     fn two_directories_sharing_a_block_are_refused() {"""
 pfs = replace_once(pfs, test_anchor, tests, "PFS no-silent-skip tests")
+pfs = replace_once(
+    pfs,
+    """        if found.is_empty() {
+            return Err(me.bad("holds no files"));
+        }""",
+    """        // Empty directories are valid tree entries; an image need not contain a file.""",
+    "PFS empty directory trees",
+)
 pfs_path.write_text(pfs)
 
 
@@ -572,6 +597,18 @@ new_walk = """        if !block.is_empty() && !budget.blocks.insert(node.offset)
             empty.push(prefix.trim_end_matches('/').to_string());
         }"""
 pkg = replace_once(pkg, old_walk, new_walk, "PKG strict walk")
+pkg = replace_once(
+    pkg,
+    """        if found.is_empty() && carried.is_none() {
+            return Err(bad("the package holds no files"));
+        }
+
+""",
+    """        // A tree may contain only empty folders or container-backed files.
+
+""",
+    "PKG empty directory trees",
+)
 pkg_path.write_text(pkg)
 
 # Surface reader notes, including protected entries that cannot be decrypted and patch entries

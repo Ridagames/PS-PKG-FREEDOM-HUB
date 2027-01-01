@@ -1597,8 +1597,14 @@ jobs:
           source, count = pattern.subn(replacement, source, count=1)
           if count != 1:
               raise SystemExit("PFS parse_inode function anchor missing")
-          old_call = "parse_inode(ino, d, if ino == 0 { 0 } else { -1 }, ndblock)?"
-          new_call = "parse_inode(image, ino, d, if ino == 0 { 0 } else { -1 }, ndblock)?"
+          old_call = "out.push(parse_inode(ino, d, if ino == 0 { 0 } else { -1 }, ndblock)?);"
+          new_call = """let parsed = parse_inode(image, ino, d, if ino == 0 { 0 } else { -1 }, ndblock)?;
+              if let Some(inode) = &parsed {
+                  let pointer_bytes = (inode.data_blocks.len() + inode.indirect_blocks.len())
+                      .saturating_mul(std::mem::size_of::<u64>()) as u64;
+                  budget.charge(pointer_bytes)?;
+              }
+              out.push(parsed);"""
           if source.count(old_call) != 1:
               raise SystemExit("PFS inode parser call anchor missing")
           source = source.replace(old_call, new_call, 1)

@@ -624,7 +624,7 @@ jobs:
                       "eboot.bin: 9 bytes, but its data holds 8",
                       "SCE_SYS: already exists",
                   ];"""
-          new_want = """        let want = [
+          new_want = r"""        let want = [
                       "PFS has no free inode slot; delete an entry first",
                       "Data/new: parent folder not found",
                       NO_ROOM,

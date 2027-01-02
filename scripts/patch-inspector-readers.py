@@ -2001,7 +2001,7 @@ test = """    #[test]
         indirect[0..4].copy_from_slice(&17u32.to_le_bytes());
         data_blocks.push((16, indirect));
         data_blocks.push((17, vec![0xA7]));
-        let mut blocks = vec![(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root)];
+        let mut blocks = vec![(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root.clone())];
         blocks.extend(data_blocks);
         let img = image(
             &[
@@ -2050,7 +2050,7 @@ test = """    #[test]
         data_blocks.push((1042, double_leaf));
         data_blocks.push((1043, vec![0xA7]));
         let root_size = root.len() as u64;
-        let mut blocks = vec![(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root)];
+        let mut blocks = vec![(2, dir_block(&[(1, DIRENT_DIR, "uroot")])), (3, root.clone())];
         blocks.extend(data_blocks);
         let file_size = ((12 + BS / 4) * BS + 1) as u64;
         let img = image(
@@ -2085,7 +2085,7 @@ test = """    #[test]
         let root = dir_block(&[(2, DIRENT_FILE, "run.bin")]);
         let mut blocks = vec![
             (2, dir_block(&[(1, DIRENT_DIR, "uroot")])),
-            (3, root),
+            (3, root.clone()),
         ];
         for block in 4..17 {
             blocks.push((block, vec![block as u8; BS]));

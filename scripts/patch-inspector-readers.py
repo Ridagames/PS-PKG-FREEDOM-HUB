@@ -1606,17 +1606,22 @@ pfs = replace_once(
         let payload = self.read_mapped_range(&directory_blocks, 0, inode.size)?;""",
     "PFS directory block-map connection",
 )
-pfs = replace_once(
-    pfs,
-    """                    if !child.contiguous() {
+# The earlier reader patch may already have removed this refusal while
+# replacing the PFS walk implementation. Remove it only when it remains;
+# the final audit below still rejects any surviving refusal.
+fragmented_file_refusal = """                    if !child.contiguous() {
                         return Err(self.bad(&format!(
                             "{path}: fragmented PFS file blocks are not supported by this reader yet"
                         )));
                     }
-""",
-    "",
-    "PFS fragmented file refusal removal",
-)
+"""
+if fragmented_file_refusal in pfs:
+    pfs = replace_once(
+        pfs,
+        fragmented_file_refusal,
+        "",
+        "PFS fragmented file refusal removal",
+    )
 pfs = replace_once(
     pfs,
     """                    Entry {

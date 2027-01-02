@@ -125,7 +125,7 @@ new_entries = """            if d.name == "." || d.name == ".." {
                             size: child.logical(),
                         },
                         Entry {
-                            base: u64::from(child.first_block) * self.block_size,
+                            blocks: self.inode_blocks(child, stored)?,
                             stored,
                             size: child.logical(),
                             compressed: child.compressed(),
@@ -1603,16 +1603,8 @@ if fragmented_file_refusal in pfs:
         "",
         "PFS fragmented file refusal removal",
     )
-pfs = replace_once(
-    pfs,
-    """                    Entry {
-                        base: u64::from(child.first_block) * self.block_size,
-                        stored,""",
-    """                    Entry {
-                        blocks: self.inode_blocks(child, stored)?,
-                        stored,""",
-    "PFS file block-map connection",
-)
+# File entries are emitted with their complete block map in the first walk rewrite above.
+
 
 pfs = replace_once(
     pfs,
